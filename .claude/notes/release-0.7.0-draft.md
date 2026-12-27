@@ -1,8 +1,8 @@
 # Draft release notes for 0.7.0
 
-Drafted 2026-12-26 and brought up to `main` 713261e2 on 27 December: 373 fragments, about
+Drafted 2026-12-26 and brought up to `main` 0d2e4f2f on 27 December: 375 fragments, about
 25,500 words, in about 6,600. It is a proposal for the owner to edit: nothing here is
-released, and `CHANGELOG.md` and the fragments are untouched. What merges after 713261e2
+released, and `CHANGELOG.md` and the fragments are untouched. What merges after 0d2e4f2f
 is listed under "Using this draft".
 
 **Version: 0.7.0.** It removes public settings and hooks, changes defaults and
@@ -39,6 +39,8 @@ ion pairing, and adding or removing species and reactions in the editor.
   could be off by 24 or 1000 times ([#2059](https://github.com/DeGrootResearchGroup/aquakin/issues/2059), [#1446](https://github.com/DeGrootResearchGroup/aquakin/issues/1446), [#1915](https://github.com/DeGrootResearchGroup/aquakin/issues/1915)).
 - A study fitted data with a unit in the header at an uncertainty in another unit
   ([#2002](https://github.com/DeGrootResearchGroup/aquakin/issues/2002)), and standard errors with an estimated noise were too small ([#1886](https://github.com/DeGrootResearchGroup/aquakin/issues/1886)).
+- A solve could step over whole on/off pulses in a quiet run, such as intermittent
+  aeration ([#2087](https://github.com/DeGrootResearchGroup/aquakin/issues/2087), [#1466](https://github.com/DeGrootResearchGroup/aquakin/issues/1466)).
 
 *What now refuses or warns.*
 
@@ -206,6 +208,8 @@ steps. The main causes, and what to do:
 - `plant.check()` and an evaluation's `notes` name particulates that the suspended solids
   leave out, and say when a model's solids state and its particulates differ by more
   than 5%. ([#2011](https://github.com/DeGrootResearchGroup/aquakin/issues/2011), [#2020](https://github.com/DeGrootResearchGroup/aquakin/issues/2020))
+- In the editor, changing a unit's model lists each species name its settings keep that
+  means something else, or is in another unit, in the new model. ([#2077](https://github.com/DeGrootResearchGroup/aquakin/issues/2077))
 - A model whose rates are on different time units is named by `check_units()`, and
   solving a plant with it warns. Loading a model warns when `T` is in a unit that is not
   a temperature aquakin reads.
@@ -429,9 +433,10 @@ steps. The main causes, and what to do:
   state. It now uses the same test as `steady_state`. ([#1370](https://github.com/DeGrootResearchGroup/aquakin/issues/1370))
 - A solve could step over a short pulse in a quiet run: in an influent, a
   recorded signal, a clarifier schedule, a reactor inlet or track, or a `step()`
-  in an expression. Each of these now ends a step, for a `step()` whose argument
-  is a straight line in `t`. A repeating pulse written with `mod()` can still be
-  missed: set `dtmax` below its length. ([#1466](https://github.com/DeGrootResearchGroup/aquakin/issues/1466), [#1589](https://github.com/DeGrootResearchGroup/aquakin/issues/1589), [#1640](https://github.com/DeGrootResearchGroup/aquakin/issues/1640))
+  in an expression, one repeated with `mod()` or `floor()` included. Each of these now
+  ends a step. A tank aerated for six minutes of every hour was solved as if it had no
+  air. An expression whose switches cannot be found, such as `step(sin(t))`, warns, with
+  a form to write instead. ([#2087](https://github.com/DeGrootResearchGroup/aquakin/issues/2087), [#1466](https://github.com/DeGrootResearchGroup/aquakin/issues/1466), [#1589](https://github.com/DeGrootResearchGroup/aquakin/issues/1589), [#1640](https://github.com/DeGrootResearchGroup/aquakin/issues/1640))
 - A solution is read at the parameters it was solved with. Its flows, sludge age
   and energy used to be reported at the plant's defaults. Reading it at others is
   an error. ([#1478](https://github.com/DeGrootResearchGroup/aquakin/issues/1478))
@@ -698,10 +703,10 @@ release-prep branch, replace the generated section of `CHANGELOG.md` with the
 one above, set the date, and add the `[0.7.0]` compare link. Then compare
 `changelog.d/` with the fragments listed here for anything merged since.
 
-Merged after 713261e2, or still to merge, and so not in it yet. Take each entry from the
+Merged after 0d2e4f2f, or still to merge, and so not in it yet. Take each entry from the
 fragment that is in `main`:
 
-- In the queue on 27 December: #2182, #2172 (#2087), #2209, #2206 (#1875), #2180 (#2012,
+- In the queue on 27 December: #2209, #2206 (#1875), #2180 (#2012,
   #1993, #1994), #2202 (#2081 item 2), #2199.
 - Being tested: #1964, #2185 (#2095, #2084), #2193 (#2076, #2158, #2064), #2196, #2210,
   #2211 (#2062, #2077), #2212 (the Upgrading page).
@@ -711,7 +716,6 @@ fragment that is in `main`:
 
 Sentences in the section above that these make untrue; change them when they merge:
 
-- "A repeating pulse written with `mod()` can still be missed" (#2172 cures it).
 - "its EQI, OCI and methane move by less than 0.03%", said of BSM2 (#2185 moves the OCI by
   6 to 11% over seven dry days). A week that starts away from the steady state can move
   much more, up or down: 8537 became 11150 with the constant influent from the default
@@ -817,17 +821,6 @@ merges. Those in 0.6.0 too say so, or are the first six.
   - Notice: the OCI and the sludge production differ from the published values, and the
     EQI does not.
   - Do: add the change in the solids held, divided by the days evaluated.
-- **A solve steps over short pulses written with `mod()`**, such as
-  `step(on*P - mod(t, P))`.
-  - Who: a schedule in a rate, a condition or a controller written that way, with
-    pulses that are short beside the solver's step.
-  - Notice: no message. The result is as if the pulses were not there, and changes
-    when `dtmax` is set.
-  - Do: set `dtmax` below the length of a pulse.
-  - For us: `examples/pna_intermittent_aeration.py` shows 5% nitrogen removal because
-    of it, where 89% is right. Check the last sentence of
-    `+pna-intermittent-aeration.added.md` (short pulses wash out the ammonia
-    oxidizers) again, and the entry above with it.
 - **#2162, gradients of a plant with a storage tank that fills and then drains can be
   wrong.** `main` before #2146 is worse. Whether 0.6.0 does it is not checked.
   - Who: a gradient, a fit, a sensitivity or a standard deviation of a plant with a
