@@ -562,6 +562,7 @@ def test_a_period_of_zero_repeats_nowhere():
         "step(mod(t, 3) + t/10 - 2)",  # not the same in every period
         "step(mod(t, 3) - 2*mod(t, 2))",  # two periods
         "step(mod(t*t, 3) - 1)",  # jumps at uneven times
+        "step(mod(t, 3) - 1 - max(t - 9, 0))",  # the same in the first periods only
     ],
 )
 def test_a_step_that_does_not_repeat_in_straight_pieces_is_not_found(text):
@@ -575,6 +576,7 @@ def test_a_step_that_does_not_repeat_in_straight_pieces_is_not_found(text):
     [
         "step(1 - abs(t - 3))",
         "step(1 - abs(t - 30))",  # a line up to day 30, so its opening alone is found
+        "step(t - 3 - 7*step(t - 6))",  # crosses again a week after its line does
         "step(min(t - 3, 5 - t))",
         "step(1 - max(t - 3, 3 - t))",
         "step((t - 3)*(t - 5))",

@@ -342,9 +342,10 @@ class ClosureParser(PrecedenceParser):
                 self.step_jumps.append(tuple(self.jump_ratios[jumps:]))
         if name in ("floor", "mod"):
             if self.state_reads == state_reads:
-                self.jump_ratios.append(
-                    args[0] if name == "floor" else self.divide(args[0], args[1], token)
-                )
+                of = args[0]
+                if name == "mod":
+                    of = self.divide(args[0], args[1], token)  # pragma: no mutate - token unread
+                self.jump_ratios.append(of)
             if self.held is not None and self.held[0] == len(self.jump_calls):
                 func = one_side(name, self.held[1])
             self.jump_calls.append(frozenset(self.constant_reads[constant_reads:]))
@@ -686,7 +687,9 @@ def _repeats(arg: Callable, ratios, inputs_at: Callable) -> bool:
         # Every period's values on the one line between the mean ends.
         first, *_, last = at.mean(axis=0)
         off = np.abs(at - (first + share * (last - first)))
-        if not off.max() <= _AFFINE_RTOL * np.abs(at).max():
+        slack = _AFFINE_RTOL * np.abs(at).max()
+        # Not ``>``, which a NaN would pass; rounding never meets the slack exactly.
+        if not off.max() <= slack:  # pragma: no mutate
             return False
     return True
 
@@ -707,12 +710,15 @@ def clock_switches(parser: ClosureParser, inputs_at: Callable) -> ClockSwitches:
     """
     with jax.ensure_compile_time_eval():
         jumps = tuple(r for r in parser.jump_ratios if _affine_in_t(r, inputs_at))
-        steps = list(zip(parser.step_arguments, parser.step_jumps, strict=True))
+        # The parser appends to the two together.
+        steps = list(
+            zip(parser.step_arguments, parser.step_jumps, strict=True)  # pragma: no mutate
+        )
         plain = [arg for arg, ratios in steps if not ratios]
         once = affine_steps(plain, inputs_at)
         repeating = tuple((a, r) for a, r in steps if r and _repeats(a, r, inputs_at))
         known = {
-            *(id(arg) for arg in once if _stays_on_line(arg, inputs_at, whole=False)),
+            *(id(arg) for arg in once if _stays_on_line(arg, inputs_at)),
             *(id(ratio) for ratio in jumps if _stays_on_line(ratio, inputs_at, whole=True)),
             *(id(arg) for arg, _ in repeating),
         }
@@ -731,7 +737,7 @@ def _moves(arg: Callable, inputs_at: Callable) -> bool:
     return bool(jnp.any(slope != 0.0))
 
 
-def _stays_on_line(arg: Callable, inputs_at: Callable, *, whole: bool) -> bool:
+def _stays_on_line(arg: Callable, inputs_at: Callable, whole: bool = False) -> bool:
     """Whether an argument taken as a line from a few early times
     (:func:`_affine_in_t`) is that line at every one of :data:`_CHECK_PROBES`:
     ``step(1 - abs(t - 30))`` bends later, and its second switch is not located.
