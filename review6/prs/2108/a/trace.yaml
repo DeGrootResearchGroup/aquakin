@@ -1,0 +1,15 @@
+model: {name: trace, version: "1.0", description: "Biomass X and a micropollutant M that decays by itself", references: []}
+species:
+  - {name: X, description: x, units: kg/m3, default_concentration: 2.0}
+  - {name: M, description: m, units: kg/m3, default_concentration: 1.0e-9}
+  - {name: S, description: s, units: kg/m3, default_concentration: 0.1}
+conditions:
+  - {name: T, description: t, units: K, default: 293.15}
+parameters:
+  kx: {value: 0.05, units: "1/d"}
+  km: {value: 0.1, units: "1/d"}
+  ks: {value: 1.0, units: "1/d"}
+reactions:
+  - {name: rx, description: d, rate: "kx * [X]", stoichiometry: {X: -1}}
+  - {name: rm, description: d, rate: "km * [M]", stoichiometry: {M: -1}}
+  - {name: rs, description: d, rate: "ks * [S]", stoichiometry: {S: -1}}
