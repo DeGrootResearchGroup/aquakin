@@ -700,27 +700,6 @@ class BiofilmReactor(
             cached,
         )
 
-    def solves_a_batch(self) -> bool:
-        """Whether this film's solve from one composition is that of a batch reactor.
-
-        It is when nothing sets a compartment apart: every layer then reacts as the bulk
-        does, no gradient forms and nothing diffuses. A feed, a held bulk, a species held
-        fixed that a reaction changes, reactions of the layers alone, a density cap,
-        attachment and detachment each set one apart.
-        """
-        model = self.model
-        reacts = np.any(np.asarray(model.stoich_matrix) != 0.0, axis=0)
-        reacts[[column for _, column, _ in model.stoich_dynamic]] = True
-        return not (
-            (self._has_feed and self.dilution_rate != 0.0)
-            or self.clamp_bulk
-            or np.any(np.asarray(self.fixed_mask) & reacts)
-            or self._biofilm_mask is not None
-            or self._has_cap
-            or self._has_att
-            or self._has_det
-        )
-
     def _coerce_y0(self, C0: jnp.ndarray) -> jnp.ndarray:
         """Validate and broadcast the initial state to ``(n_layers+1, n_species)``.
 
@@ -1166,3 +1145,25 @@ class BiofilmReactor(
             iterations=iterations,
             residual=residual,
         )
+
+
+def solves_a_batch(film: BiofilmReactor) -> bool:
+    """Whether ``film``'s solve from one composition is that of a batch reactor.
+
+    It is when nothing sets a compartment apart: every layer then reacts as the bulk
+    does, no gradient forms and nothing diffuses. A feed, a held bulk, a species held
+    fixed that a reaction changes, reactions of the layers alone, a density cap,
+    attachment and detachment each set one apart.
+    """
+    model = film.model
+    reacts = np.any(np.asarray(model.stoich_matrix) != 0.0, axis=0)
+    reacts[[column for _, column, _ in model.stoich_dynamic]] = True
+    return not (
+        (film._has_feed and film.dilution_rate != 0.0)
+        or film.clamp_bulk
+        or np.any(np.asarray(film.fixed_mask) & reacts)
+        or film._biofilm_mask is not None
+        or film._has_cap
+        or film._has_att
+        or film._has_det
+    )
