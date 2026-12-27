@@ -159,17 +159,21 @@ def test_temperature_correction_scales_gas_kla_not_gas_saturation(toy):
 
 def test_kla_temperature_factor_is_the_rate_constants_arrhenius_factor(toy):
     """The kLa correction is the one ``arrhenius_factor`` the rate constants use,
-    bit for bit: at 278.17 K ``theta**dT`` and ``exp(ln(theta)*dT)`` differ in
-    the last place, so an inline power would give a different kLa."""
+    bit for bit: at some temperatures ``theta**dT`` and ``exp(ln(theta)*dT)`` differ
+    in the last place, so an inline power would give a different kLa. Which ones
+    depends on the JAX version, so this looks at many."""
     aer = Aeration(kla=KLA, alpha=0.6, temperature_correction=True)
     tank = _tank(toy, aer)
-    T = jnp.asarray(278.17)
     i_o = toy.species_index["SO"]
-    got = float(delivered_kla(tank._av, T, None, toy, KLA)[i_o])
-    factor = arrhenius_factor(T, aer.ref_T, jnp.log(aer.kla_theta))
-    assert got == float(jnp.asarray(KLA * 0.6) * factor)
-    # The two spellings do differ here, so the equality above can fail.
-    assert float(aer.kla_theta ** (T - aer.ref_T)) != float(factor)
+    spellings_differ = False
+    for T in jnp.arange(278.17, 298.0, 0.5):
+        got = float(delivered_kla(tank._av, T, None, toy, KLA)[i_o])
+        factor = arrhenius_factor(T, aer.ref_T, jnp.log(aer.kla_theta))
+        assert got == float(jnp.asarray(KLA * 0.6) * factor)
+        inline = aer.kla_theta ** (T - aer.ref_T)
+        spellings_differ |= float(jnp.asarray(KLA * 0.6) * inline) != got
+    # The two spellings do differ somewhere here, so the equality above can fail.
+    assert spellings_differ
 
 
 # --- one-tank plant ------------------------------------------------------------
