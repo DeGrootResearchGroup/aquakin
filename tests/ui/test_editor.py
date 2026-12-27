@@ -1364,6 +1364,89 @@ def test_a_change_of_model_lists_the_names_it_keeps_for_something_else(tmp_path)
         ed.worker.stop()
 
 
+def test_a_change_of_models_undo_takes_back_that_edit_only(tmp_path):
+    """The list comes when the worker answers, and the page can be edited until then:
+    its button is offered while the change of model is still the last edit, and
+    nothing is listed for a change already undone."""
+    from aquakin_ui.kept_names import undo_model_change
+
+    units = {
+        "feed": {"kind": "influent", "model": "asm1", "Q": 1000.0,
+                 "composition": {"SS": 100.0, "SNO": 3.0}},
+        "tank": {"kind": "cstr", "model": "asm1", "volume": 500.0, "conditions": {"T": 293.15}},
+    }  # fmt: skip
+    spec = {"format": 2, "name": "p", "options": {"time_unit": "d"},
+            "models": {"asm1": {"source": "shipped"}}, "units": units,
+            "connections": ["feed.out -> tank.inlet"]}
+    path = tmp_path / "flowsheet.yaml"
+    path.write_text(yaml.safe_dump(spec))
+    server = get_server(name="aquakin-ui-kept-undo-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=path)
+    off_page, held = ed._off_page, []
+
+    def hold(work, done):
+        """Keep the comparison's answer until ``answer`` is called."""
+        held.append((work, done))
+
+    def change_model():
+        ed._off_page = hold
+        ed.on_select({"nodes": ["feed"], "edges": []})
+        rows = ed.state.sel_rows
+        i = next(i for i, r in enumerate(rows) if r["key"] == "model")
+        ed.reshape_form(rows, i, "asmn_n2o")
+        ed._off_page = off_page
+
+    def answer():
+        for work, done in held:
+            done(work())
+        held.clear()
+
+    def edit_volume(value):
+        ed._remember()
+        ed.doc.apply("tank", {**ed.doc.units["tank"].settings, "volume": value}, None)
+
+    def now():
+        return ed.doc.units["feed"].settings["model"], ed.doc.units["tank"].settings["volume"]
+
+    try:
+        change_model()  # answered at once: the button takes it back
+        answer()
+        assert ed.state.kept_names_open and ed.state.kept_can_undo
+        undo_model_change(ed)
+        assert now() == ("asm1", 500.0)
+
+        change_model()  # another edit before the answer: listed, without the button
+        edit_volume(900.0)
+        answer()
+        assert ed.state.kept_names_open and not ed.state.kept_can_undo
+        ed.state.kept_names_open = False
+        ed.undo()
+        ed.undo()
+
+        edit_volume(900.0)  # undone before the answer: nothing to list
+        change_model()
+        ed.undo()
+        answer()
+        assert not ed.state.kept_names_open and now() == ("asm1", 900.0)
+
+        change_model()  # the feed moved on before the answer: the list is not about it
+        ed._remember()
+        ed.doc.apply("feed", {**ed.doc.units["feed"].settings, "model": "asm3"}, None)
+        answer()
+        assert not ed.state.kept_names_open
+        ed.undo()
+        ed.undo()
+
+        change_model()  # an edit while the list is open (from another window)
+        answer()
+        edit_volume(700.0)
+        undo_model_change(ed)
+        assert now() == ("asmn_n2o", 700.0) and not ed.state.kept_names_open
+        assert "edited since" in ed.state.message
+    finally:
+        ed.worker.stop()
+
+
 def test_a_name_is_found_in_a_setting_as_a_word():
     from aquakin_ui.kept_names import names_in
 

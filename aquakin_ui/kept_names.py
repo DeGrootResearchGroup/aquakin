@@ -47,7 +47,13 @@ def _used_in(self: Editor, uid: str, name: str) -> list[str]:
 
 def show_kept_names(self: Editor, old: str, new: str, uids: Iterable[str]) -> None:
     """Units ``uids`` moved from model ``old`` to ``new``: list, in a dialog, each
-    species they name that is something else in ``new``."""
+    species they name that is something else in ``new``.
+
+    Called right after the change, the last edit then. The answer comes later: it
+    is dropped when that edit has been undone by then, and the dialog offers to
+    undo it only while it is still the last one.
+    """
+    edit = self._history[-1]
     files = self.doc.model_files()
     ends = {
         "old": {"name": old, "path": files.get(old)},
@@ -56,19 +62,26 @@ def show_kept_names(self: Editor, old: str, new: str, uids: Iterable[str]) -> No
     uids = list(uids)
 
     def done(changes):
+        if not any(kept is edit for kept in self._history):
+            return
         if isinstance(changes, Exception):
             self.say(f"could not compare the species of {old} and {new}: {changes}")
             return
+        moved = [
+            u
+            for u in uids
+            if u in self.doc.units and self.doc.units[u].settings.get("model") == new
+        ]
         rows = []
         for c in changes:
-            used = [
-                w for uid in uids if uid in self.doc.units for w in _used_in(self, uid, c["name"])
-            ]
+            used = [w for uid in moved for w in _used_in(self, uid, c["name"])]
             if used:
                 rows.append({**c, "used": used})
         self.state.kept_old, self.state.kept_new = old, new
         self.state.kept_names = rows
         self.state.kept_names_open = bool(rows)
+        self.state.kept_can_undo = self._history[-1] is edit
+        self._kept_edit = edit
 
     self._off_page(lambda: self.worker.request("kept_species", **ends), done)
 
@@ -77,13 +90,18 @@ def init_kept_names(self: Editor) -> None:
     """The dialog's state, closed and empty."""
     self.state.kept_names = []
     self.state.kept_names_open = False
+    self.state.kept_can_undo = False
     self.state.kept_old = self.state.kept_new = ""
 
 
 def undo_model_change(self: Editor) -> None:
-    """Close the dialog and take the change of model back."""
+    """Close the dialog and take the change of model back, unless the flowsheet has
+    been edited since (in another window): Undo would take back that edit instead."""
     self.state.kept_names_open = False
-    self.undo()
+    if self._history and self._history[-1] is self._kept_edit:
+        self.undo()
+    else:
+        self.say("the flowsheet was edited since the change of model: use Undo to go back")
 
 
 def kept_names_dialog(self: Editor) -> None:
@@ -114,6 +132,7 @@ def kept_names_dialog(self: Editor) -> None:
                 v3.VSpacer()
                 v3.VBtn(
                     "Undo the change of model",
+                    v_if=("kept_can_undo",),
                     click=lambda: undo_model_change(self),
                     variant="text",
                     classes="text-none",
