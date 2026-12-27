@@ -162,8 +162,8 @@ def test_a_digester_fed_by_another_is_fed_at_its_temperature(adm1, asm1):
     digester's warm feed would be heated again. The evaluation says what it took."""
     plant, sol = _series(adm1, asm1)
     ev = evaluate_plant(plant, sol)
-    # The second is cooler than its feed: negative heating.
-    assert ev.digester["heating"] == pytest.approx(_heat(Q_FEED, 15.0, 55.0) + _heat(Q_FEED, 55.0, 35.0), rel=1e-9)
+    # The second is cooler than its feed: it needs no heating, and credits none.
+    assert ev.digester["heating"] == pytest.approx(_heat(Q_FEED, 15.0, 55.0), rel=1e-9)
     note = (
         "digester heating: no stream temperature for the feed of 'second'; taken as the "
         "55 °C of the digester 'first', whose effluent it is"
@@ -174,12 +174,24 @@ def test_a_digester_fed_by_another_is_fed_at_its_temperature(adm1, asm1):
     assert ev.digester["heating"] == pytest.approx(_heat(Q_FEED, 15.0, 40.0), rel=1e-9)
 
 
+def test_a_digester_cooler_than_its_feed_needs_no_heating(adm1, asm1, kinds):
+    """It was credited with the heat the feed gives off. A feed that is warmer
+    part of the time needs heat only for the rest."""
+    plant, sol = _trains(asm1, kinds, ["warm"])
+    settings = EvaluationSettings(digester_feed_T_C=60.0)
+    assert evaluate_plant(plant, sol, settings=settings).digester["heating"] == 0.0
+    t = jnp.array([0.0, 1.0, 1.0, 2.0])
+    feed = jnp.array([15.0, 15.0, 55.0, 55.0])
+    half = heating_energy(t, jnp.full(4, 100.0), feed, T_target_C=35.0)
+    assert half == pytest.approx(0.5 * 24.0 * 20.0 * 100.0 * 1000.0 * 4.186 / 86400.0, rel=1e-12)
+
+
 def test_a_stream_temperature_or_a_mixed_feed_is_read_as_it_is(adm1, asm1):
     """Streams that carry a temperature give the second feed's; a feed mixed
     with another source has none to take, and is at the setting's."""
     plant, sol = _series(adm1, asm1, T_K=288.15)
     ev = evaluate_plant(plant, sol)
-    assert ev.digester["heating"] == pytest.approx(_heat(Q_FEED, 15.0, 55.0) + _heat(Q_FEED, 55.0, 35.0), rel=1e-9)
+    assert ev.digester["heating"] == pytest.approx(_heat(Q_FEED, 15.0, 55.0), rel=1e-9)
     assert not any(n.startswith("digester heating") for n in ev.notes)
     plant, sol = _series(adm1, asm1, extra_feed=True)
     ev = evaluate_plant(plant, sol)
