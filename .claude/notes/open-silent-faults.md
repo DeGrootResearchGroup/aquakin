@@ -60,6 +60,8 @@ reported, mostly on 26 December.
 | #2175 | A derivative by a flow that is exactly zero (a closed pump, a split of 0). It is 0, and a fit that reaches 0 stays there. In 0.6.0 too | ZZ, after its two PRs |
 | #2168 | A plant whose influent bypass is followed by a unit with a state. The sludge age is wrong (0.79 d for 26.0 d) | none |
 | #2170 | A copied biofilm reactor after `jax.clear_caches()`. It can solve with the original's edited settings | none |
+| #2201 | A user's own translator built on `IdentityTranslator`. Saving the flowsheet drops it, and the plant read back gives other results. In 0.6.0 too | An outside contributor's #2203, reviewed: the first to merge after 0.7.0 |
+| #2205 | A controller that senses through such a translator reads 0 (0 for 101.1). In 0.6.0 too | AO, after 0.7.0 |
 | #2160 | An operating cost takes default USD prices for what was not priced | #2160 |
 | **Gradients:** #2141, #2162, #2074, #2102, #2158, #2159 | A gradient, fit or uncertainty where something switches, or by a value that is exactly zero. The simulation is right | AD has part of #2074; SS looks at #2102 |
 

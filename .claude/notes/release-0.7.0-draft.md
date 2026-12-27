@@ -696,6 +696,12 @@ merges. Those in 0.6.0 too say so, or are the first six.
   - Who: a design whose limits or variables are very small numbers in the units used.
   - Notice: compare the reported value with the limit yourself.
   - Do: state the design in units that give numbers near 1.
+- **#2201 and #2205, a translator of your own built on `IdentityTranslator` is taken for
+  no translator at all in two places.** In 0.6.0 too. *#2203 cures the first.*
+  - Who: someone with a class built on `aquakin.plant.translators.IdentityTranslator`.
+  - Notice: no message. The saved flowsheet has a plain connection; a controller that
+    senses through the translator reads 0.
+  - Do: write the translator as a class of its own, which both places refuse.
 - **#2175, the derivative by a flow that is exactly zero is 0 where it should not
   be.** In 0.6.0 too (run there: 0, where 0.1 is right). The simulation is right, and so
   is the derivative at any flow above zero, however small.
@@ -711,6 +717,15 @@ merges. Those in 0.6.0 too say so, or are the first six.
   - Notice: a `StepCollapseError`.
   - Do: use `rtol=1e-9` or looser (the default is 1e-6), or
     `persistent_newton=True`. A small `dtmax` does not help.
+
+## First for the next version
+
+1. #2203, from an outside contributor (fixes #2201): reviewed and right; it waits only for
+   the release.
+2. #2081 item 1, #2145, #2075's code, #2098's refusal, #2100 step 2, QQ's
+   `profile-limits`.
+3. #2175, then the order agreed before: #2136, the rest of #1627 step 3, #2137, the rest
+   of #1985, #2135.
 
 ## The owner's steps
 
