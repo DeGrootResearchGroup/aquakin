@@ -1,8 +1,8 @@
 # Draft release notes for 0.7.0
 
-Drafted 2026-12-26 and brought up to `main` 2bbcfe36 on 27 December: 376 fragments, about
+Drafted 2026-12-26 and brought up to `main` 7f04cbf1 on 27 December: 379 fragments, about
 25,500 words, in about 6,600. It is a proposal for the owner to edit: nothing here is
-released, and `CHANGELOG.md` and the fragments are untouched. What merges after 2bbcfe36
+released, and `CHANGELOG.md` and the fragments are untouched. What merges after 7f04cbf1
 is listed under "Using this draft".
 
 **Version: 0.7.0.** It removes public settings and hooks, changes defaults and
@@ -46,7 +46,7 @@ ion pairing, and adding or removing species and reactions in the editor.
 
 *What now refuses or warns.*
 
-- Refused: a header whose unit cannot be read, a temperature on the wrong scale, a
+- Refused: a tank other than a digester running `adm1`, a header whose unit cannot be read, a temperature on the wrong scale, a
   negative, missing or misspelt input, a file that is not UTF-8, an edit the plant
   would not solve, and a fit by a constant that sets when a rate switches.
 - Warned about: a digester without growing methane producers, solids that a plant's
@@ -239,6 +239,9 @@ steps. The main causes, and what to do:
   plant's clock. Plants on a day clock are unchanged. ([#1590](https://github.com/DeGrootResearchGroup/aquakin/issues/1590), [#1796](https://github.com/DeGrootResearchGroup/aquakin/issues/1796))
 - `plant.evaluate` heats digester feed to the digester's own temperature, not
   always 35 °C. BSM2 is unchanged. ([#1592](https://github.com/DeGrootResearchGroup/aquakin/issues/1592))
+- A digester cooler than its feed needs no heating. It was credited with negative heating,
+  so the heating, and the OCI, of a plant with a hot digester ahead of a cooler one is
+  higher. BSM2 is unchanged. ([#1994](https://github.com/DeGrootResearchGroup/aquakin/issues/1994))
 - `plant.evaluate` averages a stream's flow over time. It weighted the flow by
   itself, so 300 ± 150 read 337.5. ([#1916](https://github.com/DeGrootResearchGroup/aquakin/issues/1916))
 - `CostFactors.ghg_price` is charged in the operating cost. It was accepted and
@@ -495,6 +498,9 @@ steps. The main causes, and what to do:
   solves, `solve_sensitivity` and `steady_state`. A derivative taken through a solve
   with `jax.grad` or `jax.jvp`, and a solver you pass in yourself, are not covered.
   ([#2070](https://github.com/DeGrootResearchGroup/aquakin/issues/2070))
+- A tank running `adm1` that is not an `ADM1DigesterUnit`, such as a `CSTRUnit`, is refused.
+  It reported 1086 kg/d of methane where 321 is right, with no message. So is a model of
+  your own that carries its gas as states. ([#2012](https://github.com/DeGrootResearchGroup/aquakin/issues/2012))
 - On a plant with several digesters, `plant.evaluate` and the mass balance add up all of
   them; they used the first. `plant.digester_gas` takes `digester="name"`. ([#1991](https://github.com/DeGrootResearchGroup/aquakin/issues/1991))
 - Storage tanks: one stays between its empty level and its volume, with the excess over
@@ -609,6 +615,9 @@ steps. The main causes, and what to do:
 - `optimize_experiment` and `optimize_discrimination` find better designs, and no longer
   stop with an error or, depending on the computer, at a poor design. Designs can differ
   from earlier ones, and a search can take up to about 2.5 times as long. ([#2096](https://github.com/DeGrootResearchGroup/aquakin/issues/2096), [#2134](https://github.com/DeGrootResearchGroup/aquakin/issues/2134), [#2142](https://github.com/DeGrootResearchGroup/aquakin/issues/2142), [#2177](https://github.com/DeGrootResearchGroup/aquakin/issues/2177))
+- `design_from_candidates` without a `base` no longer picks a design by the units of the
+  parameters. It could return one with a third or less of the best one's efficiency.
+  ([#2081](https://github.com/DeGrootResearchGroup/aquakin/issues/2081))
 - A design scored on a `subset` is right when it does not determine the other
   parameters. It scored as singular, and could put other candidates in the wrong order.
   ([#2079](https://github.com/DeGrootResearchGroup/aquakin/issues/2079))
@@ -705,11 +714,10 @@ release-prep branch, replace the generated section of `CHANGELOG.md` with the
 one above, set the date, and add the `[0.7.0]` compare link. Then compare
 `changelog.d/` with the fragments listed here for anything merged since.
 
-Merged after 2bbcfe36, or still to merge, and so not in it yet. Take each entry from the
+Merged after 7f04cbf1, or still to merge, and so not in it yet. Take each entry from the
 fragment that is in `main`:
 
-- In the queue on 27 December: #2206 (#1875), #2180 (#2012,
-  #1993, #1994), #2202 (#2081 item 2), #2199.
+- In the queue on 27 December: #2199. Waiting for a click: #2210, #2212 (the Upgrading page).
 - Being tested: #1964, #2185 (#2095, #2084), #2193 (#2076, #2158, #2064), #2196, #2210,
   #2211 (#2062, #2077), #2212 (the Upgrading page).
 - Waiting for #1964: #1966, AO's refusals (#2103, #2192, #2194), ZZ's limits (#2046, #2035)
