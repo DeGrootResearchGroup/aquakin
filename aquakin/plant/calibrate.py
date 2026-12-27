@@ -87,7 +87,7 @@ from aquakin.integrate.seam import (
     _SweepPoint,
 )
 from aquakin.plant.dynamic_solve import check_start_finite
-from aquakin.plant.flow_setpoint import check_setting_overrides, setting_limits
+from aquakin.plant.flow_setpoint import setting_limits
 from aquakin.plant.measures import channel_name, channel_unit, measure_map, weights_at
 from aquakin.plant.switch_constants import refuse_switch_parameters
 from aquakin.plant.units import DeclaredStateUnit, stream_model
@@ -567,42 +567,47 @@ def _is_open(end) -> bool:
     return end is None or np.isinf(end)
 
 
-def _check_bounds_within_limits(plant: Plant, free_params, bounds) -> None:
-    """Refuse a fit bound at which a unit cannot run, before the first solve.
+def _is_reversed(pair) -> bool:
+    """Whether a bound's ends are in the wrong order, which the fit itself refuses."""
+    return not any(_is_open(end) for end in pair) and not pair[0] < pair[1]
 
-    The fit moves a parameter anywhere in its bounds through the flat vector,
-    which nothing checks, so each end given for a free unit setting is held to
-    the limits a value given by name meets
-    (:func:`~aquakin.plant.flow_setpoint.check_setting_overrides`).
+
+def _within_unit_limits(name: str, pair, limits) -> tuple:
+    """The part of a fit's bounds ``pair`` at which the unit can run.
+
+    A range is often given wider than that: 0 for the least volume, 1 for each of
+    two fractions of one flow. Its ends are moved to the unit's ``limits``
+    (:func:`~aquakin.plant.flow_setpoint.setting_limits`), and an open end is there.
 
     Raises
     ------
     ValueError
-        Naming the parameter and the end of its bounds that is refused.
+        If the unit can run at no value of the range.
     """
-    owners = plant._parameter_owners()
-    for name, pair in (bounds or {}).items():
-        for end in pair if name in free_params else ():
-            if _is_open(end):
-                continue
-            try:
-                check_setting_overrides(owners, {name: end})
-            except ValueError as exc:
-                raise ValueError(f"the bound {end:g} of '{name}' cannot be reached: {exc}") from exc
+    low, high = pair
+    least, most = limits
+    if _is_open(low) or (least is not None and low < least):
+        low = least
+    if _is_open(high) or (most is not None and high > most):
+        high = most
+    if low is not None and high is not None and low > high:
+        raise ValueError(
+            f"bounds ({pair[0]}, {pair[1]}) of '{name}' hold no value its unit can run at: it "
+            f"takes {'any' if least is None else f'{least:g}'} to "
+            f"{'any' if most is None else f'{most:g}'}."
+        )
+    return low, high
 
 
 def _hold_to_unit_limits(plant: Plant, ns, free_params, optimizer_bounds, p0_full) -> dict | None:
     """Keep a fit where its units can run, and return the bounds it is given.
 
-    A bound outside a unit's limits is refused
-    (:func:`_check_bounds_within_limits`). A free setting with no bound gets its
-    unit's limits as declared bounds, as a model's parameter has its ``bounds:``
-    (:func:`~aquakin.plant.flow_setpoint.setting_limits`), and an end a bound
-    leaves open (``None`` or infinite) is the unit's limit on that side.
-    ``optimizer_bounds`` is ``(bounds, use_model_bounds)``; without the latter the
-    search stays as open as the caller left it."""
+    A free setting with no bound gets its unit's limits as declared bounds, as a
+    model's parameter has its ``bounds:``, and one with a bound the part of it the
+    unit can run at (:func:`_within_unit_limits`). ``optimizer_bounds`` is
+    ``(bounds, use_model_bounds)``; without the latter the search stays as the
+    caller left it."""
     bounds, use_declared = optimizer_bounds
-    _check_bounds_within_limits(plant, free_params, bounds)
     if not use_declared:
         return bounds
     held = dict(bounds or {})
@@ -614,11 +619,8 @@ def _hold_to_unit_limits(plant: Plant, ns, free_params, optimizer_bounds, p0_ful
             continue
         if name not in held:
             ns.parameter_bounds[name] = limits
-        elif len(held[name]) == 2:
-            held[name] = tuple(
-                limit if _is_open(end) else end
-                for end, limit in zip(held[name], limits, strict=True)
-            )
+        elif len(held[name]) == 2 and not _is_reversed(held[name]):
+            held[name] = _within_unit_limits(name, held[name], limits)
     return held
 
 
@@ -1143,7 +1145,8 @@ def calibrate_plant(
         list of starts through the one compiled objective, as for a reactor; a
         dict start names plant parameters (``"<model>.<param>"``), as do the keys
         of ``OptimizerConfig.bounds``. The free parameters stay inside the
-        ``bounds:`` their models declare (unless ``use_model_bounds=False``), and
+        ``bounds:`` their models declare and, for a unit's setting, inside what the
+        unit can run at (unless ``use_model_bounds=False``), and
         ``param_halfwidth`` adds a box around the start. A quantity that ends on a
         bound is listed in ``result.at_bound`` and gets a ``nan`` Laplace standard
         deviation. With ``loss="nll"``, ``sigma="estimate"`` estimates the noise

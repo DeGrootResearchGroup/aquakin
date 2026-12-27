@@ -22,7 +22,8 @@ follow. The caches themselves: `.claude/rules/plant-solve.md`.
   An edit the plant cannot take is refused by the solve, `compile` and `to_spec` alike
   (`refuse_lost_group_edits`, `refuse_lost_controller_edits`).
 - **A unit's limits live in its `__post_init__` alone**: `check_constructible` runs it again for an edited unit
-  (`refuse_impossible_settings`) and for a parameter given by name, in a vector or as a fit's bound (#2046).
+  (`refuse_impossible_settings`) and for a parameter given by name or in a vector (#2046). A fit is bounded by
+  the same limits, each setting alone (`check_setting_alone`, which a unit with linked settings overrides).
 - **Keep state derived from a setting in private fields read through `derived.derived`**, never set once in
   `__post_init__`. A slot is named `_<what>_memo`: `compiled._is_library_state` tells it by that from an
   attribute a user added, which compiling copies along.

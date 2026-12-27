@@ -53,6 +53,7 @@ from aquakin.core.time_expr import (
     time_expression_reads,
 )
 from aquakin.core.tracing import is_traced
+from aquakin.plant._constants import MOST_TRANSFER_FACTOR
 from aquakin.plant.clock_defaults import day_value, is_day_default
 from aquakin.plant.derived import check_constructible
 from aquakin.plant.influent import TEMPERATURE_OFFSET, InfluentExpression
@@ -452,6 +453,19 @@ class FlowParameterized:
         """
         check_constructible(self, lambda: self.settings_at(values))
 
+    def check_setting_alone(self, name: str, value: float) -> None:
+        """Refuse a value of one parameter that the unit can run at with no value of
+        its others: what bounds a fit of it (:func:`setting_limits`). The base takes
+        the others as they are; a unit whose parameters constrain each other
+        overrides it.
+
+        Raises
+        ------
+        ValueError
+            When the value is outside what the parameter can be.
+        """
+        self.check_setting_values({name: value})
+
     def settings_at(self, values: Mapping[str, float]) -> dict[str, object]:
         """The constructor arguments that differ from the unit's own when its
         parameters take ``values``.
@@ -610,14 +624,15 @@ def check_setting_overrides(owners: dict, overrides: dict[str, float]) -> None:
 
 
 #: Where a unit's limits usually lie, tried before searching for one.
-_ROUND_LIMITS = (0.0, 1.0, 100.0)
+_ROUND_LIMITS = (0.0, 1.0, MOST_TRANSFER_FACTOR, 100.0)
 
 
 def setting_limits(plant, name: str, value: float) -> tuple[float | None, float | None]:
     """The interval round ``value`` in which a unit accepts its parameter ``name``.
 
     A unit states its limits only as what its constructor refuses, so they are
-    found by asking it (:func:`check_setting_overrides`): nothing repeats them.
+    found by asking it (:meth:`FlowParameterized.check_setting_alone`): nothing
+    repeats them.
 
     Parameters
     ----------
@@ -635,11 +650,14 @@ def setting_limits(plant, name: str, value: float) -> tuple[float | None, float 
         A limit that is itself refused (a volume must be above 0) is given as the
         nearest value accepted, to a millionth of the distance from ``value``.
     """
-    owners = plant._parameter_owners()
+    owner, _, setting = name.partition(".")
+    unit = plant.units.get(owner)
+    if unit is None or setting not in unit.flow_param_local_names():
+        return None, None  # a model's parameter, or an influent's
 
     def accepted(v: float) -> bool:
         try:
-            check_setting_overrides(owners, {name: v})
+            unit.check_setting_alone(setting, v)
         except ValueError:
             return False
         return True

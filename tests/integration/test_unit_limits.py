@@ -7,11 +7,13 @@ does not limit is limited nowhere, and a negative area or viscosity gave a resul
 
 import dataclasses
 
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
 from aquakin import OptimizerConfig
-from aquakin.plant import Aeration, CSTRUnit, Plant, SBRPhase
+from aquakin.plant import Aeration, CSTRUnit, Plant, RatioSplitter, SBRPhase, SetpointSplitter
+from aquakin.plant.calibrate import _hold_to_unit_limits, _PlantParamNamespace
 from aquakin.plant.derived import settings
 from aquakin.plant.flow_setpoint import setting_limits
 from aquakin.plant.sbr import SBRUnit
@@ -154,3 +156,80 @@ def test_a_compiled_plant_has_the_limits_of_the_plant(simple_model):
     for use in (plant.compile, plant.to_spec, plant.initial_state):
         with pytest.raises(ValueError, match=r"capture_efficiency.*\[0, 1\]"):
             use()
+
+
+def _split_fit(model, free, truth, **options):
+    """A feed split three ways, fitted to the flows of two outlets."""
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(RatioSplitter("split", model, {"a": 0.3, "b": 0.3, "c": 0.4}))
+    for port in ("a", "b", "c"):
+        plant.add_unit(CSTRUnit(f"tank_{port}", model, 100.0, ["in"], conditions={"T": 293.15}))
+        plant.connect(f"split.{port}", f"tank_{port}.in")
+    plant.add_influent("feed", model.influent({"A": 1.0}, Q=50.0), to="split.in")
+    t = np.linspace(1.0, 10.0, 6)
+    y0 = jnp.zeros(plant.initial_state().shape)
+    names = ["split.a", "split.b"]
+    observed = {"observables": [("tank_a.out", "A"), ("tank_b.out", "A")]}
+    params = plant.parameter_values(dict(zip(names, truth, strict=True)))
+    sol = plant.solve((0.0, 10.0), t_eval=t, params=params, y0=y0)
+    data = np.stack([np.asarray(sol.C_named(u, "A")) for u in ("tank_a", "tank_b")], axis=1)
+    fit = plant.calibrate(data, t, free, t_span=(0.0, 10.0), y0=y0, **observed,
+                          optimizer=OptimizerConfig(**options))
+    return [float(fit.params[plant.parameter_index(n)]) for n in names]
+
+
+@pytest.mark.parametrize("bounds", [None, {"split.a": (0.0, 1.0), "split.b": (0.0, 1.0)}])
+def test_fractions_that_share_a_whole_are_fitted_together(simple_model, bounds):
+    """Each may take what the other gives up: 0.72, from 0.3 and 0.3, is past the 0.7
+    the others leave at the start. A pair past 1 is refused where it is used."""
+    free = ["split.a", "split.b"]
+    options = {} if bounds is None else {"bounds": bounds}
+    assert _split_fit(simple_model, free, (0.5, 0.2), **options) == pytest.approx([0.5, 0.2], abs=1e-4)
+    assert _split_fit(simple_model, free, (0.72, 0.2), **options) == pytest.approx([0.72, 0.2], abs=1e-4)
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(RatioSplitter("split", simple_model, {"a": 0.3, "b": 0.3, "c": 0.4}))
+    with pytest.raises(ValueError, match="past 1"):
+        plant.parameter_values({"split.a": 0.7, "split.b": 0.6})
+
+
+def test_a_bound_wider_than_the_unit_can_run_at_is_narrowed_to_it(simple_model):
+    """(0, 1000) is how a positive volume is written, and its 0 is not refused."""
+    plant = CASES["cstr_size"].build(simple_model)
+    held = _hold_to_unit_limits(
+        plant, _PlantParamNamespace(plant), ["tank.volume"], ({"tank.volume": (0.0, 1000.0)}, True),
+        np.asarray(plant.default_parameters()))
+    low, high = held["tank.volume"]
+    assert 0.0 < low < 1e-3 and high == 1000.0
+    with pytest.raises(ValueError, match=r"bounds \(-5\.0, -1\.0\) of 'tank\.volume' hold no value"):
+        _hold_to_unit_limits(
+            plant, _PlantParamNamespace(plant), ["tank.volume"], ({"tank.volume": (-5.0, -1.0)}, True),
+            np.asarray(plant.default_parameters()))
+
+
+@pytest.mark.parametrize("name", ["split.a", "tank_aeration.setpoint", "dose_dosing.setpoint"])
+def test_a_negative_flow_or_setpoint_given_by_name_is_refused(simple_model, name):
+    """As it is on the unit it belongs to: a pump, an aeration, a dosing unit."""
+    if name == "split.a":
+        plant = Plant("p", time_unit="s")
+        plant.add_unit(SetpointSplitter("split", simple_model, {"a": 3.0}, remainder_port="b"))
+    else:
+        plant = CASES["do_setpoint" if "aeration" in name else "feedback_dose"].build(simple_model)
+    with pytest.raises(ValueError, match="setpoint"):
+        plant.parameter_values({name: -1.0})
+    with pytest.raises(ValueError, match="setpoint"):
+        plant.solve((0.0, 0.1), params=plant.default_parameters().at[plant.parameter_index(name)].set(-1.0))
+
+
+@pytest.mark.parametrize("case_id", CASES)
+def test_a_limit_found_alone_holds_with_the_other_settings_at_theirs(case_id, build):  # noqa: F811  (the fixture)
+    """A fit bounds each free setting by itself, so a unit whose settings constrain
+    each other must say what one can be whatever the others are
+    (``check_setting_alone``), as the ratio splitter does."""
+    plant = build(CASES[case_id])
+    base = plant.default_parameters()
+    for name, unit in plant.units.items():
+        settings_of = getattr(unit, "flow_param_local_names", list)()
+        limits = {s: setting_limits(plant, f"{name}.{s}", float(base[plant.parameter_index(f"{name}.{s}")]))
+                  for s in settings_of}
+        for side in (0, 1):
+            unit.check_setting_values({s: pair[side] for s, pair in limits.items() if pair[side] is not None})

@@ -194,6 +194,13 @@ class RatioSplitter(_SplitterBase):
                 f"which would leave port '{last}' a negative flow."
             )
 
+    def check_setting_alone(self, name: str, value: float) -> None:
+        """Refuse a fraction outside ``[0, 1]``. Within it the others can give way."""
+        if not 0.0 <= value <= 1.0:
+            raise ValueError(
+                f"RatioSplitter '{self.name}' fraction '{name}' must be in [0, 1]; got {value}."
+            )
+
     def _ratios(self, params) -> dict[str, jnp.ndarray]:
         """Each port's fraction at the unit's parameter vector ``params`` (its own
         when ``None``). The last port's is its given fraction less the others'

@@ -31,6 +31,7 @@ from aquakin.core.gases import (
 )
 from aquakin.core.temperature import T_REF_20C, arrhenius_factor, refuse_temperature_on_other_scale
 from aquakin.plant._constants import (
+    MOST_TRANSFER_FACTOR,
     check_fraction,
     check_not_negative,
     check_positive,
@@ -341,10 +342,6 @@ class Aeration:
         if self.kla_signal is not None:
             return self.kla_signal
         return _aeration_signal_name(self.controller_id(unit_name))
-
-
-#: The largest ``alpha`` or ``beta`` taken for a factor rather than a percentage.
-MOST_TRANSFER_FACTOR = 2.0
 
 
 def check_transfer_corrections(spec) -> None:
