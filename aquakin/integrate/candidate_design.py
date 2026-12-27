@@ -34,8 +34,9 @@ method scores them all and so returns the exact optimum.
 While a design has fewer informative candidates than parameters its matrix is
 singular and every D, A or E value is the worst possible, so greedy cannot
 tell candidates apart. When the base is missing or singular, the integer
-methods therefore select on ``F(n) + ridge * I`` with a tiny ridge, and report
-the criterion of ``F(n)`` itself. A pool that cannot determine the scored
+methods therefore add a tiny ridge, a fixed share of each parameter's own
+information, until a design determines the scored quantities, and from there on
+compare and report the criterion of ``F(n)`` itself. A pool that cannot determine the scored
 quantities even with every candidate included raises an error instead.
 """
 
@@ -65,8 +66,8 @@ _RELAXABLE = ("D", "A")
 # Criteria that never get worse when information is added, so a design keeps
 # spending budget even when the best next candidate gains nothing.
 _MONOTONE = ("D", "A", "E")
-# Ridge for the integer methods' selection, relative to the mean eigenvalue of
-# the most informative candidate.
+# Ridge for the integer methods' selection, relative for each parameter to the
+# most information any candidate gives on it.
 _RIDGE = 1e-6
 
 
@@ -115,11 +116,10 @@ class CandidateDesign:
         when it applies (D, no base, no required candidates, no binding cap).
         The relaxed design is optimal when the two are equal.
     regularized : bool
-        Whether the integer methods selected on a ridge-regularized matrix
-        because the base was missing or singular. Under modified-E, which can
-        get worse with more information, the design returned determines the
-        scored parameters whenever an affordable one does, and determined
-        designs are compared without the ridge.
+        Whether the integer methods added a ridge to compare designs that do
+        not determine the scored parameters yet, because the base was missing or
+        singular. Designs that do are compared without it, and an exhaustive
+        search returns one whenever the budget affords it.
     """
 
     counts: np.ndarray
@@ -450,8 +450,8 @@ def _best_enumerated(every, scorer):
 def _best_design(designs, scorer):
     """The best ``(name, counts)``: by the plain criterion among those that
     determine the scored quantities, or, if none does, by the selection
-    utility. On a tie, the earlier entry (the rounded
-    relaxed design before its exchange refinement, which is then identical)."""
+    utility. On a tie, the earlier entry (the rounded relaxed design before its
+    exchange refinement, which is then identical)."""
     determined = [d for d in designs if scorer.determined(d[1])]
     utility = scorer.strict_utility if determined else scorer.utility
     designs = determined or designs
