@@ -18,7 +18,11 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import functools
 import hashlib
+import inspect
+import types
+from collections import deque
 from collections.abc import Callable
 from typing import Any, TypeVar
 
@@ -26,6 +30,7 @@ import jax
 import numpy as np
 
 from aquakin.core.model import CompiledModel
+from aquakin.core.tracing import is_traced
 
 T = TypeVar("T")
 
@@ -50,17 +55,19 @@ class Same:
         return isinstance(other, Same) and other.obj is self.obj
 
 
-def snapshot(value) -> object:
+def snapshot(value, _within: tuple = ()) -> object:
     """A comparable record of ``value``.
 
-    A dict, list or tuple is recorded item by item, so an item set in place
-    (``unit.conditions["T"] = 300``) is seen, and so is a setting object that is
+    A dict, list, tuple, set or deque is recorded item by item, so an item set in
+    place (``unit.conditions["T"] = 300``) is seen, and so is a setting object that is
     a mutable dataclass (a settling model, a translator, an influent), field by
     field; a number, string, ``None`` or bool by its value (and type); a numpy
-    array that can be written to by a digest of its contents. Any other value (a
-    model, a read-only or JAX array, a user's own object) is recorded by
-    identity (:class:`Same`), so one replaced by assignment is seen, whatever
-    its type, and a change inside it is not.
+    array that can be written to by a digest of its contents. An object of a
+    user's own class that is not a dataclass is recorded by identity with its
+    public attributes. Any other value (a model, a function, a frozen dataclass, an
+    object with ``__slots__``, a read-only or JAX array, an array of Python objects)
+    is recorded by identity (:class:`Same`), so one replaced by assignment is seen,
+    whatever its type, and a change inside it is not.
 
     Parameters
     ----------
@@ -73,17 +80,24 @@ def snapshot(value) -> object:
         Equal to the snapshot of another value exactly when the two are the
         same setting.
     """
-    if isinstance(value, dict):
-        return (dict, tuple((k, snapshot(v)) for k, v in value.items()))
-    if isinstance(value, (list, tuple)):
-        return (type(value), tuple(snapshot(v) for v in value))
     if isinstance(value, _VALUE_TYPES):
         return (type(value), value)
+    if any(value is outer for outer in _within):  # an object that refers back to its holder
+        return Same(value)
+    within = (*_within, value)
+    if isinstance(value, dict):
+        return (dict, tuple((k, snapshot(v, within)) for k, v in value.items()))
+    if isinstance(value, (list, tuple, deque)):
+        return (type(value), tuple(snapshot(v, within) for v in value))
+    if isinstance(value, set):
+        return (type(value), frozenset(value))
     if isinstance(value, np.ndarray) and value.flags.writeable and value.dtype != object:
         digest = hashlib.blake2b(np.ascontiguousarray(value).data).digest()
         return (np.ndarray, value.dtype.str, value.shape, digest)
     if _is_mutable_setting(value):
-        return (type(value), fields_snapshot(value))
+        return (type(value), snapshot(settings(value), within))
+    if is_plain_object(value):
+        return (type(value), Same(value), snapshot(settings(value), within))
     return Same(value)
 
 
@@ -97,12 +111,28 @@ def _is_mutable_setting(value: Any) -> bool:
     )
 
 
-def detach(value: Any) -> Any:
+def is_plain_object(value: Any) -> bool:
+    """Whether ``value`` is an instance of a Python class, not a dataclass, whose
+    attributes can be assigned: a user's own translator, say.
+
+    Not a model, a class, a module, a function, or an object called through C
+    code (a jitted function), none of which is edited by its attributes; nor an
+    array.
+    """
+    if not type(value).__dictoffset__ or dataclasses.is_dataclass(value):  # no ``__dict__``
+        return False
+    if isinstance(value, (type, types.ModuleType, CompiledModel, jax.Array, np.ndarray)):
+        return False
+    return not callable(value) or isinstance(type(value).__call__, types.FunctionType)
+
+
+def detach(value: Any, _copies: dict | None = None) -> Any:
     """A copy of a setting that no edit of ``value`` reaches.
 
     The counterpart of :func:`snapshot`: what it sees changed in place is
-    copied (a dict, list, tuple, writable array or mutable dataclass, whatever
-    they hold), and what it records by value or by identity is shared.
+    copied (a dict, list, tuple, set, deque, writable array, mutable dataclass or
+    object of a user's own class, whatever they hold), and what it records by value
+    or by identity alone is shared. So is an object Python cannot copy (an open file).
 
     Parameters
     ----------
@@ -112,22 +142,88 @@ def detach(value: Any) -> Any:
     Returns
     -------
     object
-        A copy with an equal snapshot, or ``value`` itself.
+        A copy, or ``value`` itself. Its snapshot is equal, except that an object
+        of a user's own class is another object.
     """
+    copies = {} if _copies is None else _copies
+    if id(value) in copies:
+        return copies[id(value)]
     if isinstance(value, dict):
-        out = copy.copy(value)
-        out.update({k: detach(v) for k, v in value.items()})
+        out = copies[id(value)] = copy.copy(value)
+        out.update({k: detach(v, copies) for k, v in value.items()})
         return out
     if type(value) in (list, tuple):
-        return type(value)(detach(v) for v in value)
+        return type(value)(detach(v, copies) for v in value)
+    if isinstance(value, deque):
+        return type(value)((detach(v, copies) for v in value), value.maxlen)
+    if isinstance(value, set):
+        return copy.copy(value)
     if isinstance(value, np.ndarray) and value.flags.writeable:
         return value.copy()
     if _is_mutable_setting(value):
-        out = copy.copy(value)
+        out = copies[id(value)] = copy.copy(value)
         names = type(value).__dataclass_fields__  # type: ignore[attr-defined]  # set by @dataclass
-        out.__dict__.update({k: detach(v) for k, v in vars(value).items() if k in names})
+        out.__dict__.update({k: detach(v, copies) for k, v in vars(value).items() if k in names})
+        return out
+    if is_plain_object(value):
+        try:
+            out = copies[id(value)] = copy.copy(value)
+        except TypeError:  # an open file, say
+            return value
+        out.__dict__.update({k: detach(v, copies) for k, v in vars(value).items()})
         return out
     return value
+
+
+def same_value(a: Any, b: Any, _compared: frozenset = frozenset()) -> bool:
+    """Whether two settings, built separately, hold the same value.
+
+    Arrays are compared by their contents, containers item by item, objects by
+    their type and attributes, and functions by their code and what they close
+    over. Where nothing says that two values are equal (two traced values, a
+    model and its copy) they count as different.
+
+    Parameters
+    ----------
+    a, b : object
+        The settings.
+
+    Returns
+    -------
+    bool
+    """
+    if a is b or (id(a), id(b)) in _compared:
+        return True
+    if type(a) is not type(b):
+        return False
+    compared = _compared | {(id(a), id(b))}
+
+    def same(x, y):
+        return same_value(x, y, compared)
+
+    if isinstance(a, (jax.Array, np.ndarray)):
+        if is_traced(a) or is_traced(b) or a.dtype != b.dtype or a.shape != b.shape:
+            return False
+        inexact = np.issubdtype(a.dtype, np.inexact)
+        return bool(np.array_equal(np.asarray(a), np.asarray(b), equal_nan=bool(inexact)))
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(same(v, b[k]) for k, v in a.items())
+    if isinstance(a, (list, tuple, deque)):
+        return len(a) == len(b) and all(map(same, a, b))
+    if isinstance(a, types.FunctionType):
+        cells = [[c.cell_contents for c in f.__closure__ or ()] for f in (a, b)]
+        return (
+            a.__code__ == b.__code__
+            and same(cells[0], cells[1])
+            and same((a.__defaults__, a.__kwdefaults__), (b.__defaults__, b.__kwdefaults__))
+        )
+    if isinstance(a, types.MethodType):
+        return a.__func__ is b.__func__ and same(a.__self__, b.__self__)
+    if isinstance(a, _VALUE_TYPES):
+        return a == b or (a != a and b != b)  # a NaN equals a NaN
+    if is_plain_object(a) or (dataclasses.is_dataclass(a) and not isinstance(a, CompiledModel)):
+        return same(vars(a), vars(b))
+    return bool(a == b)
 
 
 def settings(unit) -> dict:
@@ -173,9 +269,38 @@ def fields_snapshot(unit) -> object:
     return snapshot(settings(unit))
 
 
+def public_attributes(unit) -> dict:
+    """The public attributes a dataclass unit holds besides its :func:`settings`:
+    what its class works out from them when it is built, or what was added since.
+    A ``functools.cached_property`` is left out: it is worked out again.
+
+    Parameters
+    ----------
+    unit : object
+        A unit.
+
+    Returns
+    -------
+    dict
+        ``{name: value}``; empty for a unit that is not a dataclass, whose public
+        attributes are all settings.
+    """
+    given = settings(unit)
+    return {
+        k: v
+        for k, v in vars(unit).items()
+        if not k.startswith("_") and k not in given and not is_cached_property(unit, k)
+    }
+
+
+def is_cached_property(unit, name: str) -> bool:
+    """Whether ``unit.name`` is the kept value of a ``functools.cached_property``."""
+    return isinstance(inspect.getattr_static(type(unit), name, None), functools.cached_property)
+
+
 def unit_snapshot(unit) -> tuple:
-    """The snapshot of a unit's settings: the unit itself (by identity) and
-    each field its constructor takes (:func:`fields_snapshot`).
+    """The snapshot of a unit: the unit itself (by identity), each field its
+    constructor takes (:func:`fields_snapshot`) and its other public attributes.
 
     The private state a unit derives from them (a clock factor set by
     ``set_time_unit``, its :func:`derived` state) is left out: it follows them.
@@ -188,9 +313,10 @@ def unit_snapshot(unit) -> tuple:
     Returns
     -------
     tuple
-        Equal to the snapshot of the same unit with the same settings.
+        Equal to the snapshot of the same unit with the same settings and
+        public attributes.
     """
-    return (Same(unit), fields_snapshot(unit))
+    return (Same(unit), fields_snapshot(unit), snapshot(public_attributes(unit)))
 
 
 def derived(owner, slot: str, source, build: Callable[[], T]) -> T:
