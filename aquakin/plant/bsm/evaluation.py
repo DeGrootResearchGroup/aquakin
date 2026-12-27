@@ -50,6 +50,7 @@ from aquakin.plant.aeration_history import (
 )
 from aquakin.plant.balance import oxygen_transfer_history
 from aquakin.plant.biogas import per_day_factor
+from aquakin.plant.colored import _downstream
 from aquakin.plant.metrics import (
     _EQI_WEIGHTS,
     BOD5_EFFLUENT_FACTOR,
@@ -378,7 +379,7 @@ def evaluate_bsm2(
     ev = evaluate_plant(plant, solution, params_full, settings)
     eqi = ev.indices["EQI"]
     averages = _benchmark_averages(plant, solution, params_full, effluent_port)
-    if effluent_port in (_COMBINED_EFFLUENT_PORT, _BYPASS_PORT):  # else no raw sewage in it
+    if _carries(plant, effluent_port, _BYPASS_PORT):  # else no raw sewage in it
         eqi, averages = _bypassed_effluent(
             plant, solution, params_full, effluent_port, eqi, averages
         )
@@ -407,6 +408,17 @@ def _benchmark_averages(plant, solution, params_full, effluent_port):
     return effluent_averages(eff, params=params_asm)
 
 
+def _carries(plant, port: str, source: str) -> bool:
+    """Whether the stream ``port`` holds water that left ``source``: it is that
+    port, or an outlet of a unit the plant's connections lead to from it."""
+    unit = port.partition(".")[0]
+    return port == source or any(
+        unit in _downstream(plant, conn.to_unit)
+        for conn in plant.connections
+        if f"{conn.from_unit}.{conn.from_port}" == source
+    )
+
+
 def _bypassed_effluent(plant, solution, params_full, effluent_port, eqi, averages):
     """The EQI and averages of a stream of an influent-bypass plant that carries
     the bypassed flow, its BOD weighted as raw sewage (:func:`_bypass_bod_correction`).
@@ -414,14 +426,15 @@ def _bypassed_effluent(plant, solution, params_full, effluent_port, eqi, average
     BSM2 scores the BOD of the bypassed (untreated) flow at the raw-sewage
     BOD5/BODu factor 0.65 rather than the 0.25 of treated effluent, so the
     BOD of the combined effluent is redone over its two component streams:
-    the secondary overflow and the diverted influent. Scored on its own, the
-    bypass has the diverted influent only.
+    the secondary overflow and the diverted influent. A stream the overflow does
+    not reach, such as the bypass itself, has the diverted influent only.
     """
     model = plant.units["tank1"].model
     _, _, f_P = _composition(model, plant._params_for_unit("tank1", params_full))
     treated = plant.stream(solution, _EFFLUENT_PORT, params_full)
     bypassed = plant.stream(solution, _BYPASS_PORT, params_full)
-    treated_Q = jnp.zeros_like(treated.Q) if effluent_port == _BYPASS_PORT else treated.Q
+    has_treated = _carries(plant, effluent_port, _EFFLUENT_PORT)
+    treated_Q = treated.Q if has_treated else jnp.zeros_like(treated.Q)
     eqi, bod_average = _bypass_bod_correction(
         solution.t, eqi, treated_Q, treated.C, bypassed.Q, bypassed.C, model, f_P
     )
