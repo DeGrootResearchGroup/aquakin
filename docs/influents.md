@@ -138,10 +138,20 @@ together and cancel is refused although it is smooth:
 A solve ends a step on every time a `step` switches when its argument is a
 straight line in `t` (`step(t - 300)`, `step(t - t_on)` with `t_on` a named
 constant), so a short pulse such as `"step(t - 300) - step(t - 302)"` is not
-missed. Other switches are not located: an interval opened by `step(sin(t))`,
-or by `clip`, that is shorter than the solver's step can be stepped over. Write
-a short pulse as a straight-line `step`, a measured record (`InfluentSeries`) or
-a time `Event` instead.
+missed. A cycle written with `mod` or `floor` is found too, in every period, when
+its argument is a straight line between their jumps:
+`"step(on*P - mod(t, P))"` is 1 for the first fraction `on` of each period `P`. Each
+switch costs from one step to some 30, so a year of ten-minute cycles, with 105 000
+switches, needs a far larger `max_steps` than the default of 100 000. The error of a
+solve that runs out of steps says how many switches it had passed.
+Other switches are not located: `step(sin(t))`, a window such as
+`step(1 - abs(t - 3))`, or a pulse whose width drifts. An interval they open that
+is shorter than the solver's step can be stepped over, so a plant warns of them when
+it is put together (`plant.check()` lists them too), and a reactor when its inlet is
+given. Write such a pulse in one of the forms above (a window is
+`step(t - 2)*step(4 - t)`), as a measured record (`InfluentSeries`) or as a time
+`Event`. **A narrow `clip` ramp is not covered**: `clip((t - 3)/0.001, 0, 1)` can be
+stepped over too, and nothing warns of it.
 
 `t` is the plant's clock, and the expressions keep the clock they were written
 on (the model's, unless `time_unit=` names another), so one written for a plant

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
@@ -42,7 +43,12 @@ from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.core.methanogens import has_methane_gas_phase, warn_not_growing_producers
 from aquakin.core.model import CompiledModel
 from aquakin.core.populations import warn_past_store_limits
-from aquakin.core.time_expr import compile_time_expression, is_time_expression
+from aquakin.core.time_expr import (
+    UNLOCATED_ADVICE,
+    compile_time_expression,
+    has_unlocated_switch,
+    is_time_expression,
+)
 from aquakin.integrate._common import (
     ExportableSolutionMixin,
     GradientCheckMixin,
@@ -67,6 +73,7 @@ from aquakin.integrate._config import (
 from aquakin.integrate._moved import names_moved_settings
 from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
+    SampledCallable,
     check_solve_result,
     init_atol,
     solve_status,
@@ -102,6 +109,7 @@ from aquakin.integrate.reactor_parameters import (
     parameter_model,
 )
 from aquakin.integrate.steady import solve_steady_state, steady_scale_floor
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 
 @dataclass
@@ -203,6 +211,12 @@ def parse_inlet(model: CompiledModel, inlet) -> tuple[jnp.ndarray, tuple]:
     ValueError
         If the vector has the wrong shape or the mapping names an unknown
         species.
+
+    Warns
+    -----
+    UserWarning
+        If an expression switches at a time a solve cannot find
+        (:attr:`~aquakin.core.time_expr.ClockSwitches.unlocated`).
     aquakin.core.time_expr.TimeExpressionError
         If a value given as text reads as a non-finite number (``"nan"``).
     """
@@ -231,6 +245,17 @@ def parse_inlet(model: CompiledModel, inlet) -> tuple[jnp.ndarray, tuple]:
             constants = constants.at[index].set(number)
         else:
             constants = constants.at[index].set(value)
+    unlocated = [
+        f"{model.species[index]}: {text!r}"
+        for index, text in expressions
+        if has_unlocated_switch(text, what=f"the inlet of '{model.species[index]}'")
+    ]
+    if unlocated:
+        warnings.warn(
+            f"The reactor's inlet: {UNLOCATED_ADVICE} Here: {'; '.join(unlocated)}.",
+            UserWarning,
+            skip_file_prefixes=USER_CALL_SKIP,
+        )
     return constants, tuple(expressions)
 
 
@@ -261,6 +286,8 @@ class _Inlet:
         with jax.ensure_compile_time_eval():
             times = [fn.switch_times() for _, fn in self._compiled]
             self.switch_times = jnp.sort(jnp.concatenate(times)) if times else jnp.zeros((0,))
+            rows = [fn.repeating_switches() for _, fn in self._compiled]
+            self.repeats = jnp.concatenate(rows) if rows else jnp.zeros((0, 2))
 
     def __call__(self, t, constants):
         """The inlet vector at ``t``."""
@@ -269,7 +296,10 @@ class _Inlet:
         return constants
 
     def landing_on_switches(self, rhs: Callable) -> Callable:
-        """``rhs``, its steps landing on :attr:`switch_times` when there are any."""
+        """``rhs``, its steps landing on :attr:`switch_times` and on every occurrence
+        of :attr:`repeats`, when there are any."""
+        if self.repeats.shape[0]:
+            return SampledCallable(rhs, self.switch_times, self.repeats)
         if self.switch_times.shape[0] == 0:
             return rhs
         return with_sample_times(rhs, self.switch_times)
