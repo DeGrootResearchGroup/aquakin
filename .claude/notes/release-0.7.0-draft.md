@@ -720,8 +720,8 @@ Sentences in the section above that these make untrue; change them when they mer
 
 - "its EQI, OCI and methane move by less than 0.03%", said of BSM2 (#2185 moves the OCI by
   6 to 11% over seven dry days). A week that starts away from the steady state can move
-  much more, up or down: 8537 became 11150 with the constant influent from the default
-  start (AF). Say so, with the advice to score a longer period or start from a steady
+  much more, up or down: 8466 became 12834 with the constant influent from the default
+  start (WW, at the benchmark's parameters). Say so, with the advice to score a longer period or start from a steady
   state.
 - "Refused: a ... negative ... input" in the summary, if ZZ's branch adds to it.
 
