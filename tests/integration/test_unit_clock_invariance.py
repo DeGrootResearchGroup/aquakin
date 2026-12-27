@@ -45,7 +45,7 @@ from tests.one_unit_plants import (
     settings_on_clock,
     time_power,
 )
-from tests.unit_systems import DAY, HOUR_CALL, HOUR_MODEL, HOUR_PLANT
+from tests.unit_systems import HOUR_CALL, HOUR_MODEL, HOUR_PLANT
 
 #: Hours per day: the second clock.
 FACTOR = 24.0
@@ -145,71 +145,32 @@ CASE_RTOL = 1e-7
 
 
 def _hour_systems(case):
-    """The systems on an hour clock that write the case another way than days do,
-    those of the fast tier and those of the slow one. A plant's third (its model
-    written per hour too) compiles a second plant for much the same comparison."""
+    """The systems on an hour clock that write the case another way than days do."""
     systems = [] if case.native else [HOUR_CALL]
     systems += [HOUR_PLANT, HOUR_MODEL] if case.plant else [HOUR_MODEL]
-    systems = [s for s in systems if case.day_plant is None or s.clock == "d"]
-    slow = [s for s in systems if case.slow or (case.plant and s is HOUR_MODEL)]
-    return [s for s in systems if s not in slow], slow
+    return [s for s in systems if case.day_plant is None or s.clock == "d"]
 
 
-def _groups():
-    """Each group of cases with its ``(case, system)`` pairs, by tier."""
-    params = []
-    for tier, marks in ((0, []), (1, [pytest.mark.slow])):
-        found = {}
-        for name, case in unit_cases.CASES.items():
-            pairs = [(name, s) for s in _hour_systems(case)[tier]]
-            if pairs:
-                found.setdefault(case.group, []).extend(pairs)
-        params += [pytest.param(pairs, id=g + "-slow" * tier, marks=marks) for g, pairs in found.items()]
-    return params
-
-
-def _differences(day, hour):
-    """What the two answers to a case disagree on, in words."""
-    if hour.keys() != day.keys():
-        return [f"figures {sorted(set(day) ^ set(hour))} are in one answer only"]
-    found = []
-    for figure, expected in day.items():
-        got = hour[figure]
-        if isinstance(expected, (str, bool, type(None))):
-            same = got == expected
-        else:
-            expected, got = np.asarray(expected, dtype=float), np.asarray(got, dtype=float)
-            size = np.max(np.abs(np.nan_to_num(expected)), initial=0.0)
-            same = got.shape == expected.shape and np.allclose(
-                got, expected, rtol=0, atol=CASE_RTOL * size, equal_nan=True)
-        if not same:
-            found.append(f"{figure}: {expected} by day, {got} by hour")
-    return found
-
-
-@pytest.mark.parametrize("pairs", _groups())
+@pytest.mark.parametrize("pairs", unit_cases.grouped(_hour_systems))
 def test_a_calculation_gives_the_same_answer_on_an_hour_clock(pairs):
-    found = [
-        f"{name} on {system.name}: {difference}"
-        for name, system in pairs
-        for difference in _differences(
-            unit_cases.answer(name, DAY), unit_cases.answer(name, system))
-    ]
-    assert found == []
+    assert unit_cases.disagreements(pairs, CASE_RTOL) == []
 
 
-def test_every_public_calculation_has_a_case_or_a_reason():
+@pytest.mark.parametrize("written_in", unit_cases.registries())
+def test_every_public_calculation_has_a_case_or_a_reason(written_in):
     """A public function or method with no case, no test elsewhere and no reason is
-    named here, and so is an entry whose name or test no longer exists."""
+    named here, and so is an entry whose name or test no longer exists: for another
+    clock, and for other amount units (whose cases run in
+    ``test_unit_scale_invariance.py``)."""
+    run, elsewhere, reasons = unit_cases.registries()[written_in]
     names = set(unit_cases.public_calculations())
-    cases = {c.partition(" (")[0] for case in unit_cases.CASES.values() for c in case.covers}
-    reasons = [n for listed in unit_cases.REASONS.values() for n in listed.split()]
-    listed = [*reasons, *unit_cases.ELSEWHERE, *unit_cases.OPEN]
+    cases = {c.partition(" (")[0] for case in run for c in case.covers}
+    listed = [*reasons, *elsewhere]
     assert sorted(names - cases - set(listed)) == []
     assert sorted(set(listed) - names) == [], "listed, but not public"
     assert sorted(set(listed) & cases) == [], "has a case, so it needs no reason"
     assert len(listed) == len(set(listed)), "listed twice"
     tests = Path(__file__).parents[1]
-    for test in unit_cases.ELSEWHERE.values():
+    for test in elsewhere.values():
         file, _, function = test.partition("::")
         assert f"def {function}(" in (tests / file).read_text(encoding="utf-8"), test

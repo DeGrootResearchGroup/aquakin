@@ -1,8 +1,8 @@
 """One small problem written in several unit systems, for the tests that no
 public calculation depends on the units its input is written in (#1985).
 
-:data:`TWO_STAGE` is a model made to show a units fault: a growth rate corrected
-for temperature and saturating in both nutrients, two first-order losses, species in
+:data:`TWO_STAGE` is a model made to show a units fault: a growth rate and a loss
+corrected for temperature, the growth saturating in both nutrients, two first-order losses, species in
 two currencies (g COD and g N), and every coefficient relating them a parameter
 with its unit declared. :data:`T_RUN` is not its reference temperature, and no
 value used is a default.
@@ -27,8 +27,15 @@ from functools import cache
 import numpy as np
 
 from aquakin import SpatialConditions, load_model
+from aquakin.core.temperature import ZERO_CELSIUS
 from aquakin.schema.loader import shipped_model_data
-from tests.model_variants import compiled, with_rates_on_another_clock
+from aquakin.utils.unit_convert import conversion_factor
+from tests.model_variants import (
+    compiled,
+    with_amounts_in_smaller_units,
+    with_rates_on_another_clock,
+    with_temperature_on_other_scale,
+)
 
 TWO_STAGE = {
     "model": {"name": "two_stage", "version": "1.0", "description": "Growth and decay.",
@@ -62,7 +69,8 @@ TWO_STAGE = {
         # Never fitted, so a fit made with it misread cannot make up for it.
         {"name": "loss", "description": "Loss of ammonia",
          "rate": "k_loss * [NH]",
-         "parameters": {"k_loss": {"value": 0.25, "units": "1/d", "bounds": [0.01, 5.0]}},
+         "parameters": {"k_loss": {"value": 0.25, "units": "1/d", "bounds": [0.01, 5.0],
+                                   "temperature": {"theta": 1.05, "ref_T": 293.15}}},
          "stoichiometry": {"NH": -1}},
     ],
 }
@@ -92,42 +100,96 @@ class UnitSystem:
         The time unit the model's rates are written in.
     plant_unit : str or None
         The clock of a plant on the model; ``None`` for the model's own.
+    amounts : str or None
+        ``"all"``: the model's amounts are declared in units a thousand times
+        smaller (``mg_COD/m3``); a currency (``"COD"``): only the amounts of it are.
+    stream_amounts : str or None
+        The same for the feed and the settler of the activated-sludge plant, whose
+        reactor is on :attr:`amounts`: a plant of two models in different units.
+    celsius : bool
+        Whether the model takes its temperature in degrees Celsius, not kelvin.
     """
 
     name: str
     call_unit: str | None = None
     model_unit: str = "d"
     plant_unit: str | None = None
+    amounts: str | None = None
+    stream_amounts: str | None = None
+    celsius: bool = False
 
     @property
     def written(self) -> UnitSystem:
         """This system without its call's unit: what a reactor or plant is built
         in, so systems that differ only in the call share one."""
-        return UnitSystem("written", model_unit=self.model_unit, plant_unit=self.clock)
+        return UnitSystem("written", model_unit=self.model_unit, plant_unit=self.clock,
+                          amounts=self.amounts, stream_amounts=self.stream_amounts,
+                          celsius=self.celsius)
 
     # --- the model ---
 
     @property
     def model(self):
-        return _model_on(self.model_unit)
+        return _model_on(self.model_unit, self.amounts, self.celsius)
 
     @property
     def model_data(self) -> dict:
         """The model's file, as data."""
-        return _data_on(self.model_unit)
+        return _data_on(self.model_unit, self.amounts, self.celsius)
 
     @property
     def asm1(self):
         """The shipped ASM1, written in this system."""
-        return _asm1_on(self.model_unit)
+        return _asm1_on(self.model_unit, self.amounts, self.celsius)
+
+    @property
+    def asm1_of_streams(self):
+        """The ASM1 of the activated-sludge plant's feed and settler."""
+        return _asm1_on(self.model_unit, self.stream_amounts or self.amounts, self.celsius)
 
     @property
     def conditions(self):
-        return SpatialConditions.uniform(1, T=T_RUN)
+        return SpatialConditions.uniform(1, T=self.temperature(T_RUN))
 
     def params(self, mu=TRUE[0], b=TRUE[1]):
         """The parameter vector at ``mu`` and ``b`` given per day."""
         return self.model.parameter_values(dict(zip(FREE, (self.rate(mu), self.rate(b)), strict=True)))
+
+    # --- temperature ---
+
+    def temperature(self, kelvin):
+        """A temperature (K) as this system's models take it. (An influent's is in
+        kelvin whatever its model declares, unless the call names its unit.)"""
+        return kelvin - ZERO_CELSIUS if self.celsius else kelvin
+
+    @property
+    def feed_temperature(self) -> dict:
+        """The temperature of a feed, as the arguments of ``CompiledModel.influent``."""
+        if self.celsius:
+            return {"T": self.temperature(T_RUN), "units": {"T": "degC"}}
+        return {"T": T_RUN}
+
+    # --- amounts ---
+
+    def factors(self, model, names) -> np.ndarray:
+        """How many of ``model``'s units each species' problem unit is."""
+        base = _model_on("d", None, False) if "X" in model.species_index else _asm1_on("d", None, False)
+        return np.array([conversion_factor(base.units_of(n), model.units_of(n)) for n in names])
+
+    def write(self, amounts: dict, model=None) -> dict:
+        """Concentrations by species, given in the problem's units, in the model's."""
+        model = model or self.model
+        return {n: float(v * f) for (n, v), f in
+                zip(amounts.items(), self.factors(model, amounts), strict=True)}
+
+    def state(self, values):
+        """The three species' concentrations in the model's units (last axis)."""
+        return np.asarray(values) * self.factors(self.model, self.model.species[: np.shape(values)[-1]])
+
+    def read(self, C):
+        """Concentrations of the first species of the model (last axis), in the
+        problem's units."""
+        return np.asarray(C) / self.factors(self.model, self.model.species[: np.shape(C)[-1]])
 
     # --- time ---
 
@@ -199,17 +261,41 @@ HOUR_MODEL = UnitSystem("hour_model", model_unit="h")
 HOUR_PLANT = UnitSystem("hour_plant", plant_unit="h")
 
 
-def _data_on(unit: str) -> dict:
-    return TWO_STAGE if unit == "d" else with_rates_on_another_clock(TWO_STAGE, unit)
+#: Every amount in a unit a thousand times smaller.
+SMALLER = UnitSystem("smaller", amounts="all")
+#: The COD amounts only, so the model mixes g and mg.
+SMALLER_COD = UnitSystem("smaller_cod", amounts="COD")
+#: A plant whose feed and settler are on a model in smaller units than its reactor's.
+MIXED_PLANT = UnitSystem("mixed_plant", stream_amounts="all")
+
+#: The temperature in degrees Celsius.
+CELSIUS = UnitSystem("celsius", celsius=True)
+#: That and the COD amounts in smaller units at once: one run that sees a fault of
+#: either, for the fast tier.
+CELSIUS_COD = UnitSystem("celsius_cod", amounts="COD", celsius=True)
+
+
+def _rewritten(data: dict, unit: str, amounts: str | None, celsius: bool) -> dict:
+    if unit != "d":
+        data = with_rates_on_another_clock(data, unit)
+    if amounts is not None:
+        data = with_amounts_in_smaller_units(data, None if amounts == "all" else amounts)
+    if celsius:
+        data, _ = with_temperature_on_other_scale(data)
+    return data
+
+
+def _data_on(unit: str, amounts: str | None, celsius: bool) -> dict:
+    return _rewritten(TWO_STAGE, unit, amounts, celsius)
 
 
 @cache
-def _model_on(unit: str):
-    return compiled(_data_on(unit))
+def _model_on(unit: str, amounts: str | None, celsius: bool):
+    return compiled(_data_on(unit, amounts, celsius))
 
 
 @cache
-def _asm1_on(unit: str):
-    if unit == "d":
+def _asm1_on(unit: str, amounts: str | None, celsius: bool):
+    if unit == "d" and amounts is None and not celsius:
         return load_model("asm1")
-    return compiled(with_rates_on_another_clock(shipped_model_data("asm1"), unit))
+    return compiled(_rewritten(shipped_model_data("asm1"), unit, amounts, celsius))

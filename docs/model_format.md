@@ -139,8 +139,8 @@ constants are in `1/s` and 600 days for one in `1/d`. aquakin reads that unit
 from the parameter units and reports it as `model.time_unit` (`"s"`, `"min"`,
 `"h"` or `"d"`); `model.summary()` prints it. It is `None` when no rate constant
 declares a time unit, or when two of them disagree, which is almost always a
-mistake. Declare a unit on every rate constant, and write them all on
-the same time unit.
+mistake: solving a plant with such a model warns and names the two. Declare a
+unit on every rate constant, and write them all on the same time unit.
 
 **They let `check_units` find dimensional mistakes**, as described in
 [Checking units](#checking-units).

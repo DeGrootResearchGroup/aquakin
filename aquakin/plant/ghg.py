@@ -182,13 +182,7 @@ class CarbonFootprint:
     ch4_fugitive_co2e: float
     biogas_credit_co2e: float
     total_co2e: float
-    note: str = (
-        "GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). "
-        "Direct N2O is stripped from the aerated reactors; energy CO2e uses the "
-        "supplied grid carbon intensity; the biogas credit is the avoided grid "
-        "emission of the recovered biogas energy. Defaults are representative -- "
-        "override the GWPs / grid factor for a specific standard or grid."
-    )
+    note: str = ""
     n2o_reason: str = ""
 
     def kpis(self) -> dict:
@@ -234,6 +228,18 @@ class CarbonFootprint:
 
     def __str__(self) -> str:
         return self.report()
+
+
+def _footprint_note(gwp_n2o: float, gwp_ch4: float) -> str:
+    """What the footprint counts, with the warming potentials it was worked out at."""
+    ar6 = "IPCC AR6 GWPs" if (gwp_n2o, gwp_ch4) == (GWP_N2O, GWP_CH4) else "GWPs as given"
+    return (
+        f"GHG footprint as CO2e/d ({ar6}: N2O {gwp_n2o:g}, biogenic CH4 {gwp_ch4:g}). "
+        "Direct N2O is stripped from the aerated reactors; energy CO2e uses the "
+        "supplied grid carbon intensity; the biogas credit is the avoided grid "
+        "emission of the recovered biogas energy. Defaults are representative -- "
+        "override the GWPs / grid factor for a specific standard or grid."
+    )
 
 
 def carbon_footprint(
@@ -296,4 +302,5 @@ def carbon_footprint(
         ch4_fugitive_co2e=ch4_fugitive_co2e,
         biogas_credit_co2e=biogas_credit_co2e,
         total_co2e=total,
+        note=_footprint_note(float(gwp_n2o), float(gwp_ch4)),
     )
