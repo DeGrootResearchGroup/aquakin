@@ -406,7 +406,8 @@ def evaluation_figures(evaluation) -> tuple[dict, dict]:
     -------
     values : dict of str to float or str
         ``effluent.<channel>`` (its mean: flow-weighted, or a flow's average
-        over time) and ``effluent.<channel>.load`` (none for a flow);
+        over time) and ``effluent.<channel>.load`` (none for a flow
+        or a temperature);
         ``<section>.<figure>`` for every number of the energy, sludge,
         digester, dosing, indices, cost and carbon;
         ``limit_<i>`` (the value a limit judged, numbered as in
@@ -421,7 +422,8 @@ def evaluation_figures(evaluation) -> tuple[dict, dict]:
     for channel, entry in (data.get("effluent") or {}).items():
         values[f"effluent.{channel}"] = entry.get("mean")
         units[f"effluent.{channel}"] = entry.get("unit")
-        if entry.get("load") is not None:  # a flow has none
+        # A flow has none, and a temperature's (flow times kelvin) means nothing.
+        if channel != "T" and entry.get("load") is not None:
             values[f"effluent.{channel}.load"] = entry["load"]
             units[f"effluent.{channel}.load"] = entry.get("load_unit")
     for section in _FIGURE_SECTIONS:

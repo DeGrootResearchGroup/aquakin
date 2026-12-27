@@ -40,6 +40,7 @@ from typing import Any
 import numpy as np
 
 from aquakin.core.time_expr import TimeExpressionError, is_time_expression, time_expression_reads
+from aquakin.plant._constants import settler_tss_factors
 from aquakin.plant.activated_sludge import ActivatedSludgeTank, TankZone
 from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.clock_defaults import PER_DAY, fill_mapping, with_clock_defaults
@@ -67,7 +68,7 @@ from aquakin.plant.takacs import TakacsClarifier
 from aquakin.plant.time_record import record_bytes
 from aquakin.plant.units import Unit, UnitGroup
 from aquakin.schema.loader import shipped_model_names, shipped_model_text
-from aquakin.utils.yaml_text import load_yaml
+from aquakin.utils.yaml_text import load_yaml, read_yaml_text
 
 __all__ = [
     "CATEGORIES",
@@ -1448,7 +1449,7 @@ def load_model_file(path) -> Any:
     p = Path(path).resolve()
     # Keyed by the content with the extends chain resolved, so an edit to a base
     # file is seen too.
-    key = (str(p), model_fingerprint(p.read_text(encoding="utf-8"), str(p), p.parent))
+    key = (str(p), model_fingerprint(read_yaml_text(p), str(p), p.parent))
     if key not in _FILE_MODELS:
         _FILE_MODELS[key] = load_model_from_file(p)
     return _FILE_MODELS[key]
@@ -1468,7 +1469,11 @@ def model_info(name: str, path=None) -> dict:
     -------
     dict
         ``species`` (name, description, unit and phase per species), ``conditions``
-        (name, default, unit per condition) and the model's ``time_unit``.
+        (name, default, unit per condition), the model's ``time_unit``, and
+        ``settler_tss``: the ``factors`` a layered settler counts its
+        particulates with and whether they are ``per_model_unit``
+        (:func:`~aquakin.plant._constants.settler_tss_factors`), or ``None`` for
+        a model that does not determine them.
     """
     from aquakin.schema.loader import load_model
 
@@ -1496,6 +1501,32 @@ def model_info(name: str, path=None) -> dict:
             for s in m.species
         ],
         "conditions": conditions,
+        "settler_tss": settler_tss(m),
+    }
+
+
+def settler_tss(model) -> dict | None:
+    """The TSS factors of ``model``'s particulates as a flowsheet writes them.
+
+    Parameters
+    ----------
+    model : CompiledModel
+
+    Returns
+    -------
+    dict or None
+        ``factors`` and ``per_model_unit``, as
+        :func:`~aquakin.plant._constants.settler_tss_factors` gives them, to ten
+        digits (they are solved for, so ``0.75`` comes as ``0.7500000000000022``);
+        ``None`` for a model that does not determine them.
+    """
+    try:
+        factors, per_model_unit = settler_tss_factors(model)
+    except ValueError:  # no suspended solids, or a TSS state whose weights are not determined
+        return None
+    return {
+        "factors": {sp: float(f"{f:.10g}") for sp, f in factors.items()},
+        "per_model_unit": per_model_unit,
     }
 
 

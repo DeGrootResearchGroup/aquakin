@@ -102,6 +102,8 @@ def _calibrate(path, index: dict, stream, channels) -> list[tuple[str, ChartSpec
                 channel,
                 (fitted["t"], fitted["columns"][column]),
                 None if observed is None else (data.get("t") or [], observed),
+                unit=(fitted.get("units") or {}).get(column) or "",
+                clock=fitted.get("time_unit") or "",
             )
             charts.append((column, spec))
     return charts

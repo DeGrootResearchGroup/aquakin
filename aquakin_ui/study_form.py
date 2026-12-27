@@ -211,22 +211,38 @@ def _number(label: str, text, *, integer: bool = False):
 
 
 #: One comma between digits, as in ``1,5``: a decimal comma, or two numbers.
-_DECIMAL_COMMA = re.compile(r"^\s*[+-]?\d+,\d+\s*$")
+_DECIMAL_COMMA = re.compile(r"[+-]?\d+,\d+([eE][+-]?\d+)?")
+
+#: Groups of three digits, as in ``1,234.5`` or ``1,000,000``: thousands, or
+#: several numbers. ``100,200,300`` is a list: no group starts with a zero, and
+#: there is no decimal point.
+_THOUSANDS = re.compile(r"(?=.*(?:\.|,0))[+-]?\d{1,3}(,\d{3})+(\.\d+)?")
+
+#: A comma that can only be between two numbers: one with a space beside it.
+_BETWEEN_NUMBERS = re.compile(r"\s+,\s*|,\s+")
 
 
 def _numbers(label: str, text) -> list[float]:
     """The numbers of a list separated by commas or semicolons. An entry
-    ``1,5`` (one comma between digits, no space) is refused: it could be one
-    number written with a decimal comma or two numbers."""
+    ``1,5`` (one comma between digits, no space) is refused, alone or in a list
+    whose other commas have a space (``2,5, 3,8``): it could be one number
+    written with a decimal comma or two numbers. So is ``1,234.5``, which could
+    have a comma between its thousands."""
     parts = []
     for chunk in str(text).split(";"):
-        if _DECIMAL_COMMA.match(chunk):
-            given = chunk.strip()
-            raise ValueError(
-                f"{label}: {given!r} could be one number with a decimal comma or two "
-                f"numbers; write {given.replace(',', '.')!r} for one, or "
-                f"{given.replace(',', ', ')!r} for two"
-            )
+        for given in _BETWEEN_NUMBERS.split(chunk.strip(" \t\n,")):
+            apart = given.replace(",", ", ")
+            if _DECIMAL_COMMA.fullmatch(given):
+                raise ValueError(
+                    f"{label}: {given!r} could be one number with a decimal comma or two "
+                    f"numbers; write {given.replace(',', '.')!r} for one, or {apart!r} for two"
+                )
+            if _THOUSANDS.fullmatch(given):
+                raise ValueError(
+                    f"{label}: {given!r} could be one number with commas between its thousands "
+                    f"or several numbers; write {given.replace(',', '')!r} for one, or "
+                    f"{apart!r} for several"
+                )
         parts += chunk.split(",")
     return [_number(label, p) for p in parts if p.strip()]
 
