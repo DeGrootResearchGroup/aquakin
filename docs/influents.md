@@ -303,6 +303,11 @@ reads a time series, and its `column_map=` names your file's own columns, so a
 laboratory or SCADA export is read as it stands; aggregate columns are
 fractionated row by row.
 
+Measure the alkalinity rather than leave out or guess it. Nitrification uses
+about 7 mg CaCO3 per mg of ammonia N, and several models, `asm1` among them, do
+not slow down when it runs out: a negative alkalinity in a tank means that its
+ammonia cannot be trusted ([Model catalogue](model_catalog.md#activated-sludge-asm-family)).
+
 ```python
 from pathlib import Path
 from aquakin.plant import characterize_influent, read_influent_csv

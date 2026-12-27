@@ -8,8 +8,8 @@ state so the difference is purely the influent forcing.
 
 The recycle pumps hold the plant throughput bounded under the influent swing
 (the fixed-flow-pump model), so the monolithic solve stays efficient rather
-than chasing a near-singular recycle gain. See ``examples/bsm1_dry_weather.py``
-for the open-loop steady-state version.
+than chasing a near-singular recycle gain. ``examples/bsm1_dry_weather.py``
+evaluates the dry-weather run as the benchmark does.
 """
 
 import jax.numpy as jnp
@@ -71,9 +71,9 @@ def main() -> None:
               f"{float(jnp.mean(snh)):>10.3f} {float(jnp.max(sno)):>10.3f}")
 
     print()
-    print("Dry-weather diurnal SNH trace (every ~1.75 d):")
+    print("Dry-weather daily cycle (day 8, every 3 h):")
     sol = sols["dry"]
-    for i in range(0, sol.t.shape[0], 14):
+    for i in range(8 * 8, 9 * 8 + 1):
         print(f"  t = {float(sol.t[i]):5.2f} d   "
               f"SNH = {float(sol.C_named('tank5', 'SNH')[i]):6.3f} "
               f"{model.units_of('SNH')}   "

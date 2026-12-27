@@ -50,6 +50,9 @@ def main() -> None:
     print("Gas / reaction breakdown (canonical g over the window):")
     for name, value in mb.gas_detail.items():
         print(f"  {name:18s} = {value:12.4g}")
+    print("The COD that leaves as gas is aeration_O2 + reaction_COD. The biogas is part "
+          "of\nreaction_COD, with the oxygen nitrification takes and denitrification "
+          "gives back.")
 
 
 if __name__ == "__main__":
