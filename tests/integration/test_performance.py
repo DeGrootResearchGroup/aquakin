@@ -712,6 +712,30 @@ def test_a_load_and_its_limit_are_per_day_on_any_clock(on_two_clocks, asm1, peri
         assert len(noted) == (per_day != 1.0)
 
 
+@pytest.mark.parametrize("clock, per_day", [("d", 1.0), ("h", 24.0)])
+@pytest.mark.parametrize("unit, scale", [("g/m3", 1.0), ("mg/L", 1.0), ("g/L", 1e-3)])
+def test_a_load_does_not_depend_on_the_volume_a_unit_is_per(tmp_path, clock, per_day, unit, scale):
+    """A load of a species in mg/L had no unit and was per the plant's clock, and
+    a limit on it was refused as no concentration."""
+    path = tmp_path / "tracer.yaml"
+    path.write_text(f"""model: {{name: tracer, version: "1.0", description: x}}
+species: [{{name: A, units: {unit}, default_concentration: {30.0 * scale}, description: x}}]
+parameters: {{k: {{value: 1.0, units: 1/d}}}}
+reactions:
+  - {{name: r, description: x, rate: "k * [A]", stoichiometry: {{A: -1}}}}
+""")
+    model = aquakin.load_model_from_file(path)
+    plant = Plant("one", time_unit=clock)
+    plant.add_unit(CSTRUnit("tank", model, 100.0, ["in"]))
+    plant.add_influent("feed", model.influent({}, Q=2000.0), to="tank.in")
+    plant.register_stream("effluent", "tank.out")
+    limits = (Limit("effluent", "A", 50.0, basis="load"),)
+    ev = evaluate_plant(plant, _held(plant), settings=EvaluationSettings(channels=("A",), limits=limits))
+    assert ev.effluent["A"]["load"] == pytest.approx(60.0)  # 2000 m3/d of 30 g/m3
+    assert ev.effluent["A"]["load_unit"] == ev.compliance[0].unit == "kg/d"
+    assert not ev.compliance[0].passed
+
+
 def test_a_sum_of_different_units_has_no_load(on_two_clocks):
     plant, solution, _ = on_two_clocks["h"]
     limit = Limit("tank.out", "both = [SS] + [SO]", 1.0, basis="load")

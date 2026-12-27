@@ -28,7 +28,7 @@ from aquakin.plant.saved.index import (
     finite,
 )
 from aquakin.utils.result_files import read_trajectory, write_yaml
-from aquakin.utils.unit_convert import conversion_factor
+from aquakin.utils.unit_convert import conversion_factor, per_cubic_metre
 from aquakin.utils.yaml_text import load_yaml
 
 #: The tables of a simulation whose temperature columns are shown in °C, with
@@ -125,8 +125,8 @@ def flow_columns(entry: dict, names: list[str]) -> list[str]:
 
 def _flow_weighted(times, values: dict, entry: dict, names: list[str]) -> dict:
     """Each stream's flow-weighted concentrations and mean loads (see
-    :func:`table_statistics`); a concentration is a channel in ``…/m³``, and a load
-    is per day whatever clock the flow's unit is on."""
+    :func:`table_statistics`); a concentration is a channel in ``…/m³`` or per
+    another volume (``mg/L``), and a load is per day whatever clock the flow's unit is on."""
     if times is None:
         return {}
     groups = entry.get("groups") or {}
@@ -135,7 +135,8 @@ def _flow_weighted(times, values: dict, entry: dict, names: list[str]) -> dict:
     for group, channels in by_group(dict.fromkeys(names), list(groups)).items():
         flow = values.get(f"{group}.Q")
         known = units.get(group) or {}
-        concentrations = [c for c in channels if known.get(c, "").endswith("/m³")]
+        by_volume = {c: per_cubic_metre(known.get(c, "")) for c in channels}
+        concentrations = [c for c in channels if by_volume[c][1].endswith("/m³")]
         if flow is None or not concentrations:
             continue
         q = np.asarray(flow, dtype=float)
@@ -145,9 +146,12 @@ def _flow_weighted(times, values: dict, entry: dict, names: list[str]) -> dict:
         for channel in concentrations:
             weighted, load = _weighted(times, q, np.asarray(values[f"{group}.{channel}"]))
             stream["flow_weighted"][channel] = weighted
-            stream["load"][channel] = load if load is None or a_day is None else load * a_day
+            scale = by_volume[channel][0] * (1.0 if a_day is None else a_day)
+            stream["load"][channel] = None if load is None else load * scale
         if a_day is not None:
-            stream["load_units"] = {c: f"{known[c].removesuffix('/m³')}/d" for c in concentrations}
+            stream["load_units"] = {
+                c: f"{by_volume[c][1].removesuffix('/m³')}/d" for c in concentrations
+            }
         out[group] = stream
     return out
 

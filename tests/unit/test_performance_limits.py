@@ -134,7 +134,16 @@ def test_a_limit_that_cannot_be_checked_is_refused(kwargs, message):
     [
         ("g_N/m³", (1e-3, "kg_N/d")),  # grams per m³ give kilograms a day
         ("kg_COD/m³", (1.0, "kg_COD/d")),  # ADM1's kilograms stay kilograms
+        ("mg_COD/m³", (1.0, "mg_COD/d")),  # a unit per m³ keeps its own mass
+        ("mg/L", (1e-3, "kg/d")),
+        ("mg_COD/L", (1e-3, "kg_COD/d")),
+        ("gCOD/L", (1.0, "kgCOD/d")),
+        ("mol/m³", (1.0, "mol/d")),
+        ("mol/L", (1000.0, "mol/d")),
+        ("1/m³", (1.0, "1/d")),
         ("m³/d", (1.0, "")),  # not a concentration: no load
+        ("K", (1.0, "")),
+        ("", (1.0, "")),
     ],
 )
 def test_a_load_is_in_kilograms_where_the_concentration_is_in_grams(unit, expected):
