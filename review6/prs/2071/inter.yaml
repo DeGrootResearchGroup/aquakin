@@ -1,0 +1,17 @@
+model: {name: inter, version: "1.0", description: "A decays alone, P Q S exchange fast beside it, listed between", references: []}
+species:
+  - {name: P, description: p, units: mol/L, default_concentration: 1.0}
+  - {name: A, description: a, units: mol/L, default_concentration: 1.0}
+  - {name: QQ, description: q, units: mol/L, default_concentration: 0.3}
+  - {name: S, description: s, units: mol/L, default_concentration: 0.1}
+conditions:
+  - {name: T, description: t, units: K, default: 293.15}
+parameters:
+  k1: {value: 0.1, units: "1/s"}
+  kf: {value: 50.0, units: "1/s"}
+  kb: {value: 20.0, units: "1/s"}
+  kq: {value: 300.0, units: "L/mol/s"}
+reactions:
+  - {name: r1, description: d, rate: "k1 * [A]", stoichiometry: {A: -1}}
+  - {name: r2, description: f, rate: "kf * [P] - kb * [QQ]", stoichiometry: {P: -1, QQ: 1}}
+  - {name: r3, description: g, rate: "kq * [QQ] * [QQ] - kb * [S]", stoichiometry: {QQ: -2, S: 1}}

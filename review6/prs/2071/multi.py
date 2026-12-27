@@ -1,0 +1,17 @@
+"""Same threshold and interval on both trees where nothing is unseen; and the right ones where something is: several outputs, priors, sigma given, pools."""
+from cases import *
+t=T; o2=np.column_stack([A(t)+W,B(t)+.3*W[::-1]]); o3=np.column_stack([A(t)+W,B(t)+W[::-1]]); g=np.linspace(.07,.14,15)
+Z=lambda **k:PriorConfig(extra=k,use_model=False)
+def go(lab,f,obs,tt=t,**k): return run(lab,rc,obs,tt,f,g=k.pop('g',g),**k)
+go('two outputs, unequal noise, all seen',['k1','k2'],o2,observed_species=['A','B'])
+go('two outputs, + k3 unseen',['k1','k2','k3'],o2,observed_species=['A','B'])
+go('two outputs n=3',['k1','k2'],o3[:3],T[:3],observed_species=['A','B'])
+go('two outputs n=3 + k3 unseen',['k1','k2','k3'],o3[:3],T[:3],observed_species=['A','B'])
+go('two outputs, profile k2',['k2','k1'],o2,observed_species=['A','B'],g=np.linspace(.03,.07,15))
+go('two outputs, profile k2 + k3',['k2','k1','k3'],o2,observed_species=['A','B'],g=np.linspace(.03,.07,15))
+go('sigma given, k3 unseen',['k1','k2','k3'],o2,observed_species=['A','B'],sigma=.02)
+go('A only, pool A, sigma given',['k1','k2'],o2[:,:1],observed_species=['A'],sigma=.02,free_ic=FreeICConfig(['A']))
+go('prior on k2, B seen',['k1','k2'],o2[:,1:],observed_species=['B'],priors=Z(k2=(.05,.005)))
+go('prior on unseen k2',['k1','k2'],o2[:5,:1],T[:5],right=rise(5,4),observed_species=['A'],priors=Z(k2=(.05,.005)))
+go('prior on k1 profiled',['k1','k2'],o2[:5,:1],T[:5],observed_species=['A'],priors=Z(k1=(.1,.01)))
+go('two outputs, free pool B prior',['k1','k2'],o2,observed_species=['A','B'],free_ic=FreeICConfig(['A'],prior_log_std=.05))

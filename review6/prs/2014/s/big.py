@@ -1,0 +1,12 @@
+import sys,warnings; warnings.simplefilter("ignore"); src=open("figs.py").read(); exec(src[:src.index("def plant(")].replace("q_","b_")); from aquakin.mcp import charts as MC,projects as MP; import resource; from aquakin.study.charts import study_charts
+from aquakin.core.charts.spec import *; from aquakin.core.charts.svg import to_svg; import inspect
+a=aquakin.load_model("asm1"); shutil.rmtree(w,ignore_errors=True); w.mkdir(); n=58000; t=np.linspace(0,609,n); rng=np.random.default_rng(0)
+p=Plant("p",time_unit="d"); p.add_unit(CSTRUnit("t",a,volume=500.,input_port_names=["in"],conditions={"T":293.15},aeration=Aeration(kla=100.))); C=np.tile(np.asarray(a.concentrations({"SS":60.,"SNH":30.,"XB_H":30.,"SALK":7.})),(n,1))*rng.uniform(.8,1.2,(n,1)); p.add_influent("f",InfluentSeries(t=t,Q=1000*rng.uniform(.8,1.2,n),C=C,model=a),to="t.in"); p.register_stream("effluent","t.out"); p.to_spec(w/"flowsheet.yaml"); print("influent table MB",[round(f.stat().st_size/1e6,1) for f in w.rglob("*.csv")])
+f=w/"studies/long"; f.mkdir(parents=True); (f/"study.yaml").write_text(yaml.safe_dump({"study":{"kind":"simulate","time":{"t_span":[0,20],"t_eval":{"start":0,"stop":20,"num":20001}},"streams":["effluent"]}})); tr("run",lambda:run_study(f).state)
+for _ in range(3): tr("query a few values",lambda:len(MP.query_results(str(f),"streams",columns=["effluent.SNH"],every=2000).get("columns",{})))
+tr("state alone",lambda:check_study(f).state); ch=["SNH","SNO","SS","XB_H","XB_A","SALK"]
+r=tr("chart of 6 channels",lambda:[len(x) for x in MC.chart(str(f),streams=["effluent"],channels=ch).png]); tr("editor's 6 charts",lambda:sum(len(x["svg"]) for x in study_charts(f,"effluent",ch))); print("peak GB",round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1e6,2))
+T=np.genfromtxt(f/"results/streams.csv",delimiter=",",names=True); s=MC.chart(str(f),streams=["effluent"],channels=["SNH"]).summary; print(s.split("\n")[-1],"| table",T["effluentSNH"].min(),T["effluentSNH"].max(),T["effluentSNH"][-1])
+def dr(l,y,x=None): 
+    x=list(range(len(y))) if x is None else x; tr("svg "+l,lambda:(lambda z:(len(z),"nan" in z.lower()))(to_svg(ChartSpec([Series("a",x,y)],x=Axis("t"),y=Axis("v")))))
+nan=float("nan"); dr("all nan",[nan]*5); dr("nan inside",[1.,nan,3.,2.]*2000); dr("None inside",[1.,None,3.]*2000); dr("one point",[1.]); dr("flat 9000",[2.]*9000); dr("empty",[]); dr("inf",[1.,float("inf"),2.]); dr("spike at an odd row",[0.]*4001+[9.]+[0.]*4001)
