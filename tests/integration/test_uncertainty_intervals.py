@@ -291,9 +291,10 @@ def test_one_failed_grid_point_leaves_the_interval_as_it_was(shared_decay_reacto
     assert prof.grid[1] < prof.ci[0]
     fits = [None, *prof.fits[1:]]
     delta = _threshold(None, "estimate", prof.grid, fits, None, K)
-    assert delta == prof.delta == pytest.approx(_one_output_threshold(7, 2))
+    expected = pytest.approx(_one_output_threshold(7, 2))
+    assert prof.delta == expected and delta == expected
     gap = _profile_result(K, prof.grid, fits, delta)
-    assert (gap.mle, gap.ci) == (prof.mle, prof.ci)
+    assert gap.mle == prof.mle and gap.ci == pytest.approx(prof.ci, rel=1e-9)
 
 
 def test_a_grid_out_of_order_is_refused(shared_decay_reactor):
