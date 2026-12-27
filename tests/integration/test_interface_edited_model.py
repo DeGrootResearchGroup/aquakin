@@ -405,3 +405,62 @@ def test_a_copy_with_other_parameter_values_is_not_refused(tmp_path, asm1, adm1)
     plant = _assign(_line(asm1, adm1), asm1=copy)
     assert plant.check().wiring_errors == []
     assert plant.solve(t_span=(0.0, 0.1), t_eval=T_EVAL).state.shape[0] == 2
+
+
+class _Reversing(translators.IdentityTranslator):
+    """A user's translator that starts from the identity and maps the species."""
+
+    def __init__(self, source, target):
+        super().__init__(source)
+        self.target_model = target
+        self.order = jnp.array([source.species_index[s] for s in target.species])
+
+    def translate(self, C_source, digester_pH=None):
+        return C_source[self.order]
+
+
+def _two_tanks(first, second):
+    plant = Plant("two", time_unit="d")
+    plant.add_unit(CSTRUnit("first", first, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(CSTRUnit("second", second, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", first.influent(SLUDGE, Q=170.0, T=293.15), to="first.in")
+    return plant
+
+
+def test_a_translator_built_on_the_identity_is_judged_by_its_own_models(tmp_path, asm1):
+    """It does not pass the stream on as it is, so its two ends may differ."""
+    other = dataclasses.replace(_species_reversed(tmp_path), name="reversed")
+    plant = _two_tanks(asm1, other)
+    plant.connect("first", "second", translator=_Reversing(asm1, other))
+    plant.check(raise_on_error=True)
+    y0 = plant.initial_state(overrides={"first": asm1.concentrations(SLUDGE, base="zero")})
+    inputs, _, _ = plant._unit_inputs_and_signals(
+        0.0, plant._split_state(y0), plant.default_parameters()
+    )
+    received = inputs["second"]["in"].C
+    assert float(received[other.species_index["SNH"]]) == SLUDGE["SNH"]
+    plant.outputs_at(0.0, y0)
+    plant.units["second"].model = asm1  # and one that no longer fits is refused
+    with pytest.raises(WiringError, match="translator's target model is 'reversed'"):
+        plant.outputs_at(0.0, y0)
+
+
+def test_a_feed_through_a_translator_built_on_the_identity_keeps_its_own_model(asm1):
+    copy = dataclasses.replace(asm1, name="copy")
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", copy, 100.0, ["in"], conditions={"T": 293.15}))
+    feed = asm1.influent(SLUDGE, Q=170.0, T=293.15)
+    plant.add_influent("feed", feed, to="tank.in", translator=_Reversing(asm1, copy))
+    assert translators.feed_model(plant, "feed") is asm1
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
+def test_a_translator_that_declares_one_of_its_models_is_checked_on_that_side(asm1, adm1, side):
+    class OneSided:
+        def translate(self, C_source, digester_pH=None):
+            return C_source
+
+    translator = OneSided()
+    setattr(translator, f"{side}_model", adm1)
+    with pytest.raises(WiringError, match=f"translator's {side} model is 'adm1'"):
+        _two_tanks(asm1, asm1).connect("first", "second", translator=translator)

@@ -23,10 +23,11 @@ from typing import TYPE_CHECKING
 from aquakin.core.hints import did_you_mean
 from aquakin.plant.errors import UnknownUnitError, WiringError, check_name
 from aquakin.plant.translators import (
-    IdentityTranslator,
     ModelCheckedTranslator,
-    StateTranslator,
+    SourceModelTranslator,
+    TargetModelTranslator,
     end_models,
+    passes_on_as_is,
 )
 from aquakin.utils.units import units_match
 
@@ -196,12 +197,13 @@ def translator_mismatch(translator, source_model, target_model) -> str | None:
         ``None`` when it can: another *instance* with the same species and
         units, whatever its parameters' values, is one it can read.
     """
-    if not isinstance(translator, StateTranslator):
-        return None  # it does not say which models it was built for
-    for side, built_for, model in (
-        ("source", translator.source_model, source_model),
-        ("target", translator.target_model, target_model),
-    ):
+    # Each side by itself: a user's translator may state only one of its models.
+    stated = []
+    if isinstance(translator, SourceModelTranslator):
+        stated.append(("source", translator.source_model, source_model))
+    if isinstance(translator, TargetModelTranslator):
+        stated.append(("target", translator.target_model, target_model))
+    for side, built_for, model in stated:
         differs = _species_differ(built_for, model)
         if differs is None:
             continue
@@ -237,7 +239,7 @@ def connection_model_errors(plant: Plant) -> list[str]:
         source, target = end_models(plant, conn)
         if conn.from_unit is None:  # its concentrations are in the model it was made with
             source = plant.influents[conn.from_port].model
-        if isinstance(conn.translator, IdentityTranslator):
+        if passes_on_as_is(conn.translator):
             problem = _ends_disagree(source, target)
         else:
             problem = translator_mismatch(conn.translator, source, target)

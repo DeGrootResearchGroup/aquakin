@@ -78,6 +78,21 @@ class ParameterizedTranslator(Protocol):
 
 
 @runtime_checkable
+class SourceModelTranslator(Protocol):
+    """A translator that states the model it reads, whether or not it states the
+    one it writes (a user's own may give either)."""
+
+    source_model: CompiledModel
+
+
+@runtime_checkable
+class TargetModelTranslator(Protocol):
+    """A translator that states the model it writes (:class:`SourceModelTranslator`)."""
+
+    target_model: CompiledModel
+
+
+@runtime_checkable
 class ModelCheckedTranslator(Protocol):
     """A translator that can say whether it can read the models at its ends.
 
@@ -175,7 +190,7 @@ def feed_model(plant, name: str) -> CompiledModel:
     for conn in plant.connections:
         if conn.from_unit is None and conn.from_port == name:
             entered = unit_model(plant.units[conn.to_unit])
-            as_it_is = isinstance(conn.translator, IdentityTranslator)
+            as_it_is = passes_on_as_is(conn.translator)
             if as_it_is and entered is not None and list(entered.species) == list(own.species):
                 return entered
     return own
@@ -339,6 +354,15 @@ class IdentityTranslator:
         import numpy as np
 
         return np.eye(self.source_model.n_species, dtype=bool)
+
+
+def passes_on_as_is(translator) -> bool:
+    """Whether a connection's stream arrives as it left.
+
+    Only the class itself does: a user's translator can be built on
+    :class:`IdentityTranslator` and map the species in its own ``translate``.
+    """
+    return type(translator) is IdentityTranslator
 
 
 class UnitScalingTranslator:
