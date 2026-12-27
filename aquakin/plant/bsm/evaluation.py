@@ -171,7 +171,8 @@ class BSM2Evaluation:
         Mixing energy ME (kWh/d): mechanical mixing of the unaerated reactors and
         the digester.
     sludge_production : float
-        Wasted-sludge TSS mass flow to disposal (kg TSS/d), time-averaged.
+        Sludge production (kg TSS/d): the TSS sent to disposal plus the change
+        in the TSS the plant holds, over the evaluated time.
     carbon_mass : float
         External-carbon dose (kg COD/d), time-averaged.
     methane_production : float
@@ -183,6 +184,9 @@ class BSM2Evaluation:
         SNH, SNO; g/m^3) from :func:`effluent_averages`.
     aerated_tanks : list[str]
         The reactors whose aeration was counted.
+    sludge_storage_change : float
+        The part of ``sludge_production`` that is the change in the TSS held
+        (kg TSS/d), negative when the plant loses solids; the rest was wasted.
     air_flow : float or None
         Total blower air flow (m³/d, time-averaged) when an ``aeration_system``
         diffuser/blower design was supplied; ``None`` for the correlation default.
@@ -205,10 +209,11 @@ class BSM2Evaluation:
     oci_note: str = (
         "Full BSM2 OCI (Gernaey et al. 2014): AE + PE + ME + 3*sludge + "
         "3*carbon - 6*methane + max(0, HE - 7*methane). Sludge production is the "
-        "disposal TSS mass flow (plant TSS-inventory change neglected -- ~0 at "
-        "steady state); the heating feed temperature defaults to 15 C unless "
+        "disposal TSS mass flow plus the change in the TSS the plant holds; the "
+        "heating feed temperature defaults to 15 C unless "
         "supplied."
     )
+    sludge_storage_change: float = 0.0
 
     def total_energy(self) -> float:
         """Total electricity draw (kWh/d) = aeration + pumping + mixing -- the
@@ -398,6 +403,7 @@ def evaluate_bsm2(
         effluent=averages,
         aerated_tanks=energy["aerated_tanks"],
         air_flow=energy.get("air_flow"),
+        sludge_storage_change=ev.sludge["storage_change"],
     )
 
 
@@ -472,7 +478,8 @@ class BSM1Evaluation:
     pumping_energy : float
         Pumping energy PE (kWh/d): the internal recycle, RAS and wastage pumps.
     sludge_production : float
-        Wasted-sludge TSS mass flow (kg TSS/d), time-averaged.
+        Sludge production (kg TSS/d): the TSS wasted plus the change in the TSS
+        the reactors and the settler hold, over the evaluated time.
     mixing_energy : float
         Mixing energy ME (kWh/d): mechanical mixing of the unaerated reactors.
     effluent : dict
@@ -480,6 +487,9 @@ class BSM1Evaluation:
         SNH, SNO; g/m^3) from :func:`effluent_averages`.
     aerated_tanks : list[str]
         The reactors whose aeration was counted.
+    sludge_storage_change : float
+        The part of ``sludge_production`` that is the change in the TSS held
+        (kg TSS/d), negative when the plant loses solids; the rest was wasted.
     air_flow : float or None
         Total blower air flow (m³/d, time-averaged) when an ``aeration_system``
         diffuser/blower design was supplied; ``None`` for the correlation default.
@@ -501,9 +511,9 @@ class BSM1Evaluation:
         "5*sludge, where ME is the mechanical-mixing energy of the unaerated "
         "reactors. The original BSM1 indices (Copp 2002) differ in the EQI "
         "nitrogen weights and the AE and PE formulas. Sludge production is the "
-        "wastage TSS mass flow (plant TSS-inventory change neglected -- ~0 at "
-        "steady state)."
+        "wastage TSS mass flow plus the change in the TSS the plant holds."
     )
+    sludge_storage_change: float = 0.0
 
     def total_energy(self) -> float:
         """Total electricity draw (kWh/d) = aeration + pumping + mixing -- the
@@ -637,6 +647,7 @@ def evaluate_bsm1(
         effluent=averages,
         aerated_tanks=energy["aerated_tanks"],
         air_flow=energy.get("air_flow"),
+        sludge_storage_change=ev.sludge["storage_change"],
     )
 
 
