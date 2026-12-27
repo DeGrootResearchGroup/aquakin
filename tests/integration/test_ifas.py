@@ -1263,20 +1263,20 @@ def test_an_unseeded_film_starts_at_the_films_density(request, name, density):
 
 
 @pytest.mark.parametrize(("density", "expected"), [(None, 10.0), (25.0, 25.0)])
-def test_an_unseeded_film_on_a_kgcod_model_starts_at_the_films_density(adm1, density, expected):
-    """ADM1's solids are in kgCOD/m3, so the default film density of 1e4 g COD/m3
+def test_an_unseeded_film_on_a_kgcod_model_starts_at_the_films_density(asm1_kg, density, expected):
+    """This model's solids are in kgCOD/m3, so the default film density of 1e4 g COD/m3
     is a total of 10 there, not 1e4 (#1643); a given ``biofilm_density`` is in
     the model's units and is used as given."""
-    conditions = dict.fromkeys(adm1.conditions_required, 308.15)
-    u = _ifas(adm1, conditions=conditions, n_layers=3, biofilm_density=density)
-    rows = np.asarray(u.initial_state()).reshape(u.n_layers + 1, adm1.n_species)
+    conditions = dict.fromkeys(asm1_kg.conditions_required, 293.15)
+    u = _ifas(asm1_kg, conditions=conditions, n_layers=3, biofilm_density=density)
+    rows = np.asarray(u.initial_state()).reshape(u.n_layers + 1, asm1_kg.n_species)
     solids = np.asarray(u._density_mask)
-    assert {adm1.species_units[s] for s, m in zip(adm1.species, solids, strict=True) if m} == {
-        "kgCOD/m³"
+    assert {asm1_kg.species_units[s] for s, m in zip(asm1_kg.species, solids, strict=True) if m} == {
+        "kgCOD/m3"
     }
     np.testing.assert_allclose(rows[1:, solids].sum(axis=1), expected, rtol=1e-12)
     # The film keeps the default composition: every solid scaled by one factor.
-    d = np.asarray(adm1.default_concentrations())
+    d = np.asarray(asm1_kg.default_concentrations())
     np.testing.assert_allclose(rows[1:, solids], np.tile(d[solids] * expected / d[solids].sum(), (3, 1)),
                                rtol=1e-12)
 

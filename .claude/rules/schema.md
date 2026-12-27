@@ -168,8 +168,8 @@ shipped model is: `docs/model_catalog.md`.
 - **A model that declares `gases:` carries no gas phase.** The block only says
   which species are dissolved gases; the unit that owns a gas phase (aeration,
   a digester headspace) does the transfer, so one model runs in every unit. Do
-  not add headspace states or transfer reactions to such a model. (`adm1` keeps
-  its BSM2 headspace in the model and declares no `gases:`.)
+  not add headspace states or transfer reactions to such a model. (`adm1` has its
+  headspace in the model, so only a unit with `keeps_model_headspace` may run it.)
 - **Gas properties come from `GAS_LIBRARY` in `core/gases.py`**, each value
   with its source in that module's docstring. A model overrides one with a
   reason in a comment; a new gas goes in the library with its source, not in a
