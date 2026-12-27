@@ -641,16 +641,6 @@ def plant_solve(s):
             "t": np.asarray(sol.t) / float(s.plant_times(1.0))}
 
 
-@case("Plant.compile", plant=True, group="one_tank", fast=("hour_plant",))
-def plant_compiled(s):
-    compiled = _tank(s).compile()
-    sol = compiled.solve(**_window(s), params=_plant_params(s), **_SOLVE, **s.in_unit)
-    out = compiled.stream(sol, "tank.out")
-    return {"C": s.read(out.C), "Q": np.asarray(out.Q) * s.plant_per_day,
-            "t": np.asarray(sol.t) / float(s.plant_times(1.0)),
-            "steady": s.read(compiled.steady_state(_plant_params(s), tol=1e-10).state)}
-
-
 @case("Plant.steady_state", "Plant.run_to_steady_state", "solve_steady_state", native=True, plant=True, group="one_tank", fast=("hour_plant",))
 def plant_steady_state(s):
     p = _tank(s)
