@@ -556,6 +556,26 @@ def test_a_translators_pattern_is_that_of_its_derivatives(nets, make):
     np.testing.assert_array_equal(seen, P)
 
 
+class _PlainNumberPH:
+    """A user's translator that reads the pH as a plain number and does not ask the
+    plant for one, so it is given none."""
+
+    def __init__(self, model):
+        self.source_model = self.target_model = model
+
+    def translate(self, C_source, digester_pH=None):
+        pH = 7.0 if digester_pH is None else float(digester_pH)
+        return C_source.at[0].add(10.0**-pH * C_source[1] if pH < 7.5 else 0.0)
+
+
+def test_a_translator_that_asks_for_no_ph_is_given_none(simple_model):
+    from aquakin.plant.translators import translator_coupling_pattern
+
+    expected = np.eye(simple_model.n_species, dtype=bool)
+    expected[0, 1] = True
+    np.testing.assert_array_equal(translator_coupling_pattern(_PlainNumberPH(simple_model)), expected)
+
+
 @pytest.mark.slow
 def test_a_plant_with_a_strict_translator_solves_until_the_limit_is_broken(nets):
     asm1, adm1 = nets
