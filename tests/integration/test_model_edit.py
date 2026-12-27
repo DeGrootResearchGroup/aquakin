@@ -1449,3 +1449,25 @@ def test_an_edited_value_replaces_the_flowsheets_own_over_a_parameter_set(bsm1_p
     assert _plant_value(bsm1_project, "mine.muA") == 0.4
     assert "gives muH its own value" in out["warning"]
     assert _plant_value(bsm1_project, "mine.muH") == 4.0
+
+
+def test_the_matrix_at_a_flowsheets_values_is_the_one_its_plant_runs(tmp_path):
+    """The worker's matrix at a flowsheet's own values, over the model's, over a
+    set's, and for a model file."""
+    child = tmp_path / "mine.yaml"
+    child.write_text("model: {name: mine, extends: asm1}\n")
+    request = {"command": "matrix_values", "model": "asm1", "parameters": {"Y_H": 0.5}}
+    replies = serve_lines(
+        {"id": 1, **request},
+        {"id": 2, **request, "parameter_set": "petersen_2002_zele"},
+        {"id": 3, **request, "path": str(child)},
+        {"id": 4, **request, "parameters": {"no_such": 1.0}},
+    )
+    zele = aquakin.load_model("asm1", parameter_set="petersen_2002_zele")
+    models = (aquakin.load_model("asm1"), zele, aquakin.load_model("asm1"))
+    for reply, model in zip(replies[:3], models, strict=True):
+        stoich = np.asarray(model.compute_stoich(model.parameter_values({"Y_H": 0.5})))
+        for row, coefficients in zip(reply["result"]["reactions"], stoich, strict=True):
+            shown = [float(c["value"] or 0.0) for c in row["cells"]]
+            np.testing.assert_allclose(shown, coefficients, rtol=1e-3)
+    assert not replies[3]["ok"] and "no_such" in replies[3]["error"]
