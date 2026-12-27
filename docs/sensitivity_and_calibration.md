@@ -173,6 +173,13 @@ Its tolerances and step settings are one
   sensitivity is still solved at every step, but its error is no longer
   bounded: use it for a screening run, or one that would otherwise be very
   long.
+- `param_scale=` gives the typical size of each `wrt` parameter, one value or one
+  per parameter. The absolute tolerance on a sensitivity is the state's divided
+  by it. The default is the parameter's value, or 1 in its own unit for a
+  parameter that is exactly 0. Give it for one that is close to 0 only because it
+  is nearly switched off: its sensitivity can otherwise be far off without a
+  warning. A reactor takes it as
+  `options=aquakin.SensitivityConfig(param_scale=...)`.
 - `corrector="simultaneous"` (instead of the default `"staggered"`) solves the
   state and sensitivity together in a form you can differentiate again. It is
   much slower, and `sens_error_control=False` needs the default corrector.

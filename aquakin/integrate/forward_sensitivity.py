@@ -90,10 +90,10 @@ from aquakin.integrate.reactor_parameters import parameter_model
 # The label a failed reactor sensitivity solve is reported under.
 _SENS_WHAT = "forward-sensitivity solve"
 
-# Floor on the per-parameter error-control scale ``|theta_k|`` so a parameter
-# that happens to pass through zero does not blow the sensitivity tolerance up
-# to infinity. Far below any physical rate constant, so it never bites a
-# nonzero parameter.
+# Floor on the per-parameter error-control scale ``|theta_k|`` of a parameter
+# that is not zero, so a subnormal value cannot overflow the tolerance. Far
+# below any physical rate constant. A parameter at exactly 0 has the scale 1
+# (:func:`parameter_scale`).
 _SCALE_FLOOR = 1e-12
 
 
@@ -177,7 +177,10 @@ class SensitivityConfig:
         Absolute tolerance on the sensitivity, one value or one per sensitivity
         parameter. Defaults to the reactor's ``atol / |theta_k|``.
     param_scale : float or array, optional
-        The scale ``|theta_k|`` of that default. Ignored when ``atol`` is given.
+        The typical size of each parameter, which replaces ``|theta_k|`` in that
+        default. A parameter whose value is exactly 0 has the size 1, in its own
+        unit; give the size of one that is close to 0 only because it is nearly
+        switched off. Ignored when ``atol`` is given.
     shared_factor : bool, optional
         Factor the shared diagonal block once per step and substitute across
         the sensitivity columns (the CVODES simultaneous corrector). ``None``
@@ -270,6 +273,28 @@ def sensitivity_request(model, sens_params, options: SensitivityConfig) -> Sensi
     )
 
 
+def parameter_scale(theta: ArrayLike) -> jnp.ndarray:
+    """The default scale of each sensitivity parameter: ``|theta_j|``, or 1 at 0.
+
+    A sensitivity is held to the state's tolerance over this scale. A parameter
+    whose value is exactly 0 (a supply that is switched off) has no size of its
+    own, and a scale near 0 would leave its sensitivity uncontrolled, so it gets
+    1 in its own unit.
+
+    Parameters
+    ----------
+    theta : array_like
+        Values of the ``k`` sensitivity parameters, shape ``(k,)``.
+
+    Returns
+    -------
+    jnp.ndarray
+        The scales, shape ``(k,)``, all positive.
+    """
+    size = jnp.abs(jnp.asarray(theta, dtype=float))
+    return jnp.where(size == 0.0, 1.0, jnp.maximum(size, _SCALE_FLOOR))
+
+
 def sensitivity_atol(atol_y, theta, *, sens_atol=None, param_scale=None) -> jnp.ndarray:
     """Absolute error-control tolerance on the sensitivity ``S = dy/dtheta``.
 
@@ -290,9 +315,8 @@ def sensitivity_atol(atol_y, theta, *, sens_atol=None, param_scale=None) -> jnp.
         default.
     param_scale : array, optional
         Per-parameter scale ``scale_j``, shape ``(k,)`` (or a scalar). Defaults
-        to ``|theta_j|`` floored at a tiny value, so a parameter passing through
-        zero does not make the tolerance infinite. Ignored when ``sens_atol`` is
-        given.
+        to :func:`parameter_scale`: ``|theta_j|``, or 1 for a parameter that is
+        exactly 0. Ignored when ``sens_atol`` is given.
 
     Returns
     -------
@@ -306,7 +330,7 @@ def sensitivity_atol(atol_y, theta, *, sens_atol=None, param_scale=None) -> jnp.
         per_param = jnp.broadcast_to(jnp.asarray(sens_atol, dtype=float), (k,))
         return per_param[:, None] * jnp.ones((1, atol_y.shape[0]))
     if param_scale is None:
-        scale = jnp.maximum(jnp.abs(theta), _SCALE_FLOOR)
+        scale = parameter_scale(theta)
     else:
         scale = jnp.broadcast_to(jnp.asarray(param_scale, dtype=float), (k,))
     return atol_y[None, :] / scale[:, None]
@@ -377,7 +401,7 @@ def augmented_forward_sensitivity(
         by the parameter magnitude. A scalar or ``(k,)`` value overrides it.
     param_scale : array, optional
         Per-parameter scale ``scale_k`` used in the default ``sens_atol``.
-        Defaults to ``|theta_k|`` (floored). Ignored if ``sens_atol`` is given.
+        Defaults to :func:`parameter_scale`. Ignored if ``sens_atol`` is given.
     shared_factor : bool or SimultaneousCorrector, optional
         If ``True``, solve each stiff Newton step with the CVODES
         simultaneous-corrector
