@@ -171,7 +171,7 @@ def _ends_disagree(source, target) -> str | None:
         return None
     species, sent, read = differs
     what = (
-        f"its two ends run '{sent}' and '{read}', which list different species"
+        f"its two ends run '{sent}' and '{read}', which list different species or the same ones in another order"
         if species is None
         else f"'{species}' leaves in '{sent}' and is read in '{read}'"
     )
