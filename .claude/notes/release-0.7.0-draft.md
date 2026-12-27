@@ -785,7 +785,7 @@ Their fixes need no entry of their own, except where 0.6.0 had the fault too
 ## Known limits, for the release notes
 
 Each says who meets it, how to notice it, what to do, and whether 0.6.0 has it too. MM ran
-every item, with its advice, on `main` e0038fb5 and on 0.6.0 (27 December); what was not run
+nearly every item, with its advice, on `main` e0038fb5 and on 0.6.0 (27 December); what was not run
 is marked in "Notes on the limits" below. Take one out when its cure merges.
 
 **A result can be wrong**
@@ -846,7 +846,7 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   no translator at all in two places.** In 0.6.0 too.
   - Who: someone with a class built on `aquakin.plant.translators.IdentityTranslator`.
   - Notice: no message. The saved flowsheet has a plain connection; a controller that
-    senses through the translator reads 0.
+    senses through the translator can read 0.
   - Do: write the translator as a class of its own, which both places refuse.
 - **#2178, a digester's gases with names of your own leave with the liquid.** In 0.6.0 too.
   - Who: your own copy of `adm1` whose gas states are renamed, in an `ADM1DigesterUnit`.
@@ -885,8 +885,8 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
     `StorageTank` that fills during the run and drains later because its feed falls
     below its release (evening out a daily pattern).
   - Notice: no message. The tank reaches its full level (`full_fraction` times the
-    volume, 90% by default) and falls again later: -0.053 where -0.146 is right with a 5%
-    swing in the feed; with 20% and 90% even the sign is wrong. Only a feed that drops in
+    volume, 90% by default) and falls again later. In one tank the derivative was
+    -0.053 where -0.146 is right with a 5% swing in the feed; with 20% and 90% even the sign is wrong. Only a feed that drops in
     one step is safe.
   - Do: take central differences for those derivatives, with a tight `rtol` (1e-10), or
     a tank large enough that it does not fill.
@@ -911,8 +911,8 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   - Do: use `solve_sensitivity`.
 - **#2036, a profile interval on a coarse grid can be off by up to one grid cell.** In 0.6.0
   too, there without any warning.
-  - Who: a profile of a parameter whose misfit rises very steeply on one side, for
-    example a rate that the data bound only from below, on a coarse grid.
+  - Who: a profile on a coarse grid, most of all where the misfit rises very steeply on
+    one side (for example a rate that the data bound only from below).
   - Notice: 0.7.0 warns when only one or two grid points lie inside the interval. With
     three or more there is no warning, and a bound can still be off by up to one grid cell,
     on either side.
@@ -959,8 +959,8 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
 
 - Take out when it merges: #2095 with #2185. #2070 is out: #2163 cured it (MM: exactly 0 for
   3000 d with the default solver, `order=5` and `forward_fast=True`).
-- Not run by MM: #2095; #2102's model that divides by a store; #2217 and
-  #2178 on 0.6.0 (read in the source). The SBR part of #2141 did not reproduce: three SBRs
+- Not run by MM: #2095; #2102's model that divides by a store; #2217 (UU ran it on
+  `main`) and #2178 on 0.6.0 (read in the source). The SBR part of #2074 did not reproduce: three SBRs
   with a react phase of 0.2 to 5 d were right.
 - #2098: a warning is finished on `warn-unresponsive-fit`. The owner agreed on 27 December
   to have it as a known limit.
