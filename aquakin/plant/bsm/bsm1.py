@@ -62,7 +62,6 @@ from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter
 from aquakin.plant.plant import Plant
 from aquakin.plant.units import unit_model
-from aquakin.utils.composition import nitrogen_forms
 
 if TYPE_CHECKING:  # pragma: no cover
     import jax.numpy as jnp
@@ -541,50 +540,10 @@ class _BSM1Layout:
     do_loop: Aeration | None = None
 
 
-def _default_model() -> CompiledModel:
-    """The model of a BSM1 built without one."""
-    import aquakin
-
-    return aquakin.load_model("asm1")
-
-
-def _loop_nitrate(model: CompiledModel, given: str | None) -> str:
-    """What the nitrate loop measures: ``given``, or the nitrate plus nitrite of
-    ``model``, by the form each species declares (``nitrogen_form``) and not by
-    its name, since ``SNO`` is nitrate in one model and nitric oxide in another.
-
-    A model that declares none is read by ASM1's name, unless it declares that
-    species a gas or has none so called: it is then refused, and asks for one.
-    """
-    try:
-        forms = nitrogen_forms(model)
-    except KeyError:  # no composition table
-        forms = {}
-    oxidized = [s for s in model.species if forms.get(s) == "oxidized"]
-    if not oxidized and "SNO" in model.species_index and forms.get("SNO") != "gas":
-        oxidized = ["SNO"]
-    default = "NOx" if len(oxidized) > 1 else (oxidized or [None])[0]
-    if given is None:
-        if default is None:
-            raise ValueError(
-                f"model '{model.name}' does not say which species is its nitrate, which the "
-                f"nitrate loop holds. Name it with nitrate_species=, or declare "
-                f"nitrogen_form: oxidized on it in the model."
-            )
-        return default
-    if forms.get(given) == "gas":
-        hold = f" Leave nitrate_species out to hold {default!r}." if default else ""
-        raise ValueError(
-            f"nitrate_species={given!r}: in model '{model.name}' that is a nitrogen gas "
-            f"({model.description_of(given)}), not nitrate.{hold}"
-        )
-    return given
-
-
 def build_bsm1_closed_loop(
     model: CompiledModel | None = None,
     *,
-    nitrate_species: str | None = None,
+    nitrate_species: str = "SNO",
     sensors: str = "ideal",
     noise: dict | None = None,
     **options,
@@ -607,12 +566,11 @@ def build_bsm1_closed_loop(
     model : CompiledModel, optional
         Activated-sludge model, as for :func:`build_bsm1` (default ASM1, run
         with the benchmark's ASM1 parameter set).
-    nitrate_species : str, optional
-        What the nitrate loop holds in tank 2: a species or a measurement
-        channel. By default nitrate plus nitrite, as the benchmark's loop does:
-        the model's own species where one holds both (``"SNO"`` in ASM1), else
-        the channel ``"NOx"``. ``"SNO3"`` holds nitrate alone on a model that
-        splits them.
+    nitrate_species : str
+        What the nitrate loop holds in tank 2: a species (``"SNO"`` in ASM1,
+        which is nitrate plus nitrite) or a measurement channel. For a model
+        that splits nitrite from nitrate, ``"NOx"`` is the benchmark's loop;
+        ``"SNO3"`` holds nitrate alone.
     sensors : {"ideal", "benchmark"}
         The loops' instruments. ``"benchmark"`` adds the sensors
         ``"do_sensor"`` (tank 5, two lags, T90 1 min, 0 to 10 g/m³) and
@@ -647,9 +605,7 @@ def build_bsm1_closed_loop(
         noise value is not a ``NoiseRecord``.
     ValueError
         If ``nitrate_species`` is neither a species of ``model`` nor a
-        measurement channel, or is one the model declares a nitrogen gas (nitric
-        oxide, ``"SNO"`` in ``asmn_n2o``), or is left out for a model that does not
-        say which species is its nitrate, ``sensors`` is neither choice, noise is given with
+        measurement channel, ``sensors`` is neither choice, noise is given with
         ideal sensors or for another sensor, or, with the benchmark's sensors,
         tank 5's aeration is not a closed loop.
     """
@@ -663,9 +619,6 @@ def build_bsm1_closed_loop(
         do_loop = aeration["tank5"]
         aeration["tank5"] = actuated_aeration(do_loop)
     settings["aeration"] = aeration
-    if settings["model"] is None:
-        settings["model"] = _default_model()
-    nitrate_species = _loop_nitrate(settings["model"], nitrate_species)
     layout = _BSM1Layout(
         **settings, nitrate_species=nitrate_species, sensors=sensors, noise=noise, do_loop=do_loop
     )
@@ -681,7 +634,9 @@ def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
     settler_interface_flux = layout.settler_interface_flux
     settling_species, tss_species = layout.settling_species, layout.tss_species
     if model is None:
-        model = _default_model()
+        import aquakin
+
+        model = aquakin.load_model("asm1")
 
     if conditions is None:
         conditions = reactor_conditions(model)
