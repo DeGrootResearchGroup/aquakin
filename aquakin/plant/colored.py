@@ -244,7 +244,7 @@ def _times_inputs_change(
     return [float(t) for t in inside[pick]]
 
 
-def _state_label(plant: Plant, index: int) -> str:
+def _state_label(plant: Plant | CompiledPlant, index: int) -> str:
     """Entry ``index`` of the backward pass's state, the plant's with time last, in words."""
     if index >= plant._total_state_size:
         return "the time"
