@@ -536,6 +536,26 @@ def test_steady_scenarios_refuse_an_evaluation_in_time_when_read(tmp_path, setti
         load_study(folder)
 
 
+def test_scenarios_give_the_prices_their_costs_used_once(project):
+    folder = _study(
+        project,
+        "priced",
+        {
+            "kind": "scenarios",
+            "scenarios": {"base": {}, "aerated": {"tank.kla": HIGH_KLA}},
+            "costs": {"energy_price": 0.12, "currency": "CAD"},
+            **SAVED,
+        },
+    )
+    run_study(folder)
+    results = study_results(folder)
+    prices = results["prices"]
+    assert prices["energy_price"] == {"value": 0.12, "unit": "CAD/kWh", "default": False}
+    assert prices["sludge_disposal_price"]["default"] is True
+    # The comparison is of figures: a price is not one.
+    assert not [c for c in results["comparison"]["base"] if "price" in c]
+
+
 def test_an_evaluation_refused_for_the_runs_fails_the_study(project):
     """A limit on a stream the runs did not save fails the study, naming the
     scenario: the same settings would refuse every run."""

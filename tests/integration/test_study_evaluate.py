@@ -469,6 +469,16 @@ def test_an_evaluations_results_read_back_with_every_figures_unit(project):
     units = results["evaluation"]["units"]
     assert units["energy"]["aeration"] == "kWh/d" and units["energy"]["per_m3"] == "kWh/m³"
     assert units["cost"]["total_per_day"] == "CAD/d" and units["cost"]["annual_total"] == "CAD/yr"
+    # Every price used, by name, and whether the study gave it; no carbon charge without
+    # a footprint.
+    prices = results["evaluation"]["cost"]["prices"]
+    assert prices["energy_price"] == {"value": 0.1, "unit": "CAD/kWh", "default": False}
+    assert prices["sludge_disposal_price"] == {
+        "value": 0.35, "unit": "CAD/kg_TSS", "default": True
+    }
+    assert list(prices) == [
+        "energy_price", "carbon_price", "sludge_disposal_price", "biogas_value", "capex_annual"
+    ]
     assert "sludge" not in units  # the plant names no wastage, so none is reported
     assert results["table"]["channel"] == ["SNH"] and results["table"]["passed"] == ["true"]
     assert results["index"]["tables"]["compliance"]["rows"] == 1

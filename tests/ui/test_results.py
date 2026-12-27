@@ -320,6 +320,47 @@ def test_an_evaluation_shows_its_limits_effluent_and_figures_with_their_units():
     assert bare == {"lines": ["Evaluated from 0 to 0."], "tables": [], "charts": []}
 
 
+PRICES = {
+    "energy_price": {"value": 0.12, "unit": "CAD/kWh", "default": False},
+    "sludge_disposal_price": {"value": 0.35, "unit": "CAD/kg_TSS", "default": True},
+}
+
+
+@pytest.mark.parametrize(
+    "results",
+    [
+        {"kind": "evaluate", "evaluation": {"window": [0.0, 0.0], "cost": {"prices": PRICES}}},
+        {"kind": "scenarios", "prices": PRICES},
+    ],
+    ids=["evaluate", "scenarios"],
+)
+def test_the_prices_of_a_cost_are_shown_with_which_were_not_given(results):
+    from aquakin.plant.cost import DEFAULT_PRICES_NOTE
+    from aquakin_ui.results import analysis_view
+
+    view = analysis_view(results)
+    assert view["tables"][-1] == {
+        "title": "Prices used",
+        "columns": ["price", "value", "unit", "source"],
+        "rows": [
+            ["energy_price", "0.1200", "CAD/kWh", "given"],
+            ["sludge_disposal_price", "0.3500", "CAD/kg_TSS", "default"],
+        ],
+    }
+    # The editor cannot import aquakin, so it holds its own copy of the sentence.
+    assert view["lines"][-1] == DEFAULT_PRICES_NOTE
+
+
+def test_prices_that_were_all_given_need_no_note():
+    from aquakin_ui.results import analysis_view
+
+    given = {"energy_price": PRICES["energy_price"]}
+    view = analysis_view(
+        {"kind": "evaluate", "evaluation": {"window": [0.0, 0.0], "cost": {"prices": given}}}
+    )
+    assert view["tables"][-1]["title"] == "Prices used" and len(view["lines"]) == 1
+
+
 def test_scenarios_show_each_runs_parameters_and_whether_it_ran():
     from aquakin_ui.results import analysis_view
 

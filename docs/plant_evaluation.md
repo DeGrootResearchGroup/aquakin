@@ -203,7 +203,20 @@ print(f"{ev.cost.total_per_day:.0f} {ev.cost.currency}/d, "
 %     assert f"{ev.cost.total_per_day:.0f} {ev.carbon.total_co2e:.0f}" == "473 270"
 
 `print(ev.cost)` and `print(ev.carbon)` give the breakdowns. A price not given
-keeps its `CostFactors` default. A carbon price (`ghg_price`, zero by default)
+keeps its `CostFactors` default, a representative figure in USD whatever the
+currency you name. The breakdown lists every price used and marks each default, and
+`ev.cost.prices` holds them by name:
+
+```python
+sludge = ev.cost.prices["sludge_disposal_price"]
+print(sludge.value, sludge.unit, sludge.default)
+# 0.35 CAD/kg_TSS True
+```
+
+% invisible-code-block: python
+%     assert (sludge.value, sludge.unit, sludge.default) == (0.35, "CAD/kg_TSS", True)
+
+A carbon price (`ghg_price`, zero by default)
 charges the footprint, so it needs the `grid_factor` too; what each price and factor means is in
 [Greenhouse gases, cost and scenarios](plants.md#greenhouse-gases-cost-and-scenarios).
 `ev.as_dict()` gives the whole evaluation as plain data, with the unit of every
@@ -265,8 +278,8 @@ gives the same figures as `plant.evaluate` on the solution. A simulation run wit
 effluent and the limits, with a note that the energy and sludge need the states.
 `aeration_system: {depth: 4.5}` puts the blowers' energy in place of the
 benchmark's, as `EvaluationSettings(aeration_system=...)` does. It writes
-`results/evaluation.yaml` (every figure with its unit, and what was left out
-and why) and `results/compliance.csv` (one row per limit). Its charts, one per
+`results/evaluation.yaml` (every figure with its unit, the prices the cost
+used with each default marked, and what was left out and why) and `results/compliance.csv` (one row per limit). Its charts, one per
 limit as `compliance_chart` draws it, show in the editor and through an AI
 assistant's chart tool. The study's settings, its staleness and freezing are in
 [Flowsheet files, studies and the editor](plant_files.md#studies); the editor

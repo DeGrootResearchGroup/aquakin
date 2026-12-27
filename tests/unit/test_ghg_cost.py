@@ -5,7 +5,10 @@ gate. The plant-coupled ``direct_n2o_emission`` is exercised in
 ``tests/integration/test_bsm2_evaluation.py`` on the shared BSM2 solve.
 """
 
+import copy
 import math
+import pickle
+from dataclasses import replace
 
 import jax.numpy as jnp
 import pytest
@@ -127,6 +130,55 @@ def test_operating_cost_report_and_kpis():
     kpis = oc.kpis()
     assert any("OPEX" in k for k in kpis)
     assert any("Annual" in k for k in kpis)
+
+
+def test_the_cost_states_each_price_and_which_were_not_given():
+    # 0.12 is also the default: given all the same.
+    f = ak.CostFactors(energy_price=0.12, currency="CAD")
+    oc = ak.operating_cost(energy_kwh_per_d=1000.0, sludge_kg_tss_per_d=100.0, factors=f, co2e_per_d=5.0)
+    assert {n: (p.value, p.unit, p.default) for n, p in oc.prices.items()} == {
+        "energy_price": (0.12, "CAD/kWh", False),
+        "carbon_price": (0.50, "CAD/kg_COD", True),
+        "sludge_disposal_price": (0.35, "CAD/kg_TSS", True),
+        "biogas_value": (0.20, "CAD/kg_CH4", True),
+        "ghg_price": (0.0, "CAD/kg_CO2e", True),
+        "capex_annual": (0.0, "CAD/yr", True),
+    }
+    assert oc.total_per_day == 1000.0 * 0.12 + 100.0 * 0.35
+    report = str(oc).splitlines()
+    assert next(x for x in report if "CAD/kWh" in x).split() == ["Energy", "0.12", "CAD/kWh"]
+    assert next(x for x in report if "CAD/kg_TSS" in x).endswith("0.35 CAD/kg_TSS  (default)")
+    assert "representative figure in USD" in report[-1]
+
+
+def test_a_carbon_charge_that_is_not_used_is_not_among_the_prices():
+    f = ak.CostFactors(ghg_price=0.05)
+    assert "ghg_price" not in ak.operating_cost(energy_kwh_per_d=1.0, factors=f).prices
+    charged = ak.operating_cost(energy_kwh_per_d=1.0, factors=f, co2e_per_d=1.0)
+    assert charged.prices["ghg_price"].value == 0.05 and not charged.prices["ghg_price"].default
+
+
+def test_a_report_with_every_price_given_has_no_word_on_defaults():
+    prices = dict(energy_price=0.1, carbon_price=0.5, sludge_disposal_price=0.3, biogas_value=0.2,
+                  capex_annual=0.0)
+    report = str(ak.operating_cost(energy_kwh_per_d=1.0, factors=ak.CostFactors(**prices)))
+    assert "Prices used" in report and "default" not in report
+
+
+def test_copied_prices_remember_which_were_given():
+    f = ak.CostFactors(energy_price=0.12)
+    for copied in (replace(f, currency="CAD"), copy.deepcopy(f), pickle.loads(pickle.dumps(f))):
+        prices = ak.operating_cost(energy_kwh_per_d=1.0, factors=copied).prices
+        assert [n for n, p in prices.items() if not p.default] == ["energy_price"]
+    changed = ak.operating_cost(energy_kwh_per_d=1.0, factors=replace(f, carbon_price=0.50)).prices
+    assert not changed["carbon_price"].default
+
+
+def test_a_cost_without_its_prices_still_reports():
+    """One built by hand, as before the prices were recorded."""
+    made = ak.OperatingCost("USD", 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 365.0)
+    assert made.prices == {} and "Prices" not in made.report()
+    assert hash(made) == hash(replace(made))
 
 
 # --- KPI comparison ----------------------------------------------------------
