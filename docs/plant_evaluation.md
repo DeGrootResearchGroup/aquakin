@@ -97,17 +97,21 @@ definitions; an SBR's come from each phase's kLa and the tank's volume over
 time, and it counts as mixed only in the phases it stirs. The averages follow
 an SBR through each phase switch however far apart the saved times are; a
 solution read back from files does so only when it was saved at least twice in
-every phase, and a note says when it was not. `ev.oxygen` holds the oxygen the
+every phase, and a note says when it was not. Within a phase they are only as
+good as the saved times: when sludge starts to leave part-way through a decant,
+save every few minutes, and check that a finer `t_eval` gives the same figures.
+`ev.oxygen` holds the oxygen the
 aeration transfers into the tanks, in all (`transferred`) and for each aerated tank
 (`by_tank`): kLa·(saturation − oxygen)·volume at the kLa the tank receives, its
 `alpha` and temperature correction included. It follows the oxygen in the tank from one
 saved time to the next, so save an SBR several times within each aerated phase. A tank
-whose `Aeration` moves another species is left out, and a note names it. `ev.sludge` holds the sludge production, the sludge age, the hydraulic
+whose `Aeration` moves another species is left out, and a note names it.
+`ev.sludge` holds the sludge production, the sludge age, the hydraulic
 retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
 solids. A plant with digesters also gets their methane and heating
 (`ev.digester`), added up over all of them; `plant.digester_gas(sol,
-digester="name")` gives the biogas of one. A digester cooler than its feed counts
-as negative heating, as if that heat were recovered. A plant with dosing units
+digester="name")` gives the biogas of one. A digester cooler than its feed needs
+no heating, and the heat it gives off is not credited. A plant with dosing units
 gets the carbon they add (`ev.dosing`).
 `indices=True` adds the benchmark EQI and OCI, which compare plants scored the
 same way.

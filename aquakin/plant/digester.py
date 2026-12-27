@@ -121,6 +121,7 @@ class ADM1DigesterUnit(
     # (matching the BSM2 protocol: "except the digester, fixed at 35 degC"). A
     # plain class attribute, not a dataclass field, so it never enters the state.
     temperature_fixed = True
+    keeps_model_headspace = True
 
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)

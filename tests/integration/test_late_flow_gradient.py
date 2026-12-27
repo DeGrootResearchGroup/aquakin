@@ -36,6 +36,7 @@ from aquakin.plant.units import Unit, unit_model
 from aquakin.plant.wiring_pattern import _reach, wiring_pattern
 from tests.catalog_cases import BUILDABLE, MODEL_FILES
 from tests.finite_difference import central_fd
+from tests.helpers import tank_class
 from tests.integration.test_late_input_gradient import CHANGE, _changing_plant
 
 #: ``step`` rises smoothly, so a flow due within about ten time units of the
@@ -61,7 +62,7 @@ RECEIVERS = _receivers()
 def _tank(name, model, volume=500.0):
     conditions = {"T": 293.15, "pH": 7.0}
     needed = {k: v for k, v in conditions.items() if k in model.conditions_required}
-    return CSTRUnit(name, model, volume=volume, input_port_names=["in"], conditions=needed)
+    return tank_class(model)(name, model, volume=volume, input_port_names=["in"], conditions=needed)
 
 
 def _late_plant(unit, feed, before=()):
