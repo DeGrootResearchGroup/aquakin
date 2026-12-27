@@ -87,17 +87,19 @@ def design_flow_finding(plant, t0: float = 0.0, t1: float | None = None) -> str 
     if design / DESIGN_FLOW_FACTOR <= mean <= design * DESIGN_FLOW_FACTOR:
         return None
     unit = f"m³/{plant.time_unit}" if plant.time_unit else "m³ per time unit"
+    hint = "m³/h read as m³/d is 24 times too small"
     if mean <= 0.0:
         ratio = "far smaller"
     elif mean < design:
         ratio = f"{design / mean:.3g} times smaller"
     else:
         ratio = f"{mean / design:.3g} times larger"
+        hint = "m³/d read as m³/h is 24 times too large"
     over = " over one day" if one_day and not isinstance(feed, InfluentSeries) else ""
     return (
         f"The mean feed of plant '{plant.name}' ({name}){over} is {mean:.4g} {unit}, "
         f"{ratio} than the {design:.4g} {unit} its pumps were sized for. Check the flow's unit "
-        "(m³/h read as m³/d is 24 times too small). If the feed is right, build the plant for its "
+        f"({hint}). If the feed is right, build the plant for its "
         "flow, or silence this with "
         "warnings.filterwarnings('ignore', category=aquakin.plant.DesignFlowWarning)."
     )

@@ -197,7 +197,7 @@ None beyond the fits above.
   acid-base, Henry and gas constants follow it. A cooler digester then has less
   free ammonia to inhibit its acetate consumers, so they even grow about 25 %
   faster at 25 °C. A digester more than 5 °C from 35 °C therefore raises a
-  `DigesterTemperatureWarning`, in a solve, in a steady state and in the
+  `DigesterTemperatureWarning`, in a solve of a plant, in a steady state and in the
   `warnings` of `plant.check()`. For another temperature, set the rate constants
   yourself.
 - A steady state whose acetate or hydrogen consumers are not growing is a

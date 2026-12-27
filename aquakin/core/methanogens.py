@@ -498,7 +498,7 @@ def temperature_blind_digesters(places) -> str | None:
         return None
     return (
         f"A digester's biology does not follow its temperature: {'; '.join(parts)}. A real "
-        "digester slows down when it cools and can fail. Set the rate constants for the "
+        "digester slows down outside its usual range, and can fail. Set the rate constants for the "
         "temperature yourself, or do not read the result as one for that temperature. This "
         "check does not see rate constants you set; once you have, silence it with "
         "warnings.filterwarnings('ignore', category=aquakin.DigesterTemperatureWarning)."

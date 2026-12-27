@@ -71,6 +71,16 @@ def test_a_feed_in_m3_per_hour_warns_once_at_the_callers_line(asm1, run):
     assert found.filename == __file__
 
 
+@pytest.mark.parametrize("factor, hint", [
+    (1 / 24, "24 times smaller than the 1.845e+04 m³/d its pumps were sized for. "
+             "Check the flow's unit (m³/h read as m³/d is 24 times too small)"),
+    (24.0, "24 times larger than the 1.845e+04 m³/d its pumps were sized for. "
+           "Check the flow's unit (m³/d read as m³/h is 24 times too large)"),
+])
+def test_the_hint_goes_the_way_the_flow_is_off(asm1, factor, hint):
+    assert hint in design_flow_finding(_bsm1(asm1, factor * BSM1_Q))
+
+
 def test_a_compiled_plant_warns_as_the_plant_does(asm1):
     """It is told the design flow each time it is compiled, as it is the endpoints."""
     plant = _bsm1(asm1, BSM1_Q / 24.0)
