@@ -84,6 +84,7 @@ from aquakin.integrate._solver import (
     solve_status,
     state_scaled_atol,
     with_controller_state,
+    with_switches_passed,
 )
 from aquakin.integrate.reactor_parameters import parameter_model
 
@@ -494,12 +495,13 @@ def augmented_forward_sensitivity(
         force_root_finder=sc is not None,
     )
     saveat = diffrax.SaveAt(t1=True) if t_eval is None else diffrax.SaveAt(ts=jnp.asarray(t_eval))
+    step_ts = sample_times(landing_save_times(f_flat, saveat, solver))
     controller = recording_step_controller(
         rtol_aug,
         atol_aug,
         factormax=integrator.factormax,
         dtmax=integrator.dtmax,
-        step_ts=sample_times(landing_save_times(f_flat, saveat, solver)),
+        step_ts=step_ts,
     )
 
     sol = diffrax.diffeqsolve(
@@ -521,7 +523,7 @@ def augmented_forward_sensitivity(
     y_traj = ys[:, :ndof]
     # Column-major -> (n_t, ndof, k).
     S_traj = ys[:, ndof:].reshape(ys.shape[0], k, ndof).transpose(0, 2, 1)
-    return ts, y_traj, S_traj, solve_status(sol)
+    return ts, y_traj, S_traj, solve_status(with_switches_passed(sol, step_ts))
 
 
 def build_jitted_sensitivity_solve(

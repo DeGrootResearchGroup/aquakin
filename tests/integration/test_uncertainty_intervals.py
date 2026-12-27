@@ -414,6 +414,32 @@ def test_a_grid_too_coarse_for_the_interval_says_which_range_to_use(chain):
     assert finer.ci == pytest.approx(right.ci, abs=0.02 * width)
 
 
+def _beside_a_wall(offset):
+    """A profile that rises steeply above its minimum and in a nearly straight line below
+    it, on a grid of half-unit cells, with its bounds. Seven points lie below the
+    threshold."""
+
+    def rise(u):
+        return 1.92 * (np.exp(8.0 * u) - 1.0 - 8.0 * u) / 23.0
+
+    bounds = [brentq(lambda u: rise(u) - 1.92, *ends) for ends in ((-5.0, 0.0), (0.0, 1.0))]
+    grid = np.linspace(-3.5, 1.5, 11) + offset
+    fits = [SimpleNamespace(loss=rise(u)) for u in grid]
+    return grid, fits, bounds
+
+
+@pytest.mark.parametrize("side", [1, -1], ids=["wall above", "wall below"])
+def test_the_minimum_beside_a_steep_wall_is_not_put_below_the_profile(side, recwarn):
+    """The parabola through the lowest point and the one on the wall reached so far down
+    that the lower bound came out at -0.49; it is -3."""
+    grid, fits, (low, high) = _beside_a_wall(0.15)
+    prof = _profile_result("k", np.sort(side * grid), fits[::side], 1.92)
+    assert np.sum(prof.delta_loss < 1.92) == 7
+    flat, steep = [side * bound for bound in prof.ci[::side]]
+    assert flat == pytest.approx(low, abs=0.15) and steep == pytest.approx(high, abs=0.2)
+    assert not recwarn.list
+
+
 @pytest.mark.parametrize("offset", [0.0, 0.2, 0.5, 0.8])
 @pytest.mark.parametrize("skew", [-0.8, 0.0, 0.8])
 def test_three_points_below_the_threshold_place_the_interval(skew, offset):
