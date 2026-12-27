@@ -175,6 +175,28 @@ def test_sludge_returned_to_the_digesters_feed_leaves_the_reject_at_the_raw_feed
     )
 
 
+@pytest.mark.parametrize("passes", [None, 1, 3])
+def test_nested_returns_leave_the_reject_at_the_raw_feeds(adm1, asm1, passes):
+    """Digested sludge returned to a mixer, and from there to an earlier one, whatever
+    number of recycle passes the plant is given."""
+    settings = {} if passes is None else {"recycle_passes": passes}
+    plant = Plant("nested", time_unit="d", **settings)
+    plant.add_unit(MixerUnit("first", ["raw", "back"], adm1))
+    plant.add_unit(MixerUnit("second", ["in", "back"], adm1))
+    plant.add_unit(SetpointSplitter(
+        "part", adm1, output_port_flows={"back": 30.0}, remainder_port="out"))
+    plant.add_unit(ADM1DigesterUnit("d0", adm1, volume=3400.0))
+    plant.add_unit(SetpointSplitter(
+        "split", adm1, output_port_flows={"back": 50.0}, remainder_port="out"))
+    plant.add_unit(MixerUnit("reject", ["in"], asm1))
+    plant.add_influent("raw", adm1.influent({"X_ch": 5.0}, Q=Q, T=FEED_T), to="first.raw")
+    for source, to in (("first", "second.in"), ("second", "part"), ("part.out", "d0"),
+                       ("d0", "split"), ("split.back", "second.back"), ("part.back", "first.back")):
+        plant.connect(source, to)
+    plant.connect("split.out", "reject.in", translator=ADM1toASM1(adm1, asm1))
+    assert _reject(plant, {})[1] == pytest.approx(FEED_T, rel=1e-7)
+
+
 def test_a_digester_fed_only_its_own_sludge_has_no_other_feed_temperature(adm1, asm1):
     """With the raw sludge pump off nothing in the loop says what the feed's
     temperature was; the reject is then at the digester's, never a NaN."""
@@ -219,24 +241,51 @@ def test_no_flow_through_the_mixer_gives_an_empty_reject(adm1, asm1):
     np.testing.assert_allclose(jax.jacfwd(reject)(y), 0.0, atol=1e-12)
 
 
-def test_sludge_without_a_temperature_takes_its_pH_at_the_models_default(adm1, asm1):
-    """An influent that gives no temperature reaches the interface through a mixer
-    with none; its alkalinity is that of the same sludge given the model's default."""
+def _alkalinity_of_stored(adm1, asm1, T, interface=None):
+    """The reject's alkalinity from sludge at ``T`` that reaches the interface through a mixer."""
+    plant = Plant("stored", time_unit="d")
+    plant.add_unit(MixerUnit("join", ["in"], adm1))
+    plant.add_unit(MixerUnit("reject", ["in"], asm1))
+    sludge = adm1.influent({"S_cat": 0.06}, Q=Q, base="defaults", T=T)
+    plant.add_influent("sludge", sludge, to="join.in")
+    plant.connect("join", "reject.in", translator=interface or ADM1toASM1(adm1, asm1))
+    out = plant.outputs_at(0.0, plant.initial_state())
+    assert ("T" in out[("join", "out")].scalars) == (T is not None)
+    return float(out[("reject", "out")].C[asm1.species_index["SALK"]])
 
-    def alkalinity(T):
-        plant = Plant("stored", time_unit="d")
-        plant.add_unit(MixerUnit("join", ["in"], adm1))
-        plant.add_unit(MixerUnit("reject", ["in"], asm1))
-        sludge = adm1.influent({"S_cat": 0.06}, Q=Q, base="defaults", T=T)
-        plant.add_influent("sludge", sludge, to="join.in")
-        plant.connect("join", "reject.in", translator=ADM1toASM1(adm1, asm1))
-        out = plant.outputs_at(0.0, plant.initial_state())
-        assert ("T" in out[("join", "out")].scalars) == (T is not None)
-        return float(out[("reject", "out")].C[asm1.species_index["SALK"]])
 
-    default = float(adm1.default_conditions().fields["T"][0])
-    assert alkalinity(None) == pytest.approx(alkalinity(default), rel=1e-12)
-    assert alkalinity(None) != pytest.approx(alkalinity(default + 20.0), rel=1e-6)
+@pytest.mark.parametrize("T", [None, 280.0, 298.15])
+def test_cooling_the_sludge_leaves_its_alkalinity(adm1, asm1, T):
+    """Cooling moves a liquid's pH, not its alkalinity, so the interface gets the pH at the
+    temperature its own equilibrium constants are at."""
+    warm = _alkalinity_of_stored(adm1, asm1, 308.15)
+    assert _alkalinity_of_stored(adm1, asm1, T) == pytest.approx(warm, rel=1e-12)
+
+
+def test_an_interface_at_another_temperature_gives_the_same_alkalinity(adm1, asm1):
+    """The pH follows the interface's ``T_op``. (To within the carbonate and the
+    hydroxide, which the interface's charge balance leaves out.)"""
+    warm = _alkalinity_of_stored(adm1, asm1, 308.15)
+    cool = _alkalinity_of_stored(adm1, asm1, 308.15, ADM1toASM1(adm1, asm1, T_op=298.15))
+    assert cool == pytest.approx(warm, rel=2e-2)
+
+
+@pytest.mark.parametrize("T, moves", [(None, False), (288.15, True)])
+def test_a_translator_without_a_temperature_of_its_own_gets_the_streams_pH(adm1, asm1, T, moves):
+    given = []
+
+    class Recording:
+        source_model = adm1
+        target_model = asm1
+        needs_src_pH = True
+
+        def translate(self, C, digester_pH=None):
+            given.append(float(digester_pH))
+            return jnp.ones(asm1.n_species)
+
+    for temperature in (T, 308.15):
+        _alkalinity_of_stored(adm1, asm1, temperature, Recording())
+    assert (abs(given[0] - given[-1]) > 0.01) == moves
 
 
 def test_a_translator_from_a_model_without_pH_is_given_none(asm1):

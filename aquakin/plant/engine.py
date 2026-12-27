@@ -10,7 +10,6 @@ the plant as ``self`` and are bound onto it as methods.
 from __future__ import annotations
 
 import warnings
-from collections.abc import Mapping
 from dataclasses import replace
 
 import jax.numpy as jnp
@@ -33,6 +32,7 @@ from aquakin.plant.translators import (
 from aquakin.plant.unit_sweep import state_derivatives, unit_sweep
 from aquakin.plant.units import (
     DestinationPHTranslator,
+    FixedTemperatureTranslator,
     PHOperating,
     SignalProducer,
     SourcePHTranslator,
@@ -537,7 +537,10 @@ def _collect_inputs(
                 # ADM->ASM: the digester is the source, or a unit its effluent passes.
                 digester_pH = self._unit_operating_pH(conn.from_unit, states, params_full)
                 if digester_pH is None:
-                    digester_pH = _stream_pH(self, src.model, C, src.scalars, params_full)
+                    T = src.scalars.get("T")
+                    if isinstance(conn.translator, FixedTemperatureTranslator):
+                        T = conn.translator.T_op
+                    digester_pH = _stream_pH(self, src.model, C, T, params_full)
         C = apply_translator(
             conn.translator,
             C,
@@ -563,10 +566,8 @@ def _unit_operating_pH(self, unit_name, states, params_full):
     return unit.operating_pH(states[unit_name], self._params_for_unit(unit_name, params_full))
 
 
-def _stream_pH(self, model, C, scalars: Mapping, params_full):
+def _stream_pH(self, model, C, T, params_full):
     """The pH of a stream, from its own model's charge balance.
-
-    At the stream's temperature, or the model's default where it carries none.
 
     Parameters
     ----------
@@ -576,8 +577,8 @@ def _stream_pH(self, model, C, scalars: Mapping, params_full):
         The stream's model.
     C : jnp.ndarray
         Its concentrations, in that model's units.
-    scalars : Mapping
-        Its temperature, where it carries one, as ``"T"``.
+    T : float or jnp.ndarray or None
+        The temperature it is taken at (K); ``None`` for the model's default.
     params_full : jnp.ndarray
         The run's parameter vector.
 
@@ -590,8 +591,8 @@ def _stream_pH(self, model, C, scalars: Mapping, params_full):
     if derive is None or "pH" not in model.derived_fields:
         return None
     conditions = dict(model.default_conditions().fields)
-    if "T" in conditions and "T" in scalars:
-        T = from_kelvin(scalars["T"], model_temperature_scale(model))
-        conditions["T"] = jnp.reshape(T, (1,))
+    if "T" in conditions and T is not None:
+        T_model = from_kelvin(jnp.asarray(T, dtype=float), model_temperature_scale(model))
+        conditions["T"] = jnp.reshape(T_model, (1,))
     start, size = self._parameter_layout.model_param_blocks[model.name]
     return derive(C, params_full[start : start + size], conditions, 0)["pH"]

@@ -232,8 +232,9 @@ class RecycleResolver:
         that feed had (:data:`~aquakin.plant.streams.FEED_T_SCALAR`), which the
         seeds above do not. It is mixed by flow like the temperature, so one sweep
         is affine in the values on the recycle edges, and they are solved exactly,
-        as the recycle flows are. Where no recycle carries it, which one sweep's
-        outputs show, ``outputs`` is returned as it is.
+        as the recycle flows are. A recycle inside another may carry it only once the
+        other does, so they are solved again until a sweep's outputs show no more of
+        them. Where no recycle carries it, ``outputs`` is returned as it is.
 
         Parameters
         ----------
@@ -248,9 +249,21 @@ class RecycleResolver:
         dict
             ``{(unit, port): Stream}``.
         """
-        keys = [k for k in self.plant._recycle_keys if FEED_T_SCALAR in outputs[k].scalars]
-        if not keys:
-            return outputs
+        keys: list[tuple[str, str]] = []
+        while True:
+            carry = [k for k in self.plant._recycle_keys if FEED_T_SCALAR in outputs[k].scalars]
+            if carry == keys:
+                return outputs
+            keys = carry
+            outputs = self._solved_feed_temperature(
+                keys, outputs, t, states, streams, seeded, params_full, signals
+            )
+
+    def _solved_feed_temperature(
+        self, keys, outputs, t, states, streams, seeded, params_full, signals
+    ) -> dict[tuple[str, str], Stream]:
+        """A sweep with the feed temperature on the recycles ``keys``, which carry it
+        in ``outputs``, solved (:meth:`close_feed_temperature`)."""
 
         def sweep(values, into):
             held = dict(seeded)

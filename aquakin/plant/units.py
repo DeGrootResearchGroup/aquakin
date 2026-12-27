@@ -196,6 +196,18 @@ class SourcePHTranslator(Protocol):
 
 
 @runtime_checkable
+class FixedTemperatureTranslator(Protocol):
+    """A connection's translator whose equilibrium constants are at one temperature
+    ``T_op`` (K), whatever the stream's.
+
+    A stream's pH is worked out for it at ``T_op``: cooling a liquid moves its pH, and
+    a charge balance at that pH with warmer constants would find another alkalinity.
+    """
+
+    T_op: float
+
+
+@runtime_checkable
 class _DeclaresStateLayout(Protocol):
     """The two members of the :class:`Unit` contract that declare a state's
     layout, checked when a unit is added."""

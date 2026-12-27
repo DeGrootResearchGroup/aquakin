@@ -631,7 +631,7 @@ class ADM1toASM1:
     T_op: float = 308.15
     # The alkalinity (SALK) charge balance is evaluated at the digester pH. The
     # source of this map is the digester, or a unit its effluent passes, so the
-    # plant feeds that unit's or the stream's own pH via
+    # plant feeds that unit's pH, or the stream's own at ``T_op``, via
     # ``translate(..., digester_pH=...)``; ``pH_adm`` is the standalone fallback.
     needs_src_pH: bool = True
 
