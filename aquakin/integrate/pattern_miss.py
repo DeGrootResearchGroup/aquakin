@@ -3,8 +3,8 @@
 A backward step with a coloured Jacobian reads the Jacobian off a sparsity
 pattern. A pattern that misses an entry gives a finite, wrong gradient. Each step
 is therefore checked against one exact product that does not pass through the
-pattern, and a step that disagrees is done again with the dense Jacobian (``discrete_adjoint._EsdirkStages.sweep``).
-This module holds the record of such steps and the one warning a gradient gives.
+pattern, and a step that disagrees is done again with the dense Jacobian
+(``discrete_adjoint._EsdirkStages.sweep``). This module holds the record of such steps and the one warning a gradient gives.
 """
 
 from __future__ import annotations
@@ -64,14 +64,26 @@ class PatternedJacobian:
         """The Jacobian at ``y`` and, per row, by how much it fails to give the
         exact product with a trial direction, beside the size of the row's terms.
 
-        The direction has a random factor of its own per state: with equal ones, a
-        missed column would go unseen where it was summed into another's.
         """
-        factor = np.random.default_rng(0).uniform(0.5, 1.5, y.shape[0])
-        signs = np.random.default_rng(1).choice([-1.0, 1.0], y.shape[0])
-        v = jnp.asarray(factor * signs, y.dtype) * (jnp.abs(y) + 1.0)
+        v = _trial_direction(y)
         J, product = self.build(f, y, v)
         return J, jnp.abs(J @ v - product), jnp.abs(J) @ jnp.abs(v) + jnp.abs(product)
+
+
+def _trial_direction(y):
+    """A direction to try a Jacobian at ``y`` along, each state's step the size of
+    the state with a random sign and factor.
+
+    The factors differ between the states: with equal ones, a missed column would go
+    unseen where it was summed into another's. They are drawn from the bits of
+    ``y``, whose last entry is the time in a plant, so another stage or step has
+    others and two errors that cancel along one direction do not along the next,
+    while the same solve always has the same ones.
+    """
+    bits = jax.lax.bitcast_convert_type(jnp.sum(y).astype(jnp.float64), jnp.uint32)
+    key = jax.random.fold_in(jax.random.fold_in(jax.random.key(0), bits[0]), bits[1])
+    draw = jax.random.uniform(key, y.shape, y.dtype, -1.0, 1.0)
+    return (draw + jnp.where(draw < 0, -0.5, 0.5)) * (jnp.abs(y) + 1.0)
 
 
 def step_miss(kappa, off, terms) -> PatternMiss:
