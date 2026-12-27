@@ -851,7 +851,8 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
 - **#2178, a digester's gases with names of your own leave with the liquid.** In 0.6.0 too.
   - Who: your own copy of `adm1` whose gas states are renamed, in an `ADM1DigesterUnit`.
   - Notice: no message. The gas species is not 0 in the digester's effluent.
-  - Do: give their names in `gas_species=`.
+  - Do: give their names in `gas_species=`, for example
+    `gas_species=("S_gas_h2", "G_ch4", "S_gas_co2")`.
 
 **A gradient, a fit or an interval can be wrong; the simulation is right**
 
@@ -958,7 +959,7 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
 
 - Take out when it merges: #2095 with #2185. #2070 is out: #2163 cured it (MM: exactly 0 for
   3000 d with the default solver, `order=5` and `forward_fast=True`).
-- Not run by MM: #2095; #2102's model that divides by a store; #2178's advice; #2217 and
+- Not run by MM: #2095; #2102's model that divides by a store; #2217 and
   #2178 on 0.6.0 (read in the source). The SBR part of #2141 did not reproduce: three SBRs
   with a react phase of 0.2 to 5 d were right.
 - #2098: a warning is finished on `warn-unresponsive-fit`. The owner agreed on 27 December
