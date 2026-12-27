@@ -13,6 +13,7 @@ import pytest
 
 import aquakin
 from aquakin import DifferentiationConfig, OptimizerConfig
+from aquakin.integrate.biofilm import solves_a_batch
 from aquakin.integrate.calibration.problem import conditions_read
 from aquakin.integrate.reactor_parameters import parameter_model
 from tests.helpers import per_day
@@ -151,7 +152,7 @@ def _film(model, **settings):
 def test_the_stable_method_fits_a_film_that_solves_a_batch(simple_model):
     """No feed and nothing held: every layer reacts as the bulk does, so none diffuses."""
     reactor = _film(simple_model)
-    assert reactor.solves_a_batch()
+    assert solves_a_batch(reactor)
     data = reactor.solve(jnp.array([1.0, 0.0]), (0.0, 8.0), jnp.asarray(T_OBS),
                          params=_params(reactor, K)).C[:, 0]
     np.testing.assert_allclose(data, np.exp(-K * T_OBS), rtol=1e-4)

@@ -16,7 +16,7 @@ from aquakin.integrate._common import native_time_factor, with_dtmax
 from aquakin.integrate._config import on_inlet_clock, stable_adjoint_step_budget
 from aquakin.integrate._solver import _check_finite_entries, state_scaled_atol
 from aquakin.integrate._transforms import from_unconstrained, stack_scalars, to_unconstrained
-from aquakin.integrate.biofilm import BiofilmReactor
+from aquakin.integrate.biofilm import BiofilmReactor, solves_a_batch
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.calibration.coords import (
     _resolve_ic_coords,
@@ -88,7 +88,7 @@ def leaves_out_transport(reactor) -> bool:
     leave out a part of what ``reactor`` solves: a biofilm (but one that solves a batch)
     or a flow along the reactor. A class of the caller's own is taken for a batch."""
     if isinstance(reactor, BiofilmReactor):
-        return not reactor.solves_a_batch()
+        return not solves_a_batch(reactor)
     return isinstance(reactor, (DispersedFlowReactor, TanksInSeries))
 
 
