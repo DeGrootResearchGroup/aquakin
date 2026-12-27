@@ -153,6 +153,16 @@ def _parabola(grid, delta_loss, idx):
     return np.polyfit(x, y, 2)
 
 
+def _line_at(grid, delta_loss, i, j, k):
+    """The straight line through the grid points ``i`` and ``j``, at point ``k``; minus
+    infinity where one of the two is outside the grid or not finite."""
+    if min(i, j) < 0 or max(i, j) >= len(grid):
+        return -np.inf
+    slope = (delta_loss[j] - delta_loss[i]) / (grid[j] - grid[i])
+    value = delta_loss[j] + slope * (grid[k] - grid[j])
+    return value if np.isfinite(value) else -np.inf
+
+
 def _profile_floor(grid, delta_loss, imin):
     """How far the profile's minimum lies below its lowest grid point: the
     depth of the vertex of the parabola through that point and its two
@@ -160,12 +170,27 @@ def _profile_floor(grid, delta_loss, imin):
 
     The confidence threshold is measured from the profile's minimum, which a
     grid point reaches only when it lands on it, so measuring from the grid
-    minimum would set the threshold too low."""
+    minimum would set the threshold too low.
+
+    Beside a steep wall that parabola reaches far below the profile. A convex profile
+    stays above the straight line through two of its points outside them, so a deeper
+    parabola does not describe it, and the depth is taken as zero."""
     coef = _parabola(grid, delta_loss, (imin - 1, imin, imin + 1))
     if coef is None or coef[0] <= 0.0:
         return 0.0
     a, b, c = coef
-    return max(0.0, delta_loss[imin] - (c - b * b / (4.0 * a)))
+    depth = delta_loss[imin] - (c - b * b / (4.0 * a))
+    # In the cell left of the lowest point: the lines through the two points before
+    # it and the two after it; in the cell right of it, the same mirrored.
+    left = max(
+        _line_at(grid, delta_loss, imin - 2, imin - 1, imin),
+        _line_at(grid, delta_loss, imin + 1, imin, imin - 1),
+    )
+    right = max(
+        _line_at(grid, delta_loss, imin + 2, imin + 1, imin),
+        _line_at(grid, delta_loss, imin - 1, imin, imin + 1),
+    )
+    return max(0.0, depth) if depth <= delta_loss[imin] - min(left, right) else 0.0
 
 
 def _quad_cross(grid, delta_loss, inner, outer, level):
