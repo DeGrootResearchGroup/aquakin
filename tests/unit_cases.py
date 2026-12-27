@@ -373,7 +373,9 @@ def scalar_sensitivity(s):
 
 # --- a fit and what is read from it ---------------------------------------------
 
-#: Measurement errors of S and NH, and the fixed noise of the data (g/m3).
+#: Measurement errors of S and NH, and the fixed noise of the data (g/m3). A study
+#: that reads a data table takes them in the units of its headings, which are these;
+#: any other call, in the model's (:func:`_sigma`).
 SIGMA = (0.4, 0.08)
 OBSERVED = ["S", "NH"]
 
