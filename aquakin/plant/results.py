@@ -299,6 +299,9 @@ class PlantSolution:
         and cached on this solution, so repeated calls for different ports are
         cheap. ``endpoint`` is a semantic name (``"effluent"``, ``"ras"``, ...) or
         a ``"unit.port"`` (see :meth:`available_streams` / ``plant.list_streams``).
+
+        A digester's headspace gas (``S_gas_*``) is 0 in its effluent, which is the
+        liquid: read it with ``sol.C_named("digester", "S_gas_ch4")``.
         """
         return self.plant.stream(self, endpoint, params)
 
