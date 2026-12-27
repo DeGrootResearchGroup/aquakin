@@ -49,6 +49,12 @@ from aquakin.core.jaxpr_numpy import numpy_bind, scatter_targets
 
 __all__ = ["JacobianPattern", "jacobian_pattern"]
 
+#: Primitives that run a function of the caller's on the host. A trace never runs
+#: them, even where all their operands are constants: it takes both branches of a
+#: ``cond``, so it would raise the error of a guard (``equinox.error_if``) that no
+#: value ever trips.
+_HOST_CALLS = frozenset({"pure_callback", "io_callback", "debug_callback"})
+
 # Element-wise primitives whose output entry k depends on entry k of every
 # operand (a scalar operand broadcasts). Their partials are generically nonzero.
 _ELEMENTWISE = frozenset(
@@ -175,7 +181,7 @@ class _Walk:
         if (
             all(v.known is not None for v in ins)
             and eqn.primitive.name not in _CALLS
-            and eqn.primitive.name not in _UNDEFINED_VALUES
+            and eqn.primitive.name not in _UNDEFINED_VALUES | _HOST_CALLS
         ):
             known = _evaluate(eqn, [v.known for v in ins])
             if known is not None:
