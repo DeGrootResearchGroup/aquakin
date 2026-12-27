@@ -177,11 +177,15 @@ def _check_concentrations(t, C, model: CompiledModel) -> None:
     bad = np.argwhere(below | ~np.isfinite(values))
     if bad.size:
         i, j = bad[0]
+        advice = (
+            " A stream of an earlier solve can be below zero, where its model takes a nutrient up "
+            "without a limit by it (asm1's ammonia): if this is one, clip it first "
+            "(jnp.maximum(C, 0.0))."
+        )
         raise ValueError(
             f"the concentration of {model.species[j]} must be finite and non-negative; sample "
-            f"{i} (t={np.asarray(t, dtype=float)[i]:.6g}) is {values[i, j]:g}. A stream of an "
-            f"earlier solve can be below zero, where its model takes a nutrient up without a limit "
-            f"by it (asm1's ammonia): if this is one, clip it first (jnp.maximum(C, 0.0))."
+            f"{i} (t={np.asarray(t, dtype=float)[i]:.6g}) is {values[i, j]:g}."
+            f"{advice if np.isfinite(values[i, j]) else ''}"
         )
 
 
