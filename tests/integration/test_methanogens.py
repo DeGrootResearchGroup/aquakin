@@ -37,6 +37,7 @@ from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.state_checks import check_returned_state
 from aquakin.schema.loader import shipped_model_names
+from tests.helpers import FeedTemperatureDigester
 from tests.validation.bsm2_digester_reference import INFLUENT, Q_FEED, REFERENCE_SS, T_OP, V_LIQ
 
 #: The one shipped model with methane producers; the three plant-wide examples
@@ -343,7 +344,8 @@ def test_a_plain_tank_running_adm1_is_checked_through_the_assembly(adm1):
     its kinetics follow its inlets, so its point comes from the plant's
     assembly, and with no acetate consumers it warns."""
     plant = Plant("tank", time_unit="d")
-    plant.add_unit(CSTRUnit(name="tank", model=adm1, volume=V_LIQ, input_port_names=["inlet"], conditions={"T": T_OP}))
+    plant.add_unit(FeedTemperatureDigester(name="tank", model=adm1, volume=V_LIQ, input_port_names=["inlet"],
+                                           conditions={"T": T_OP}))
     plant.add_influent("feed", InfluentSeries.constant(adm1, Q=Q_FEED, **INFLUENT), to="tank.inlet")
     assert _check(plant, plant.initial_state(overrides={"tank": jnp.asarray(_reference_state(adm1))})) == []
     empty = plant.initial_state(overrides={"tank": jnp.asarray(_reference_state(adm1, X_ac=0.0))})

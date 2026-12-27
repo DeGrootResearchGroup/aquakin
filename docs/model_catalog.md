@@ -479,8 +479,8 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   carbon dioxide), the Henry constants, the gas law and the water vapour
   pressure follow the temperature `T`, so the rates agree with the solved pH
   at any temperature; the kinetic constants are the 35 °C values whatever `T`
-  is. Verified against the published BSM2 open-loop steady-state digester.
-  *(29 states — 26 liquid + 3 gas — 25 reactions.)*
+  is. Verified against the published BSM2 open-loop steady-state digester. In a
+  plant only `ADM1DigesterUnit` runs it. *(26 liquid + 3 gas states, 25 reactions.)*
 
 ## Sewer processes (WATS)
 

@@ -22,12 +22,13 @@ import numpy as np
 import pytest
 
 from aquakin import BatchReactor
-from aquakin.plant import CSTRUnit, Plant
+from aquakin.plant import Plant
 from aquakin.plant._constants import lumped_tss_state, solids_species, tss_weights
 from aquakin.plant.measures import measure_map
 from aquakin.schema.loader import load_model, shipped_model_data, shipped_model_names
 from aquakin.utils.composition import dissolved_gases, nitrogen_forms
 from tests import jit_maps
+from tests.helpers import tank_class
 from tests.model_variants import (
     compiled,
     declares_composition,
@@ -222,8 +223,8 @@ def test_a_one_tank_plant_and_its_mass_balance_do_not_depend_on_species_names(na
     for model in (original, renamed):
         plant = Plant("one_tank", time_unit=model.time_unit)
         plant.add_unit(
-            CSTRUnit("tank", model, volume=100.0, input_port_names=["inlet"],
-                     conditions=model.condition_defaults())
+            tank_class(model)("tank", model, volume=100.0, input_port_names=["inlet"],
+                              conditions=model.condition_defaults())
         )
         feed = model.influent(base="defaults", Q=100.0)
         plant.add_influent("feed", feed, to="tank.inlet")
