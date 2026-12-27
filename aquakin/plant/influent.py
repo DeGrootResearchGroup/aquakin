@@ -38,8 +38,9 @@ from aquakin.core.time_expr import (
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import default_atol
 from aquakin.plant.streams import Stream, make_scalars
+from aquakin.utils.composition import composition_table
 from aquakin.utils.result_files import CSV_ENCODING, refuse_repeated, split_unit, standard_row
-from aquakin.utils.unit_convert import temperature_scale, units_match
+from aquakin.utils.unit_convert import concentration_scale, temperature_scale, units_match
 from aquakin.utils.unit_parse import refusal_hint
 from aquakin.utils.units import (
     check_time_unit,
@@ -141,6 +142,32 @@ _SOLVE_DIP = 0.01
 _TRACE_DIP = 100.0
 
 
+def _in_moles(unit: str) -> bool:
+    """Whether a species' unit is an amount of substance per volume."""
+    try:
+        scale = concentration_scale(unit)
+    except ValueError:  # neither a mass nor an amount, such as a count of organisms
+        return False
+    return scale is not None and scale[0] == "mol/m3"
+
+
+def charge_only_species(model: CompiledModel) -> set[str]:
+    """The dissolved species of ``model``, in moles, that hold no material: a balance of
+    charge, such as an alkalinity (``SALK``), which an acid stream has below zero.
+    None in a model that declares no composition."""
+    try:
+        contents = composition_table(model)
+    except KeyError:
+        return set()
+    return {
+        s
+        for s in model.species
+        if model.species_phases.get(s) == "soluble"
+        and _in_moles(model.species_units[s])
+        and not any(v for element, v in contents[s].items() if element != "charge")
+    }
+
+
 def _check_concentrations(t, C, model: CompiledModel) -> None:
     """Refuse a concentration that is not finite, or is below zero by more than an
     earlier solve leaves in a stream (:data:`_SOLVE_DIP`). Traced values are not
@@ -154,7 +181,12 @@ def _check_concentrations(t, C, model: CompiledModel) -> None:
             usual = np.abs(np.asarray(model.default_concentrations()))  # each in its own unit
             trace = np.where(usual > 0.0, 0.0, _TRACE_DIP * np.asarray(default_atol(usual)))
         least = -np.maximum(_SOLVE_DIP * np.maximum(peak, usual), trace)
-        bad = np.argwhere(~(values >= least) | ~np.isfinite(values))
+        below = ~(values >= least) & np.isfinite(values)
+    if below.any():
+        with jax.ensure_compile_time_eval():
+            signed = charge_only_species(model)
+        below &= [s not in signed for s in model.species]
+    bad = np.argwhere(below | ~np.isfinite(values))
     if bad.size:
         i, j = bad[0]
         raise ValueError(
@@ -190,8 +222,13 @@ def pattern_errors(name: str, influent, t0: float, t1: float) -> list[ValueError
         t = jnp.linspace(t0, t1, _PATTERN_SAMPLES)
         Q, C = jax.vmap(lambda at: (lambda s: (s.Q, s.C))(influent.at(at)))(t)
         times, Q, C = np.asarray(t), np.asarray(Q), np.asarray(C)
+        signed = charge_only_species(influent.model)
     columns = [("flow Q", Q)]
-    columns += [(f"concentration of {sp}", C[:, i]) for i, sp in enumerate(influent.model.species)]
+    columns += [
+        (f"concentration of {sp}", C[:, i])
+        for i, sp in enumerate(influent.model.species)
+        if sp not in signed
+    ]
     for what, values in columns:
         if values.min() < -_NEGATIVE_ROUND_OFF * max(np.abs(values).max(), 1.0):
             worst = int(np.argmin(values))
