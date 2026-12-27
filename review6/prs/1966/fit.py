@@ -1,0 +1,7 @@
+exec(open("1966/pre.py").read()); p=b1(plain,288.15,use_takacs=False); K="asm1.muH"; t=np.linspace(0,.3,5)[1:]; te=jnp.asarray(t)
+W("solve_sensitivity",lambda:p.solve_sensitivity([K],(0.,.05),te[:1]*0+.05) ,1)
+Z=np.asarray(p.solve((0.,.3),te).C_named("tank5","SNH")); k=dict(target="tank5.out",observed_channels=["SNH"],t_span=(0.,.3))
+r=W("calibrate",lambda:p.calibrate(Z*1.05,te,[K],loss="nll",sigma=.5,laplace=True,**k),1)
+W("calibrate gauss_newton",lambda:p.calibrate(Z*1.05,te,[K],optimizer=OptimizerConfig(method="gauss_newton"),**k),1)
+q=b1(plain,None,use_takacs=False); W("calibrate, no T",lambda:q.calibrate(Z*1.05,te,[K],**k),0)
+from aquakin.plant import identifiability as Id; print([n for n in dir(Id) if not n.startswith("_") and callable(getattr(Id,n)) and n[0].islower()][:40])

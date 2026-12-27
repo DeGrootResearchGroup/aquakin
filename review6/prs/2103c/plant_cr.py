@@ -1,0 +1,1036 @@
+"""Plant flowsheet assembly and monolithic Diffrax integration.
+
+A :class:`Plant` owns a set of :class:`Unit`-Protocol-conforming components,
+the directed connections between them, and time-varying influent sources.
+Calling :meth:`Plant.solve` builds one flat state vector by concatenating
+each unit's internal state, integrates the whole thing under Diffrax, and
+returns a :class:`PlantSolution`.
+
+The RHS uses a two-pass design per evaluation:
+
+1. **Stream pass** — walk units in evaluation order, computing each unit's
+   output streams from its current internal state and its input streams.
+   Internal recycles work naturally because output streams are functions
+   of *current* state, not future state.
+2. **Derivative pass** — compute each unit's ``dstate`` from its current
+   state and input streams (now all known from pass 1). Concatenate.
+
+The evaluation order is the user-supplied unit ordering. Cycles in the
+connection graph are allowed (recycles); the user marks edges that close
+cycles by ordering downstream units before upstream consumers — see
+:meth:`Plant.connect` documentation.
+"""
+
+from __future__ import annotations
+
+import warnings
+from collections.abc import Iterable, Mapping
+
+from aquakin.core.model import CompiledModel
+from aquakin.core.temperature import ZERO_CELSIUS, refuse_temperature_on_other_scale
+from aquakin.integrate._common import default_atol as default_atol
+from aquakin.plant import addressing as _addressing
+from aquakin.plant import adjoint_trajectory as _adjoint_trajectory
+from aquakin.plant import calibrate as _calibrate
+from aquakin.plant import control_loops as _control_loops
+from aquakin.plant import dynamic_solve as _dynamic
+from aquakin.plant import engine as _engine
+from aquakin.plant import layout as _layout
+from aquakin.plant import performance as _performance
+from aquakin.plant import plant_check as _plant_check
+from aquakin.plant import posterior as _posterior
+from aquakin.plant import sensitivity as _sensitivity
+from aquakin.plant import spec as _spec
+from aquakin.plant import steady_solve as _steady
+from aquakin.plant import stream_reading as _stream_reading
+from aquakin.plant import unit_group as _unit_group
+from aquakin.plant import wiring as _wiring
+from aquakin.plant.clock_defaults import fill_plant, tell_clock
+from aquakin.plant.colored import ColoredJacobianManager
+from aquakin.plant.compiled import CompiledPlant, compile_plant
+from aquakin.plant.derived import unit_snapshot
+from aquakin.plant.errors import (
+    UnitsError,
+    UnknownUnitError,
+    WiringError,
+    check_name,
+)
+from aquakin.plant.flow_setpoint import (
+    parameter_owners,
+)
+from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.layout import (
+    Connection,
+    ParameterLayout,
+    StateMap,
+    Topology,
+    build_parameter_layout,
+    build_state_map,
+    build_topology,
+    connections_by_unit,
+)
+from aquakin.plant.recycle import RecycleResolver
+from aquakin.plant.results import (
+    PlantCheck as PlantCheck,
+)
+
+# Re-exported, as ``aquakin.plant.plant.<name>`` is an import path for them.
+from aquakin.plant.results import PlantSolution as PlantSolution
+from aquakin.plant.results import SteadyStateResult as SteadyStateResult
+from aquakin.plant.signal_bus import (
+    check_sensed_inputs,
+    order_signal_producers,
+    validate_control_signals,
+)
+from aquakin.plant.solve_cache import (
+    PlantInputs,
+    SolveCache,
+    adopt_replaced_influents,
+    check_settings,
+    check_structure,
+    plant_edited,
+    put_influent,
+    settle_structure,
+    structure_changed,
+)
+from aquakin.plant.solved_plant import solved_copy
+from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
+from aquakin.plant.streams import Stream
+from aquakin.plant.temperature import (
+    TEMPERATURE_KEY as _TEMPERATURE_KEY,  # noqa: F401 - re-exported
+)
+from aquakin.plant.temperature import (
+    AlgebraicTemperature,
+    TemperatureModel,
+)
+from aquakin.plant.translators import (
+    IdentityTranslator,
+    StateTranslator,
+    UnitScalingTranslator,
+)
+from aquakin.plant.units import (
+    FixedVolumeUnit,
+    SourcePHTranslator,
+    TemperatureSettable,
+    Unit,
+    UnitGroup,
+    check_state_layout,
+    stream_model,
+    unit_as,
+    unit_model,
+)
+from aquakin.plant.units_check import (
+    time_unit_errors,
+    warn_unit_advisories,
+)
+from aquakin.utils.units import check_time_unit
+
+
+def _same_species_other_units(source_model, target_model) -> bool:
+    """True when two models list the same species in the same order but
+    declare at least one of them in a different unit string."""
+    species = getattr(source_model, "species", None)
+    if species is None or list(species) != list(getattr(target_model, "species", ())):
+        return False
+    src = getattr(source_model, "species_units", {})
+    dst = getattr(target_model, "species_units", {})
+    return any(src.get(sp, "").strip() != dst.get(sp, "").strip() for sp in species)
+
+
+class Plant:
+    """A plant flowsheet of :class:`Unit` components.
+
+    Build a plant by:
+
+    1. Constructing each unit (CSTRUnit, MixerUnit, etc.).
+    2. Adding them via :meth:`add_unit` in the order you want their
+       RHS evaluated (downstream-first if there's a recycle).
+    3. Adding influent sources via :meth:`add_influent`.
+    4. Connecting units via :meth:`connect`.
+    5. Calling :meth:`solve`.
+
+    Parameters
+    ----------
+    name : str
+    time_unit : str, optional
+        The plant's clock, e.g. ``"d"``, ``"h"`` or ``"s"``. ``t_span`` /
+        ``t_eval`` passed to :meth:`solve`, every flow (m3 per this unit) and
+        every unit parameter with a time in it (a ``kLa``, a filter time
+        constant, an SBR phase length) are in this unit. A kinetic model whose
+        rate constants use another time unit is converted to it, as are its
+        influents' times and flows and the built-in constants of the UV
+        reactor, the primary clarifier and the Takács settler's default
+        settling velocities. Leaving it out is deprecated: the plant then takes
+        its models' common time unit with a ``FutureWarning``, and raises
+        :class:`UnitsError` when they disagree. It will be required in a future
+        release.
+    recycle_passes : int, optional
+        Number of Gauss-Seidel *mop-up* passes per RHS evaluation (default 3).
+        Both the recycle flows AND concentrations are first resolved **exactly**
+        and gain-independently -- flows by :meth:`_resolve_flows`, concentrations
+        by :meth:`_resolve_recycle_concentrations` (an affine probe + linear
+        solve) -- so for any linear topology (every shipped plant) the recycle
+        back-edges are seeded at their exact fixed point and these passes do no
+        work. They only refine the residual of a genuinely *non-affine* in-cycle
+        unit (an ASM↔ADM translator inside a pure-stateless loop, which the
+        shipped units cannot form), so the default 3 is ample and rarely matters.
+        It is a *fixed* count (not iterate-to-tolerance) because the RHS is jitted
+        and differentiated. The first non-traced :meth:`solve` runs a one-time
+        convergence diagnostic on the mop-up residual and warns only if even the
+        exact pre-solve plus these passes has not converged (a non-affine loop);
+        raise ``recycle_passes`` until it clears, or set ``recycle_tol``.
+    recycle_tol : float, optional
+        Relative tolerance for the **adaptive** recycle resolution, **on by
+        default** (``1e-8``). The recycle back-edge *streams* (flow,
+        concentration, temperature) are iterated to this tolerance -- correct for
+        *any* topology, not just the low-gain BSM reject loop. The alternative
+        fixed ``recycle_passes`` mop-up converges in ``log(tol)/log(rho)`` passes
+        where ``rho`` is the nonlinear flow<->concentration coupling's spectral
+        radius (~0.0066 for BSM, so 3 passes is ample), but ``rho`` is
+        topology-dependent and not bounded below 1: a recycle-heavy plant with a
+        strong concentration-dependent in-loop flow can leave the fixed count
+        silently under-converged. The adaptive solve (warm-started from the exact
+        affine seed, an adaptive :func:`jax.lax.while_loop` wrapped in
+        :func:`jax.lax.custom_root`) iterates until the *actual* residual clears,
+        so it converges for any ``rho < 1``, stops early on a low-gain plant, and
+        -- via the implicit-function-theorem tangent -- gives a gradient that is
+        exact and O(1) in the pass count. ``1e-8`` is well below the typical solver
+        ``rtol`` and a strict improvement on the old fixed-3-pass default (~1e-6 for
+        BSM) at ~neutral cost (~3 iterations from the affine seed). Set
+        ``recycle_tol=None`` to fall back to the fixed ``recycle_passes`` path. See
+        :meth:`_adaptive_recycle_refine`.
+    recycle_max_passes : int, optional
+        Cap on the adaptive ``recycle_tol`` iteration (default 100), the
+        worst-case guard for a near-unit-gain loop.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        time_unit: str | None = None,
+        recycle_passes: int = 3,
+        recycle_tol: float | None = 1e-8,
+        recycle_max_passes: int = 100,
+    ) -> None:
+        self.name = name
+        if time_unit is not None:
+            check_time_unit(time_unit)
+        # The declared clock; ``None`` takes the models' common time unit
+        # (deprecated, see _resolve_time_unit).
+        self._declared_time_unit: str | None = time_unit
+        if recycle_passes < 1:
+            raise ValueError(f"recycle_passes must be >= 1; got {recycle_passes}")
+        self.recycle_passes = int(recycle_passes)
+        # Adaptive recycle-concentration resolution (on by default). The recycle
+        # back-edge concentrations are iterated to this relative tolerance (an
+        # adaptive ``lax.while_loop`` warm-started from the exact affine seed,
+        # wrapped in ``jax.lax.custom_root`` for the IFT gradient); ``None`` falls
+        # back to the fixed ``recycle_passes`` Gauss-Seidel mop-up, calibrated to the
+        # BSM reject-loop gain (~2-3 passes). Passes-to-tolerance is
+        # ``log(tol)/log(rho)``, ``rho`` the flow<->concentration coupling's spectral
+        # radius, which is not bounded below 1 for an arbitrary recycle-heavy plant,
+        # so a fixed count can silently under-converge; the adaptive solve iterates
+        # until the residual clears (any ``rho < 1``, an O(1) IFT gradient). On by
+        # default (``1e-8``); ``None`` is the bit-identical historic behaviour.
+        if recycle_tol is not None and recycle_tol <= 0:
+            raise ValueError(f"recycle_tol must be > 0 or None; got {recycle_tol}")
+        self.recycle_tol = recycle_tol
+        if recycle_max_passes < 1:
+            raise ValueError(f"recycle_max_passes must be >= 1; got {recycle_max_passes}")
+        self.recycle_max_passes = int(recycle_max_passes)
+        self.units: dict[str, Unit] = {}
+        # Units in the order they were added (the user's order; arbitrary).
+        self._insertion_order: list[str] = []
+        # The RHS *evaluation* order: a topological sort of the feed-forward
+        # connection graph, computed by _finalize_topology() (recycles are the
+        # graph back-edges, detected automatically, not by add order).
+        self._unit_order: list[str] = []
+        self.connections: list[Connection] = []
+        # The influents as the plant uses them (on its clock), and as added.
+        self.influents: dict[str, InfluentSeries] = {}
+        self._influents_added: dict[str, InfluentSeries] = {}
+        # The copy of each on the plant's clock last put in ``influents``; an entry
+        # that is not this copy was replaced (solve_cache.adopt_replaced_influents).
+        self._influents_put: dict[str, InfluentSeries] = {}
+        # Canonical entry / exit endpoints, set by the plant builders so callers
+        # never hard-code a "unit.port". A builder whose front/effluent ports move
+        # with its options (e.g. a BSM2 influent bypass relocating the entry to
+        # ``bypass_split.in`` and the effluent to ``effluent_mix.out``) records the
+        # right ones here, so ``plant.add_influent(series)`` and the metric
+        # evaluators read them instead of a guessable literal. ``None`` on a plant
+        # whose builder did not set them.
+        self.influent_endpoint: str | None = None
+        self.effluent_endpoint: str | None = None
+        # "<model>.<param>" -> a builder's default in place of the model's (BSM1's set).
+        self._parameter_defaults: dict[str, float] = {}
+        # Semantic stream shortcuts: engineering names (``"effluent"``, ``"ras"``,
+        # ``"internal_recycle"``, ``"primary_sludge"``, ``"reject"`` ...) -> the
+        # internal ``"unit.port"`` they resolve to, registered by the builder
+        # (see :meth:`register_stream`). ``plant.stream(sol, "effluent")`` then
+        # reads the right port without the user knowing it is
+        # ``"tank5_split.internal_recycle"``; :meth:`list_streams` lists them.
+        self.named_streams: dict[str, str] = {}
+        # Display labels by unit name (free text, e.g. "Aerobic zone 1"). The
+        # unit name stays the stable identifier every parameter, stream and
+        # result is keyed by; a label only changes how a front end shows it.
+        self.labels: dict[str, str] = {}
+        # How reactor temperature is handled (see aquakin.plant.temperature). The
+        # default carries no state and reproduces the historic instantaneous
+        # flow-weighted behaviour exactly; a HeatBalanceTemperature gives each
+        # finite-volume unit a dynamic temperature state. Swappable on the built
+        # plant (clears the compiled-solve cache).
+        self.temperature_model: TemperatureModel = AlgebraicTemperature()
+        # The layouts, immutable values derived from the flowsheet
+        # (aquakin.plant.layout) and replaced whole by _finalize_topology,
+        # _build_state_layout and _build_parameter_layout.
+        self._topology = Topology()
+        self._state_map = StateMap()
+        self._parameter_layout: ParameterLayout = ParameterLayout()
+        # Static connection adjacency, rebuilt by _build_state_layout():
+        self._inputs_by_unit: Mapping[str, tuple[Connection, ...]] = {}
+        # Model / unit / influent set last put on the plant's clock by
+        # _resolve_time_unit, and whether the missing-time_unit warning was given.
+        self._time_unit_key: tuple | None = None
+        self._time_unit_warned = False
+        # One-time guards for the concrete recycle diagnostics (warnings, run
+        # once per plant on the first non-traced solve): the flow-affinity check
+        # and the concentration-sweep convergence check.
+        self._flow_affinity_checked: bool = False
+        self._recycle_convergence_checked: bool = False
+        # Recycle-flow / recycle-concentration resolution, owning its own
+        # tri-state map-constant caches (see aquakin.plant.recycle).
+        self._recycle = RecycleResolver(self)
+        # Colored-Jacobian sparsity subsystem, owning the forward / adjoint /
+        # steady builder caches and the structural coupling pattern (see
+        # aquakin.plant.colored).
+        self._colored = ColoredJacobianManager(self)
+        self._structure_settled: bool = False  # see solve_cache.settle_structure
+        # The PI controllers the plant derived from its units' loops, which a
+        # flowsheet spec leaves out, and the settings each was made with.
+        self._derived_units: set[str] = set()
+        self._derived_settings: dict[str, object] = {}
+        self._unit_groups: dict[str, _unit_group.PlacedGroup] = {}  # unit_group.py
+        # Compiled-solve / kernel memoization -- the jitted forward solves, the
+        # PTC steady solves, and the continuation / arclength kernels -- owning
+        # one invalidate() so a condition/topology mutator cannot clear one cache
+        # and forget another (see aquakin.plant.solve_cache). A structure change
+        # drops it with the other structure-derived state (_structure_changed).
+        # The ``_jit_cache`` / ``_steady_jit_cache`` properties below are thin
+        # views onto it.
+        self._solve_cache = SolveCache()
+        self._params_unit_cache: tuple | None = None  # plant/engine.py
+        # The plant this one is a solution's copy of (aquakin.plant.solved_plant).
+        self._copied_from: Plant | None = None
+        self._units_as_built: dict[str, tuple] = {}  # their snapshots when added, or last compiled
+        self._compiled: tuple[PlantInputs, CompiledPlant] | None = None  # plant/compiled.py
+
+    # ----- the layouts' entries, by the names the plant's modules read -------
+
+    _recycle_conns = property(_layout._recycle_conns)
+    _recycle_keys = property(_layout._recycle_keys)
+    _recycle_seeds = property(_layout._recycle_seeds)
+    _state_layout = property(_layout._state_layout)
+    _temperature_units = property(_layout._temperature_units)
+    _temperature_block = property(_layout._temperature_block)
+    _total_state_size = property(_layout._total_state_size)
+
+    @property
+    def _jit_cache(self) -> dict:
+        """The compiled forward-solve cache (owned by :attr:`_solve_cache`)."""
+        return self._solve_cache.jit
+
+    @property
+    def _steady_jit_cache(self) -> dict:
+        """The compiled PTC steady-solve cache (owned by :attr:`_solve_cache`)."""
+        return self._solve_cache.steady_jit
+
+    # ----- assembly --------------------------------------------------------
+
+    def add_unit(self, unit: Unit | UnitGroup) -> None:
+        """Register a unit.
+
+        Units may be added in any order: the plant computes the RHS evaluation
+        order itself by topologically sorting the connection graph at solve time
+        (recycles are the graph back-edges, detected automatically -- you do not
+        have to add a downstream unit before its upstream consumer). The add
+        order is used only as a deterministic tie-break for the sort and to order
+        the per-model parameter blocks. A :class:`~aquakin.plant.units.UnitGroup`
+        (an activated-sludge tank) adds its member units and their wiring.
+        """
+        if isinstance(unit, UnitGroup):
+            return _unit_group.add_unit_group(self, unit)
+        if unit.name in self.units:
+            raise ValueError(f"Unit '{unit.name}' already added")
+        self._check_unit_name(unit)
+        check_state_layout(unit)
+        self.units[unit.name] = unit
+        self._units_as_built[unit.name] = unit_snapshot(unit)
+        self._insertion_order.append(unit.name)
+        # Seed the evaluation order with the insertion order so it is non-empty
+        # before the first solve (helpers that just enumerate units read it);
+        # _finalize_topology() reorders it into a valid topological order.
+        self._unit_order.append(unit.name)
+        self._structure_changed()
+
+    compile = compile_plant
+    _solution_plant = solved_copy
+    _structure_changed = structure_changed
+    _settle_structure = settle_structure
+
+    def _check_unit_name(self, unit) -> None:
+        """Refuse a unit name or port name the plant's addressing cannot read.
+
+        Endpoints are ``"unit.port"`` and parameters ``"<model>.<param>"`` /
+        ``"<unit>.<setpoint>"``, so a dot (or whitespace, or ``->``) in a name
+        makes an endpoint ambiguous, and a unit named like one of the plant's
+        models would share its parameter keys (``"asm1.muH"`` could then name a
+        splitter's flow setpoint instead of the kinetic rate).
+        """
+        check_name("unit", unit.name)
+        _wiring.check_port_names(unit)
+        model = unit_model(unit)
+        if model is not None:
+            check_name("model", model.name)
+        if unit.name in self.influents or unit.name in self._unit_groups:
+            raise WiringError(f"unit name '{unit.name}' is the name of an influent or a tank")
+        if unit.name in self.named_streams:
+            raise WiringError(f"unit name '{unit.name}' is already the name of a stream")
+        models = {
+            net.name for u in [*self.units.values(), unit] if (net := unit_model(u)) is not None
+        }
+        if unit.name in models:
+            raise WiringError(
+                f"unit name '{unit.name}' is the name of a model in this plant; parameter "
+                f"names '<model>.<param>' and '<unit>.<setpoint>' would collide. Rename the unit."
+            )
+        if model is not None and model.name in self.units:
+            raise WiringError(
+                f"unit '{unit.name}' uses model '{model.name}', which is also a unit name in this "
+                f"plant; parameter names would collide. Rename that unit."
+            )
+
+    def add_influent(
+        self,
+        name: str,
+        series: InfluentSeries,
+        to: str | None = None,
+        *,
+        translator: StateTranslator | None = None,
+    ) -> None:
+        """Register an external time-varying influent stream, optionally wiring it.
+
+        Parameters
+        ----------
+        name : str
+            Identifier for this influent (used in stream keys and error
+            messages).
+        series : InfluentSeries
+            The time-varying influent data.
+        to : str, optional
+            Destination endpoint to feed this influent into, as ``"unit.port"``
+            (or bare ``"unit"`` to use the unit's sole input port). When given,
+            the connection is made here, so no separate :meth:`connect` call is
+            needed. The destination unit must already be added. When omitted it
+            defaults to the plant's :attr:`influent_endpoint` (set by the
+            builders, so ``plant.add_influent("feed", series)`` wires to the
+            canonical front without hard-coding a port); if that is also unset
+            the influent is registered but inert -- influents are not valid
+            :meth:`connect` sources, so wiring happens here.
+        translator : StateTranslator, optional
+            Translator for the influent -> unit connection. Defaults to identity
+            when the influent and destination share a model.
+        """
+        check_name("influent", name)
+        if name in self.units:
+            raise WiringError(f"influent name '{name}' is already the name of a unit")
+        if name in self.named_streams:
+            raise WiringError(f"influent name '{name}' is already the name of a stream")
+        if name in self.influents:
+            raise ValueError(f"Influent '{name}' already added")
+        to = self.influent_endpoint if to is None else to
+        to_unit, to_port = _wiring.feed_endpoint(self, to) if to is not None else ("", "")
+        # An edit since it was built (``series.Q = ...``) is the feed's own.
+        series.recheck()
+        self._influents_added[name] = series
+        put_influent(self, name, self._declared_time_unit)
+        if to is not None:
+            translator = self._default_translator(
+                series.model,
+                to_unit,
+                translator,
+                f"influent '{name}'",
+                f"{to_unit}.{to_port}",
+            )
+            self.connections.append(
+                Connection(
+                    from_unit=None,
+                    from_port=name,
+                    to_unit=to_unit,
+                    to_port=to_port,
+                    translator=translator,
+                    initial_value=None,
+                )
+            )
+        self._structure_changed()
+
+    def set_temperature(self, celsius: float, *, units: Iterable[str] | None = None) -> Plant:
+        """Set the operating temperature of the reactors, in **degrees Celsius**.
+
+        Converts to Kelvin and writes the static ``T`` condition of every
+        temperature-bearing reactor. A reactor runs its kinetics -- including the
+        Arrhenius ``temperature_corrections`` -- at the first of:
+
+        1. its own temperature state, under
+           :class:`~aquakin.plant.temperature.HeatBalanceTemperature` (the static
+           ``T`` written here only seeds that state's initial value, and the
+           state stays there while no inflow carries a temperature);
+        2. the flow-weighted temperature of its inlets, when any inflow carries
+           one (an influent built with ``T=``), under the default
+           :class:`~aquakin.plant.temperature.AlgebraicTemperature`;
+        3. the static ``T`` condition written here.
+
+        So the new temperature reaches the kinetics of a re-solve only for a
+        reactor whose inflow carries no temperature; where it does, the inlet
+        temperature wins and this call changes nothing. An
+        :class:`~aquakin.plant.sbr.SBRUnit` is the exception: it always runs at
+        its static ``T``, so this call reaches it whatever its inflow carries.
+        (For a model whose
+        corrections are referenced to the temperature set, the correction is
+        unity and the run reproduces the calibrated operating point.)
+
+        By default it targets the activated-sludge reactors (the units exposing
+        :meth:`CSTRUnit.set_temperature` with a ``T`` condition) and **leaves a
+        fixed-temperature unit like the heated anaerobic digester untouched** --
+        the digester is a separate ADM1 unit without that method. Pass ``units``
+        to target a specific set by name.
+
+        Parameters
+        ----------
+        celsius : float
+            Operating temperature in °C (converted to Kelvin internally; the
+            ASM/ADM condition fields are Kelvin).
+        units : iterable of str, optional
+            Unit names to set. Defaults to every reactor that supports it.
+
+        Returns
+        -------
+        Plant
+            ``self`` (so calls can be chained after ``build_*``).
+
+        Raises
+        ------
+        ValueError
+            If ``celsius`` reads as kelvin (above 200).
+        UnknownUnitError
+            If a name in ``units`` is not a unit of this plant.
+        WiringError
+            If a named unit does not support a temperature (e.g. a separator).
+        """
+        refuse_temperature_on_other_scale(celsius, "celsius", what="Plant.set_temperature's T")
+        kelvin = float(celsius) + ZERO_CELSIUS
+        targets: list[TemperatureSettable] = []
+        if units is None:
+            targets = [
+                u
+                for u in self.units.values()
+                if isinstance(u, TemperatureSettable)
+                and "T" in getattr(u.model, "conditions_required", ())
+            ]
+        else:
+            for name in units:
+                if name not in self.units:
+                    raise UnknownUnitError(f"Unknown unit '{name}'.")
+                unit = self.units[name]
+                if not isinstance(unit, TemperatureSettable):
+                    raise WiringError(f"Unit '{name}' does not support set_temperature.")
+                targets.append(unit)
+        for unit in targets:
+            unit.set_temperature(kelvin)
+        # The compiled solves bake in the (now-changed) condition values, so they
+        # must be recompiled on the next solve: dropped as any edit drops them.
+        plant_edited(self)
+        return self
+
+    def set_temperature_model(self, model: TemperatureModel) -> Plant:
+        """Select how reactor temperature is handled (see :mod:`aquakin.plant.temperature`).
+
+        Pass :class:`~aquakin.plant.temperature.HeatBalanceTemperature` to give
+        each finite-volume liquid unit a dynamic temperature state (a first-order
+        heat balance), or the default
+        :class:`~aquakin.plant.temperature.AlgebraicTemperature` for the
+        instantaneous flow-weighted behaviour. Changes the flat state-vector
+        length (an appended temperature block), so it clears the compiled-solve
+        cache; rebuild ``y0`` (e.g. via ``bsm2_warm_start``) after calling it.
+        Returns ``self`` for chaining.
+        """
+        self.temperature_model = model
+        # The temperature model is part of the plant's structure: it changes the
+        # flat state length (an appended temperature block), so the compiled
+        # solves and the colored-Jacobian builders are stale, and whether the
+        # recycle temperature map is state-invariant (heat balance: yes;
+        # algebraic: not in general), so the recycle verdicts are stale too.
+        self._structure_changed()
+        return self
+
+    def connect(
+        self,
+        source: str,
+        dest: str,
+        *,
+        translator: StateTranslator | None = None,
+        initial_value: Stream | None = None,
+    ) -> None:
+        """Wire a stream from one unit's output to another unit's input.
+
+        Both endpoints are ``"unit.port"`` strings, read as ``source -> dest``.
+        The port may be omitted (bare ``"unit"``) when the unit has exactly one
+        port for that role -- a single output (source) or single input (dest) --
+        so only multi-port units like mixers and splitters need an explicit
+        port. To feed an external influent, use
+        :meth:`add_influent` with ``to=...`` rather than :meth:`connect`.
+
+        Parameters
+        ----------
+        source : str
+            Source endpoint, ``"unit.port"`` or bare ``"unit"`` for the unit's
+            sole output port.
+        dest : str
+            Destination endpoint, ``"unit.port"`` or bare ``"unit"`` for the
+            unit's sole input port.
+        translator : StateTranslator, optional
+            State translator to apply as the stream crosses the connection.
+            Defaults to :class:`IdentityTranslator` when source and destination
+            share a model; required when they differ.
+        initial_value : Stream, optional
+            Seed for the stream's first RHS pass on a *recycle* edge. Recycles
+            are detected automatically as the back-edges of the connection graph
+            (you do not mark them, and the units may be added in any order); a
+            recycle with no ``initial_value`` is auto-seeded with a zero-flow
+            stream of the source model. Pass it only to override that with a
+            non-zero warm start (e.g. a temperature-carrying seed to ignite
+            temperature propagation around the loop on the first pass). Ignored
+            for feed-forward edges. Both endpoints must already be added.
+
+        Examples
+        --------
+        >>> plant.connect("tank1", "tank2")                 # sole ports inferred
+        >>> plant.connect("tank5_split.to_clarifier", "clarifier")
+        >>> plant.connect("split.recycle", "mix.recycle")   # recycle: auto-detected
+        """
+        src_unit, src_port = self._parse_endpoint(source, role="source")
+        dst_unit, dst_port = self._parse_endpoint(dest, role="destination")
+        translator = self._default_translator(
+            self._unit_model(src_unit),
+            dst_unit,
+            translator,
+            f"{src_unit}.{src_port}",
+            f"{dst_unit}.{dst_port}",
+        )
+        _wiring.refuse_doubled(self, src_unit, src_port, dst_unit, dst_port)
+        self.connections.append(
+            Connection(
+                from_unit=src_unit,
+                from_port=src_port,
+                to_unit=dst_unit,
+                to_port=dst_port,
+                translator=translator,
+                initial_value=initial_value,
+            )
+        )
+        self._structure_changed()
+
+    def _default_translator(
+        self, source_model, dest_unit, translator, src_label, dst_label
+    ) -> StateTranslator:
+        """Return ``translator`` if given, else the default for the endpoints.
+
+        The default is :class:`IdentityTranslator` when the source and
+        destination share a model, and a :class:`UnitScalingTranslator` when
+        their models list the same species in the same order but declare some
+        of them in different units. Any other cross-model connection with no
+        explicit translator is an error.
+        """
+        if translator is not None:
+            self._check_translator_endpoints(
+                translator,
+                source_model,
+                unit_model(self.units[dest_unit]),
+                src_label,
+                dst_label,
+            )
+            return translator
+        target_model = self._unit_model(dest_unit)
+        if source_model is target_model:
+            return IdentityTranslator(target_model)
+        if _same_species_other_units(source_model, target_model):
+            try:
+                return UnitScalingTranslator(source_model, target_model)
+            except ValueError as exc:
+                raise WiringError(
+                    f"Connection {src_label} -> {dst_label}: models "
+                    f"'{getattr(source_model, 'name', '?')}' and "
+                    f"'{getattr(target_model, 'name', '?')}' list the same species "
+                    f"in different units that cannot be converted ({exc}); supply "
+                    f"an explicit translator."
+                ) from None
+        # Two *different* model objects. Distinguish the common mistake -- two
+        # separate instances of the same model (e.g. calling bsm2_asm1_model()
+        # twice, so the plant and the influent carry different temperature
+        # corrections / parameters) -- from a genuine cross-model connection.
+        same_model = getattr(source_model, "name", object()) == getattr(
+            target_model, "name", None
+        ) and getattr(source_model, "species", object()) == getattr(target_model, "species", None)
+        if same_model:
+            raise ValueError(
+                f"Connection {src_label} -> {dst_label}: the two endpoints use "
+                f"different *instances* of the same model "
+                f"('{getattr(source_model, 'name', '?')}'). Build the model "
+                f"once and pass that same object to both the plant and the "
+                f"influent, so their parameters and temperature corrections "
+                f"match -- two instances are silently inconsistent. (If they are "
+                f"genuinely different models, pass an explicit translator=.)"
+            )
+        raise ValueError(
+            f"Connection {src_label} -> {dst_label} crosses models "
+            f"('{getattr(source_model, 'name', '?')}' -> "
+            f"'{getattr(target_model, 'name', '?')}'); supply an explicit "
+            f"translator."
+        )
+
+    @staticmethod
+    def _check_translator_endpoints(
+        translator, source_model, target_model, src_label, dst_label
+    ) -> None:
+        """Reject an explicit translator built for different models than the
+        ones it connects. A translator reads and writes species by index and
+        converts from the units its models declare, so a source or target model
+        with a different species list, or with a species declared in other
+        units, silently scrambles or rescales the stream. A different *instance*
+        with the same species and units is accepted."""
+        problem = _wiring.translator_mismatch(translator, source_model, target_model)
+        if problem:
+            raise WiringError(f"Connection {src_label} -> {dst_label}: {problem}")
+
+    def _finalize_topology(self) -> None:
+        """Compute the RHS evaluation order and the recycle (back-edge) set.
+
+        :func:`~aquakin.plant.layout.build_topology` of the units and connections
+        as they stand; the units' evaluation order becomes :attr:`_unit_order`.
+        """
+        self._topology = build_topology(self.units, self._insertion_order, self.connections)
+        self._unit_order = list(self._topology.unit_order)
+
+    def _unit_model(self, unit_name: str) -> CompiledModel:
+        return stream_model(self.units[unit_name], unit_name, "infer a translator default")
+
+    # ----- layout ----------------------------------------------------------
+
+    def _build_state_layout(self) -> None:
+        """Assign each unit a contiguous slice of the flat state vector.
+
+        First topologically sorts the units (:meth:`_finalize_topology`, which
+        also derives the recycle set), then assigns the state slices in that
+        evaluation order and (re)builds the input-adjacency cache. All depend
+        only on the wiring, fixed by the time the plant is solved -- the single
+        topology-setup entry point that :meth:`solve` and every direct-RHS caller
+        invoke first.
+        """
+        check_structure(self)
+        self._materialize_control_loops()
+        self._finalize_topology()
+        self._resolve_time_unit()
+        check_settings(self)  # a unit or influent edited in place drops the programs
+        # The units come first, so every per-unit slice keeps its index whatever
+        # the temperature model tracks, and warm starts are unaffected.
+        temperature_units = self.temperature_model.tracked_units(self)
+        # The heat balance reads each tracked unit's volume per call (it can be a
+        # parameter); refuse a unit without one here, at layout, by name.
+        for n in temperature_units:
+            unit_as(self.units, n, FixedVolumeUnit)
+        self._state_map = build_state_map(
+            {name: self.units[name].state_size for name in self._unit_order},
+            temperature_units,
+            self.temperature_model.state_size(self),
+        )
+        self._build_connection_index()
+        validate_control_signals(self.units)
+        check_sensed_inputs(self.units, self._inputs_by_unit)
+        self._signal_order = order_signal_producers(self.units, self._unit_order)
+
+    def _clock_inputs(self) -> tuple:
+        """What putting the plant on its clock depends on (:meth:`_resolve_time_unit`)."""
+        return (
+            self._declared_time_unit,
+            tuple(id(net) for net in self._ordered_models()),
+            tuple(self._insertion_order),
+            tuple((n, id(s)) for n, s in self._influents_added.items()),
+        )
+
+    def _resolve_time_unit(self) -> None:
+        """Put every part of the plant on its clock (:attr:`time_unit`).
+
+        Tells each :class:`~aquakin.plant.units.PlantTimeUnitAware` unit the
+        time unit (a kinetic unit scales its model's rates to it; the UV reactor,
+        primary clarifier and Takács settler convert their built-in constants)
+        and expresses each influent's times and flows in it. Without a declared
+        ``time_unit`` the models' common unit is used, with a ``FutureWarning``;
+        models that disagree then raise :class:`UnitsError`. An influent
+        replaced in :attr:`influents` is taken as the one given first
+        (``solve_cache.adopt_replaced_influents``). The work depends only on
+        the models, units and influents present, so it is redone only when they
+        change.
+        """
+        adopt_replaced_influents(self)
+        key = self._clock_inputs()
+        if self._time_unit_key == key:
+            tell_clock(self)  # a unit on another plant too has that one's
+            return
+        if self._declared_time_unit is None:
+            errors = time_unit_errors(self)
+            if errors:
+                raise UnitsError(
+                    f"Plant '{self.name}' cannot be solved: "
+                    + " ".join(i.detail for i in errors)
+                    + " See plant.check_units() for the full report."
+                )
+            if not self._time_unit_warned and self._ordered_models():
+                inferred = self.time_unit
+                hint = (
+                    f"its models' time unit '{inferred}' is used"
+                    if inferred is not None
+                    else "no time unit could be inferred from its models"
+                )
+                warnings.warn(
+                    f"Plant '{self.name}' was created without time_unit, so "
+                    f"{hint}. Pass it explicitly, e.g. Plant('{self.name}', "
+                    f"time_unit='{inferred or 'd'}'); time_unit will be required "
+                    "in a future release.",
+                    FutureWarning,
+                    stacklevel=4,
+                )
+                self._time_unit_warned = True
+        tell_clock(self)
+        time_unit = self.time_unit
+        for name in self._influents_added:
+            put_influent(self, name, time_unit)
+        self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
+        self._time_unit_key = key
+        warn_unit_advisories(self)
+
+    def _settle_inputs(self) -> None:
+        """Take in the influents edited since the last read, and fill the per-day
+        defaults, so a spec is written with what the plant runs with. An edit it
+        would not solve is refused."""
+        adopt_replaced_influents(self)
+        fill_plant(self)
+        _control_loops.refuse_lost_controller_edits(self)
+        _unit_group.refuse_lost_group_edits(self)
+
+    def _build_connection_index(self) -> None:
+        """Group the connections by destination unit for the RHS hot paths
+        (:func:`~aquakin.plant.layout.connections_by_unit`)."""
+        for conn in self.connections:
+            # A pH-feedback translator on the source side (needs_src_pH, e.g.
+            # ADM->ASM) reads the source unit's state-derived pH. An external
+            # influent has no source unit (from_unit is None) and no state, so the
+            # feedback would silently fall back to the fixed pH_adm. Not reachable
+            # in shipped plants (the digester is always a real source unit); warn
+            # if it is ever wired that way rather than failing silently.
+            if (
+                conn.from_unit is None
+                and isinstance(conn.translator, SourcePHTranslator)
+                and conn.translator.needs_src_pH
+            ):
+                warnings.warn(
+                    f"Translator on the influent edge into '{conn.to_unit}."
+                    f"{conn.to_port}' declares needs_src_pH but has no source "
+                    f"unit (it is fed by an external influent), so its pH "
+                    f"feedback falls back to the fixed pH_adm. Feed it from the "
+                    f"pH-bearing unit (e.g. the digester) for state-derived pH.",
+                    stacklevel=2,
+                )
+        self._inputs_by_unit = connections_by_unit(self._unit_order, self.connections)
+
+    def _build_parameter_layout(self) -> ParameterLayout:
+        """Concatenate kinetic-parameter vectors for every distinct model.
+
+        Each model contributes one block, in the order models first
+        appear via the unit-list iteration.
+        """
+        self._settle_structure()
+        flow_sizes = {
+            name: len(self._unit_flow_defaults(owner))
+            for name, owner in self._parameter_owners().items()
+        }
+        self._parameter_layout = build_parameter_layout(self._ordered_models(), flow_sizes)
+        return self._parameter_layout
+
+    _parameter_owners = parameter_owners
+
+    # ----- How a plant's parameters, states, units and ports are named and listed (plant/addressing.py)
+
+    _ordered_models = _addressing._ordered_models
+    time_unit = property(_addressing.time_unit)
+    _unit_flow_defaults = staticmethod(_addressing._unit_flow_defaults)
+    _coerce_params = _addressing._coerce_params
+    _parse_endpoint = _addressing._parse_endpoint
+    default_parameters = _addressing.default_parameters
+    _plant_param_index = _addressing._plant_param_index
+    parameter_names = _addressing.parameter_names
+    parameter_index = _addressing.parameter_index
+    parameter_values = _addressing.parameter_values
+    _unit_or_raise = _addressing._unit_or_raise
+    list_units = _addressing.list_units
+    list_ports = _addressing.list_ports
+    activated_sludge_reactors = _addressing.activated_sludge_reactors
+    _is_concentration_unit = staticmethod(_addressing._is_concentration_unit)
+    list_species = _addressing.list_species
+    _default_atol = _addressing._default_atol
+    initial_state = _addressing.initial_state
+    state_names = _addressing.state_names
+    _named_positions = _addressing._named_positions
+    named_state = _addressing.named_state
+    state_from_named = _addressing.state_from_named
+    states_by_unit = _addressing.states_by_unit
+    list_streams = _addressing.list_streams
+
+    # ----- introspection: discover unit / port / species names ---------------
+
+    # ----- A plant evaluated at an instant: its right-hand side and what it is built from (plant/engine.py)
+
+    _params_for_unit = _engine._params_for_unit
+    _slice_unit_params = _engine._slice_unit_params
+    _split_state = _engine._split_state
+    _temperatures_by_unit = _engine._temperatures_by_unit
+    _resolve_streams = _engine._resolve_streams
+    outputs_at = _engine.outputs_at
+    derivative = _engine.derivative
+    _rhs = _engine._rhs
+    _unit_inputs_and_signals = _engine._unit_inputs_and_signals
+    _compute_signals = _engine._compute_signals
+    signals_at = _engine.signals_at
+    _sweep_outputs = _engine._sweep_outputs
+    _warn_if_flow_nonaffine = _engine._warn_if_flow_nonaffine
+    _collect_inputs = _engine._collect_inputs
+    _unit_operating_pH = _engine._unit_operating_pH
+
+    # ----- RHS -------------------------------------------------------------
+
+    # ----- What is read from a plant's solution: its streams, mass balance, sludge age and biogas (plant/stream_reading.py)
+
+    _stream_sweep = _stream_reading._stream_sweep
+    stream = _stream_reading.stream
+    effluent_stream = _stream_reading.effluent_stream
+    digester_gas = _stream_reading.digester_gas
+    mass_balance = _stream_reading.mass_balance
+    sludge_age = _stream_reading.sludge_age
+
+    def register_stream(self, name: str, endpoint: str) -> Plant:
+        """Register a **semantic name** for an output ``"unit.port"`` endpoint.
+
+        After this, ``plant.stream(sol, name)`` reads that port -- so an engineer
+        asks for ``"effluent"`` / ``"ras"`` / ``"digester_gas"`` instead of the
+        internal port. Builders (``build_bsm1`` / ``build_bsm2``) register the
+        plant's named streams; call this to add your own. Returns ``self`` for
+        chaining.
+        """
+        check_name("stream", name)
+        if name in self.units or name in self.influents:
+            what = "a unit" if name in self.units else "an influent"
+            raise WiringError(
+                f"stream name '{name}' is the name of {what}; plant.stream('{name}') would be ambiguous"
+            )
+        self.named_streams[name] = endpoint
+        return self
+
+    # ``colored_jacobian="auto"`` colours the forward solve and the stable-adjoint
+    # backward of a plant of at least this many states. Both are never slower
+    # than dense per solve or gradient, and the recycle plants gain from ~50
+    # states (BSM1 with its ideal clarifier, 65 states: forward ~2.2x, backward
+    # ~1.5x); below that the gain is small and the one-time pattern build, guard
+    # and larger compile dominate. Both give the dense result (the forward to
+    # round-off), so a mis-set gate only costs speed. Measurements:
+    # .claude/notes/plant-solve-log.md.
+    _COLORED_MIN_STATES = 50
+
+    # ----- solve -----------------------------------------------------------
+    #
+    # The dynamic solve -- the public ``solve`` router, its four paths and the jit builders that
+    # compile them -- is implemented as free functions taking the plant in
+    # :mod:`aquakin.plant.dynamic_solve`, bound here as methods so ``plant.solve(...)`` is unchanged.
+
+    colored_jacobian_decision = _dynamic.colored_jacobian_decision
+    solve = _dynamic.solve
+    _resolve_diff_config = staticmethod(_dynamic._resolve_diff_config)
+    _validate_solve_args = _dynamic._validate_solve_args
+    _run_one_time_guards = _dynamic._run_one_time_guards
+    _finalize_solution = _dynamic._finalize_solution
+    _solve_stable_adjoint = _dynamic._solve_stable_adjoint
+    _solve_forward_fast = _dynamic._solve_forward_fast
+    _solve_jax_adjoint = _dynamic._solve_jax_adjoint
+    _solve_with_events = _dynamic._solve_with_events
+    _event_segment_solver = _dynamic._event_segment_solver
+    _build_jitted_solve = _dynamic._build_jitted_solve
+    _materialize_control_loops = _control_loops.materialize_control_loops
+    remove_influent = _wiring.remove_influent
+    _build_jitted_forward_fast = _dynamic._build_jitted_forward_fast
+    _esdirk_stable_adjoint = _dynamic._esdirk_stable_adjoint
+
+    # The pre-solve check, a free function in :mod:`aquakin.plant.plant_check`.
+    check = _plant_check.check
+    check_units = _plant_check.check_units
+
+    # ----- steady state ----------------------------------------------------
+    #
+    # ``run_to_steady_state``, the PTC ``steady_state`` and its fallback ladder
+    # are implemented as free functions taking the plant in
+    # :mod:`aquakin.plant.steady_solve`, bound here as methods so
+    # ``plant.steady_state(...)`` is unchanged.
+
+    run_to_steady_state = _steady.run_to_steady_state
+    _warn_if_norm_test_overstates = _steady._warn_if_norm_test_overstates
+    _describe_state_index = _steady._describe_state_index
+    _steady_forward_event = _steady._steady_forward_event
+    _steady_forward_result = _steady._steady_forward_result
+    _steady_scale_floor = _steady._steady_scale_floor
+    _steady_continuation_fallback = _steady._steady_continuation_fallback
+    _steady_arclength_fallback = _steady._steady_arclength_fallback
+    _steady_fallback_ladder = _steady._steady_fallback_ladder
+    _steady_forward_frozen = _steady._steady_forward_frozen
+    steady_state = _steady.steady_state
+
+    # -- Operating-condition sensitivity inputs (shared steady + dynamic) -------
+    #
+    # A single spec + helper so every sensitivity entry point -- the steady-state
+    # implicit-function-theorem path and the dynamic augmented-variational path,
+    # and their dgsm screens -- accepts an IDENTICAL operating-input description.
+    # This is the unification point: a new operating kind is added here once and
+    # both stacks gain it, and the parity guard test asserts they stay in step.
+
+    # ------------------------------------------------------------------
+    # Sensitivity / uncertainty-quantification surface.
+    #
+    # Free functions taking the plant first, in :mod:`aquakin.plant.sensitivity`,
+    # bound here as methods (``plant.steady_state_dgsm(...)``). They use only the
+    # public solve API plus the parameter/state-layout helpers.
+    # ------------------------------------------------------------------
+    _parse_operating = _sensitivity._parse_operating
+    steady_state_sensitivity = _sensitivity.steady_state_sensitivity
+    steady_state_dgsm = _sensitivity.steady_state_dgsm
+    solve_sensitivity = _sensitivity.solve_sensitivity
+    dynamic_sensitivity = _sensitivity.dynamic_sensitivity
+    dynamic_dgsm = _sensitivity.dynamic_dgsm
+    adjoint_trajectory = _adjoint_trajectory.adjoint_trajectory
+
+    # Plant calibration (:mod:`aquakin.plant.calibrate`) and posterior sampling
+    # (:mod:`aquakin.plant.posterior`), reusing the reactor machinery through the seam.
+    calibrate = _calibrate.calibrate_plant
+    sample_posterior = _posterior.sample_posterior_plant
+    # The performance evaluation (:mod:`aquakin.plant.performance`).
+    evaluate = _performance.evaluate_plant
+
+    # The flowsheet spec (:mod:`aquakin.plant.spec`): a plant as plain data and
+    # back, the file format a flowsheet editor saves.
+    from_spec = classmethod(_spec.plant_from_spec)
+    to_spec = _spec.plant_to_spec
