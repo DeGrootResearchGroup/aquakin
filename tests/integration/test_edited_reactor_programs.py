@@ -6,6 +6,8 @@ matches the reactor's attributes would otherwise be stored under the edited
 values, and served to a reactor built correctly with them.
 """
 
+import copy
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -112,8 +114,7 @@ def _biofilm(model, **given):
         ("length", 8.0), ("velocity", 1.0), ("geometry", aquakin.AxialGeometry(8.0, 20)), ("grid", None))]
     + [(_tanks, "grid", None)]
     + [(_biofilm, name, value) for name, value in (
-        ("n_layers", 4), ("thickness", 2e-3), ("boundary_layer", 2e-4), ("soluble_mask", None),
-        ("fixed_mask", None))],
+        ("n_layers", 4), ("thickness", 2e-3), ("boundary_layer", 2e-4), ("soluble_mask", None))],
 )
 def test_an_edit_the_grid_would_not_follow_is_refused(decay, build, name, value):
     reactor = build(decay)
@@ -198,3 +199,56 @@ def test_a_dilution_rate_assigned_before_the_first_solve_is_used(simple_model):
         edited.dilution_rate = 5.0e4
         assert bulk(edited) == right
     assert abs(bulk(reactor(1.0e3)) - right) > 0.01
+
+
+@pytest.mark.parametrize("solved_first", [False, True])
+@pytest.mark.parametrize("mask", [[True, False], [False, True], [False, False]])
+def test_an_assigned_fixed_mask_is_used(decay, mask, solved_first):
+    """Before and after a solve and a sensitivity solve: the answer is that of a
+    reactor built with the mask, and holding a species fixed changes it."""
+
+    def answers(r):
+        span = (0.0, 5.0)
+        return np.asarray(r.solve(jnp.array([1.0, 0.1]), span).profile), _sensitivity(r, span)
+
+    built_with = [True, True]
+    edited = _biofilm(decay, fixed_mask=jnp.array(built_with))
+    before = answers(_biofilm(decay, fixed_mask=jnp.array(built_with)))
+    if solved_first:
+        np.testing.assert_array_equal(answers(edited)[0], before[0])
+    edited.fixed_mask = mask
+    after, right = answers(edited), answers(_biofilm(decay, fixed_mask=jnp.array(mask)))
+    np.testing.assert_array_equal(after[0], right[0])
+    np.testing.assert_array_equal(after[1], right[1])
+    assert np.max(np.abs(after[0] - before[0])) > 1e-3
+    held = np.array(mask)
+    np.testing.assert_array_equal(after[0][..., held], np.broadcast_to([1.0, 0.1], after[0].shape)[..., held])
+
+
+def test_a_fixed_mask_of_the_wrong_shape_is_refused_when_assigned(decay):
+    reactor = _biofilm(decay)
+    old = reactor.fixed_mask
+    with pytest.raises(ValueError, match=r"fixed_mask must have shape \(2,\); got \(3,\)"):
+        reactor.fixed_mask = [True, False, False]
+    assert reactor.fixed_mask is old
+
+
+def test_a_copy_and_its_original_each_use_their_own_mask(decay):
+    """``copy.copy`` shares the compiled solves, so a mask assigned on the copy must
+    not be taken for one assigned on the original."""
+
+    def answers(r):
+        span = (0.0, 5.0)
+        return np.asarray(r.solve(jnp.array([1.0, 0.1]), span).profile), _sensitivity(r, span)
+
+    original = _biofilm(decay, fixed_mask=jnp.array([True, True]))
+    answers(original)
+    copied = copy.copy(original)
+    masks = {"copy": [False, True], "original": [False, False]}
+    copied.fixed_mask = masks["copy"]
+    of_copy = answers(copied)
+    original.fixed_mask = masks["original"]
+    for got, mask in ((of_copy, masks["copy"]), (answers(original), masks["original"]), (answers(copied), masks["copy"])):
+        right = answers(_biofilm(decay, fixed_mask=jnp.array(mask)))
+        np.testing.assert_array_equal(got[0], right[0])
+        np.testing.assert_array_equal(got[1], right[1])

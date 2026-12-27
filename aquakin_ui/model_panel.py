@@ -56,6 +56,9 @@ class ModelPanel:
         The save the new-model dialog confirms.
     shown_set : str or None
         The published parameter set on show (``None``: the model's own values).
+    shown_values : tuple
+        The set, and the flowsheet's own parameter values, that the matrix's
+        numbers are for (``(None, {})``: the document's).
     """
 
     document: dict | None = None
@@ -64,6 +67,7 @@ class ModelPanel:
     checked: tuple[str | None, dict | None] = (None, None)
     plan: dict | None = None
     shown_set: str | None = None
+    shown_values: tuple[str | None, dict] = (None, {})
 
 
 def init_model_state(self: Editor) -> None:

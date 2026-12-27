@@ -104,8 +104,11 @@ aeration transfers into the tanks, in all (`transferred`) and for each aerated t
 saved time to the next, so save an SBR several times within each aerated phase. A tank
 whose `Aeration` moves another species is left out, and a note names it. `ev.sludge` holds the sludge production, the sludge age, the hydraulic
 retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
-solids. A plant with a digester also gets its methane and heating
-(`ev.digester`), and one with dosing units the carbon they add (`ev.dosing`).
+solids. A plant with digesters also gets their methane and heating
+(`ev.digester`), added up over all of them; `plant.digester_gas(sol,
+digester="name")` gives the biogas of one. A digester cooler than its feed needs
+no heating, and the heat it gives off is not credited. A plant with dosing units
+gets the carbon they add (`ev.dosing`).
 `indices=True` adds the benchmark EQI and OCI, which compare plants scored the
 same way.
 
@@ -201,8 +204,13 @@ print(f"sludge age at steady state: {plant.evaluate(at_steady).sludge['SRT']:.1f
 
 A permit states a limit with a statistic: a monthly mean, a daily maximum, a
 95th percentile, a fraction of time allowed over a value, or a load. A `Limit`
-states it the same way, on a stream's channel, in the channel's unit (a load's
-in kg per day):
+states it the same way, on a stream's channel, in the channel's unit. The TSS
+and a species are in the model's own unit, while COD, BOD, TKN, NOx, TN and TP
+are in g/m³ for every model, so for a model that is not in g/m³ write the limit
+in the unit the evaluation shows beside the figure (`ev.effluent["TSS"]["unit"]`).
+A load is in kg per day whatever the plant's clock (`"load_unit"` shows it), but
+`period` is in the time unit of the solution: 7 is a week for a plant in days,
+and 168 for one in hours:
 
 ```python
 limits = (

@@ -112,6 +112,7 @@ from aquakin.plant.temperature import TEMPERATURE_KEY as _TEMPERATURE_KEY
 from aquakin.plant.temperature import (
     AlgebraicTemperature,
     TemperatureModel,
+    with_own_temperature,
 )
 from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.translators import (
@@ -141,6 +142,7 @@ from aquakin.plant.units_check import (
     time_unit_errors,
     warn_unit_advisories,
 )
+from aquakin.plant.unlocated_switches import warn_unlocated_switches
 from aquakin.utils.units import check_time_unit, units_match
 
 
@@ -961,6 +963,7 @@ class Plant:
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
         warn_unit_advisories(self)
+        warn_unlocated_switches(self)
 
     def _build_connection_index(self) -> None:
         """Group the connections by destination unit for the RHS hot paths
@@ -1944,18 +1947,17 @@ class Plant:
             )
         return self.stream(solution, self.effluent_endpoint, params)
 
-    def digester_gas(self, solution: PlantSolution, params: jnp.ndarray | None = None):
-        """The anaerobic digester's biogas trajectory.
-
-        A :class:`~aquakin.plant.biogas.DigesterGas` with the biogas flow
-        ``Q`` (m³/d), the CH₄/CO₂/H₂ partial pressures and the CH₄ mass flow
-        ``ch4`` (kg/d), plus ``.methane_production()`` (time-averaged kg CH₄/d).
-        Unlike :meth:`stream`, derived from the headspace state of an ADM1 or a
-        :class:`~aquakin.plant.headspace.HeadspaceDigesterUnit` digester; raises if none.
+    def digester_gas(self, solution: PlantSolution, params=None, *, digester: str | None = None):
+        """An anaerobic digester's biogas over a solution, a
+        :class:`~aquakin.plant.biogas.DigesterGas`: its flow ``Q`` (m³/d), the
+        CH₄/CO₂/H₂ partial pressures and the CH₄ mass flow ``ch4`` (kg/d), whose
+        average is ``.methane_production()``, derived from its headspace state (not a
+        :meth:`stream`). Name the ``digester`` on a plant with several.
+        See :func:`aquakin.plant.biogas.digester_gas`.
         """
         from aquakin.plant.biogas import digester_gas
 
-        return digester_gas(self, solution, params)
+        return digester_gas(self, solution, params, digester=digester)
 
     def mass_balance(
         self,
@@ -2278,10 +2280,10 @@ class Plant:
                 inputs = self._collect_inputs(name, all_outputs, streams, states, params_full)
                 params_unit = self._params_for_unit(name, params_full)
                 outputs = unit.compute_outputs(t, states[name], inputs, params_unit, signals)
-                override_T = temp_by_unit.get(name)
+                outputs = with_own_temperature(
+                    unit, outputs, temp_by_unit.get(name), states[name], inputs, params_unit
+                )
                 for port, stream in outputs.items():
-                    if override_T is not None:
-                        stream = replace(stream, scalars={**stream.scalars, "T": override_T})
                     all_outputs[(name, port)] = stream
                     streams[(name, port)] = stream
         return all_outputs

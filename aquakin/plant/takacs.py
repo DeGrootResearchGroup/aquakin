@@ -65,6 +65,7 @@ from aquakin.plant._constants import (
     check_positive,
     grams_per_m3_factors,
     species_indices,
+    weights_in_grams,
 )
 from aquakin.plant._flow_split import (
     split_controlled_flows,
@@ -353,7 +354,6 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
     particulate_species: list[str] = field(default_factory=lambda: list(ASM1_SETTLING_SPECIES))
     settling_params: dict[str, float] = field(default_factory=lambda: dict(_BSM1_TAKACS_DEFAULTS))
     tss_factors: dict[str, float] = field(default_factory=lambda: dict(_DEFAULT_TSS_FACTORS))
-    tss_factors_per_model_unit: bool = field(default=False, metadata={"written_when_set": True})
     composition_mode: str = "per_species"
     soluble_holdup: bool = False
     interface_flux: str = "godunov"
@@ -362,6 +362,8 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
     underflow_port: str = "underflow"
     size_parameters: bool = field(default=False, metadata={"written_when_set": True})
     constants: dict[str, float] = field(default_factory=dict, metadata={"written_when_set": True})
+    # Last, so that a call by position written before it existed means the same.
+    tss_factors_per_model_unit: bool = field(default=False, metadata={"written_when_set": True})
 
     size_settings = ("area", "height")
 
@@ -488,14 +490,9 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
         # flux split is a ratio, so the species themselves stay in the
         # model's units. User-supplied parameters are in the model's units
         # and need no conversion.
-        solids = [sp for sp, f in zip(self.particulate_species, factors, strict=True) if f != 0.0]
-        per_gram, unconverted = grams_per_m3_factors(self.model, solids)
-        to_g = dict(zip(solids, per_gram, strict=True))
-        converted = [
-            f if to_g.get(sp, 1.0) == 1.0 else f * to_g[sp]
-            for sp, f in zip(self.particulate_species, factors, strict=True)
-        ]
-        return converted, unconverted
+        per_gram = dict(zip(self.particulate_species, factors, strict=True))
+        weights, unconverted = weights_in_grams(self.model, per_gram)
+        return [weights[sp] for sp in self.particulate_species], unconverted
 
     @property
     def _velocity_scale(self) -> float:

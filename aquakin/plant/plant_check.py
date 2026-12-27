@@ -7,6 +7,7 @@ the name ``self`` because it is the plant's method.
 
 from __future__ import annotations
 
+from aquakin.plant import unlocated_switches
 from aquakin.plant.dynamic_solve import check_inlet_schedules, check_volume_budget
 from aquakin.plant.errors import UnitsError
 from aquakin.plant.results import PlantCheck
@@ -81,7 +82,7 @@ def check(
         wiring_errors=wiring_errors(self),
         schedule_errors=check_volume_budget(self, t_span),
         inlet_flow_errors=check_inlet_schedules(self, t_span),
-        warnings=solids_warnings(self),
+        warnings=[*solids_warnings(self), *unlocated_switches.unlocated_switch_warnings(self)],
     )
     if raise_on_error and unfed:
         raise ValueError(

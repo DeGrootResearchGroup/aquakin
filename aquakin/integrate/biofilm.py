@@ -73,12 +73,12 @@ from aquakin.integrate._common import (
     validate_t_eval,
 )
 from aquakin.integrate._config import FixedWhenBuilt, ScaleCheckedConditions, SolverSettings
+from aquakin.integrate._moved import names_moved_settings
 from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
     check_solve_result,
     init_atol,
     jitted_span_solve,
-    names_moved_settings,
     warn_if_dtmax_not_rescaled,
 )
 from aquakin.integrate.finite_volume import (
@@ -433,7 +433,7 @@ class BiofilmReactor(
     rule is always "freeze only what is genuinely non-depleting".)
     """
 
-    _fixed = ("n_layers", "thickness", "boundary_layer", "soluble_mask", "fixed_mask")
+    _fixed = ("n_layers", "thickness", "boundary_layer", "soluble_mask")
 
     @names_moved_settings
     def __init__(
@@ -495,9 +495,7 @@ class BiofilmReactor(
         fixed_defaulted = fixed_mask is None
         if fixed_mask is None:
             fixed_mask = ~self.soluble_mask
-        self.fixed_mask = jnp.asarray(fixed_mask, dtype=bool)
-        if self.fixed_mask.shape != (n,):
-            raise ValueError(f"fixed_mask must have shape ({n},); got {self.fixed_mask.shape}")
+        self.fixed_mask = fixed_mask
         # Footgun guard: the default freezes every particulate, which is wrong for
         # a REACTIVE particulate (one that some reaction produces/consumes) -- a
         # frozen reactive particulate becomes a non-depleting source/sink and
@@ -646,9 +644,27 @@ class BiofilmReactor(
             raise ValueError(f"params has shape {params.shape}, expected ({self.model.n_params},)")
         return params
 
+    @property
+    def fixed_mask(self) -> jnp.ndarray:
+        """The species held fixed, shape ``(n_species,)``; one assigned is used by
+        the next solve."""
+        return self._fixed_mask
+
+    @fixed_mask.setter
+    def fixed_mask(self, value) -> None:
+        mask, n = jnp.asarray(value, dtype=bool), self.model.n_species
+        if mask.shape != (n,):
+            raise ValueError(f"fixed_mask must have shape ({n},); got {mask.shape}")
+        self._fixed_mask = mask
+        # Stands for this mask in the key of the compiled solves, since the mask
+        # itself cannot be read in a reactor built inside a trace. No two
+        # assignments share one, also on a copy that shares its original's solves.
+        self._fixed_mask_token = object()
+
     def _settings_read_at_solve(self) -> tuple:
         """The settings a compiled solve holds that can be assigned."""
         return (
+            self._fixed_mask_token,
             float(self.area_per_volume),
             float(self.packing_fraction),
             float(self.dilution_rate),
