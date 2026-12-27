@@ -4,6 +4,7 @@ What a user sees: a solve costs a compilation only after an edit, a solution and
 a fit stay what they were, and an edit reaches the next solve alone.
 """
 
+import dataclasses
 import warnings
 
 import jax
@@ -14,7 +15,6 @@ import pytest
 import aquakin
 from aquakin.plant import CSTRUnit, MixerUnit, Plant, SetpointSplitter
 from aquakin.plant.compiled import CompiledPlant
-from aquakin.plant.errors import WiringError
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.plant import PlantSolution
 
@@ -116,10 +116,31 @@ def test_a_fit_is_sampled_on_the_plant_it_was_made_on(cstr_plant):
         other.sample_posterior(fit, config=config)
 
 
-def test_an_attribute_a_solve_would_lose_is_refused(cstr_plant):
-    cstr_plant.units["tank"].note = "leaks"
-    with pytest.raises(WiringError, match=r"unit 'tank'.*'note'"):
-        cstr_plant.solve((0.0, 1.0))
+def test_an_attribute_added_to_a_unit_is_kept_by_the_solution(cstr_plant):
+    before = _states(cstr_plant)
+    cstr_plant.units["tank"].note = ["leaks"]
+    solution = cstr_plant.solve((0.0, 1.0))
+    cstr_plant.units["tank"].note.append("mended")
+    assert solution.plant.units["tank"].note == ["leaks"]
+    np.testing.assert_array_equal(_states(cstr_plant), before)
+
+
+@dataclasses.dataclass
+class _MarkedTank(CSTRUnit):
+    def __post_init__(self):
+        super().__post_init__()
+        self.half = self.volume / 2
+
+
+def test_a_solve_warns_at_the_users_line_of_an_edit_without_effect(simple_model):
+    """The compiled plant is built inside the solve, a level deeper than ``compile``."""
+    plant = Plant("marked", time_unit="s")
+    plant.add_unit(_MarkedTank("tank", simple_model, 100.0, ["inlet"], conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentSeries.constant(simple_model, {"A": 1.0}, Q=10.0), to="tank")
+    plant.units["tank"].volume = 200.0
+    with pytest.warns(UserWarning, match=r"'half' is 50.0, but its settings now give 100.0") as caught:
+        plant.solve((0.0, 1.0))
+    assert [w.filename for w in caught] == [__file__]
 
 
 def test_the_missing_clock_warning_names_the_users_line(simple_model):

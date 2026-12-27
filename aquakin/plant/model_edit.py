@@ -58,7 +58,7 @@ from aquakin.core.phases import PHASES, phase_from_name
 from aquakin.core.stoich_resolve import is_auto
 from aquakin.plant.catalog import load_model_file
 from aquakin.plant.derived_models import DerivedModel, derived_models, derived_references
-from aquakin.plant.model_errors import _error, _load_errors
+from aquakin.plant.model_errors import _compiled_text, _error, _load_errors, _solid_factors
 from aquakin.plant.model_sets import available_sets, load_with_set, petersen_document
 from aquakin.plant.spec import (
     SpecError,
@@ -80,7 +80,7 @@ from aquakin.schema.loader import (
     resolve_extends,
     resolve_model_data,
 )
-from aquakin.utils.yaml_text import dump_yaml
+from aquakin.utils.yaml_text import dump_yaml, read_yaml_text
 
 #: The fields of a parameter an edit may set.
 PARAMETER_FIELDS = ("value", "units", "description")
@@ -158,7 +158,7 @@ def _model_text(model: str, path) -> tuple[str, str, Path | None]:
     p = Path(path)
     if not p.is_file():
         raise SpecError(f"model file {p} does not exist")
-    return p.read_text(encoding="utf-8"), str(p), p.parent
+    return read_yaml_text(p), str(p), p.parent
 
 
 def _compiled(model: str, path):
@@ -571,6 +571,8 @@ def _merge_edits(
         out["species"] = [*(out.get("species") or []), _new_species(name, fields, errors)]
     for name, fields in (edits.get("reactions") or {}).items():
         _merge_reaction(out, name, fields, base.reactions.get(name, {}), errors)
+    listed = (out.get("remove") or {}).get("species") or []
+    _blank_inherited(out, [s for s in edits.get("species") or {} if s in listed], base, errors)
     remove = edits.get("remove") or {}
     if remove.get("reactions"):
         _remove(out, "reactions", remove["reactions"], base.reactions)
@@ -643,6 +645,22 @@ def _merge_reaction(out: dict, name: str, fields: dict, inherited: dict, errors:
         entry["parameters"] = local
     if set(entry) == {"name"}:  # an override left with nothing to override
         reactions.remove(entry)
+
+
+def _blank_inherited(out: dict, names: list[str], base: _Base, errors: list) -> None:
+    """Take the base's coefficients of species ``names`` out of its reactions.
+
+    They are species the file's ``remove:`` block lists and the edits add again.
+    Declared afresh, such a species keeps the coefficients the base gives that
+    name, which the user never saw: each one the file gives no value of its own
+    is written as ``null``."""
+    own = {r["name"]: r.get("stoichiometry") or {} for r in out.get("reactions") or []}
+    for reaction, inherited in base.reactions.items():
+        blank = [s for s in names if s in inherited and s not in own.get(reaction, {})]
+        if blank:
+            _merge_reaction(
+                out, reaction, {"stoichiometry": dict.fromkeys(blank)}, inherited, errors
+            )
 
 
 def _remove(out: dict, block: str, names: list[str], inherited) -> None:
@@ -1029,7 +1047,7 @@ def _edited_text(
     if path is None:
         data: dict = {"model": {"name": name, "extends": model}}
     else:
-        data = parse_model_yaml(Path(path).read_text(encoding="utf-8"))
+        data = parse_model_yaml(read_yaml_text(path))
     merged = _merge_edits(data, edits, errors, _inheritance(model, path), expressions)
     return dump_yaml(merged)
 
@@ -1150,7 +1168,8 @@ def save_model_edits(
 
     Every place the flowsheet names a species the edits remove, or is affected
     by one they add, is reported (:mod:`aquakin.plant.species_references`): a
-    value only for that species is left out of the flowsheet written, and a
+    value only for that species is left out of the flowsheet written, an added
+    particulate joins the solids of the clarifiers on the model, and a
     reference whose meaning would break refuses the save. So does a model of
     the project that extends the edited one and would no longer load
     (:mod:`aquakin.plant.derived_models`). To report and be
@@ -1324,11 +1343,16 @@ def plan_model_save(
     writes = [(dest, content, f"model '{name}'", original)]
     _check_writes(writes)
     remove = edits.get("remove") or {}
+    added = edits.get("species") or {}
+    solids = [sp for sp, fields in added.items() if fields["phase"] == "particulate"]
     references = species_references(
         spec,
         model,
         removed=remove.get("species") or [],
-        added=list(edits.get("species") or {}),
+        added=list(added),
+        added_solids=_solid_factors(
+            _compiled_text(text, str(dest), dest.parent)[0] if solids else None, solids
+        ),
         compiled=_compiled(model, model_path) if remove.get("species") else None,
         base_dir=base,
     )
@@ -1337,7 +1361,7 @@ def plan_model_save(
     )
     references += derived_references(spec, derived, folder, base)
     warning = None
-    if original is not None and has_comments(original.read_text(encoding="utf-8")):
+    if original is not None and has_comments(read_yaml_text(original)):
         shown = _within(original, folder) or original
         warning = f"Comments in {shown.as_posix()} will not be kept when it is saved."
     pset = ref.get("parameter_set")
@@ -1392,7 +1416,7 @@ def _values_a_set_replaces(model: str, path, edited: list[str], pset: str | None
 
 def write_model_save(plan: ModelSave, dry_run: bool = False) -> dict:
     """Write a planned save: the model file, then the flowsheet with every
-    value its references drop left out, its units switched to the saved model
+    value its references drop left out and every solid they add in, its units switched to the saved model
     (see :func:`save_model_edits` for the result).
 
     Raises

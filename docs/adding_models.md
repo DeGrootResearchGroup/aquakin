@@ -208,7 +208,12 @@ decay then works on less chlorine for the rest of the day. The
 Each species can say which phase it is in: `soluble`, `particulate`, or `gas`
 for a gas-phase state the model carries itself, such as a digester headspace.
 A clarifier settles the particulates, a biofilm holds them in place while the
-other species diffuse, and the editor suggests them as a clarifier's solids:
+other species diffuse. A clarifier settles the species in its own list, so a
+particulate the model gains must be added to it: the editor does that, with its TSS factor, when a
+unit changes model or a species is added in the **Model** tab, and
+`plant.check()` (the **Checks** tab) warns about a particulate a clarifier or
+separator leaves out. In a flowsheet written by hand, list them all:
+`particulate_species` left out means ASM1's.
 
 ```yaml
 species:
@@ -409,7 +414,10 @@ washed-out nitrifier never trips it. The message names the unit, the pH and each
 producer. It means the digester has failed, as one whose acids have outrun their
 consumers does: check the feed first, its nitrogen in particular, then the
 starting state, since a solve started without methane producers and fed none
-can only find a state without them. The measurements behind the threshold are on
+can only find a state without them. One healthy case warns too: a feed without
+sugars, amino acids or fatty acids, such as acetate alone, gives the hydrogen
+users little to live on, so they are alive but below a thousandth. If only they
+are named, and the gas and the pH are as they should be, the digester is healthy. The measurements behind the threshold are on
 issue #1851.
 
 Under `extends:`, populations merge by `name` like reactions, and

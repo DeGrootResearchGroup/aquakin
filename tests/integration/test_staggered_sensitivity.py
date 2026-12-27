@@ -463,18 +463,18 @@ def _robertson_stage_iterations(monkeypatch, time_scale):
         _ROB_T * time_scale,
         rtol=1e-6,
         atol=1e-10,
-        control=StepControl(h0=1e-3 * time_scale),
+        control=StepControl(day=time_scale),
     )
     jax.effects_barrier()
     return sum(total), np.asarray(ys)
 
 
 def test_stage_test_does_not_depend_on_the_time_unit(monkeypatch):
-    """The stage convergence test reads the stage-value increment ``h*G*dk``, so
-    it is the same in any time unit: the Robertson solve in units 1024 times
-    smaller takes the same stage iterations and gives the same solution. (A test
-    on the slope increment ``dk`` against the state tolerance would be 1024 times
-    looser there, and iterate less.)"""
+    """The stage convergence test reads the stage-value increment ``h*G*dk`` and
+    the slope increment ``dk`` per day, so it is the same in any time unit: the
+    Robertson solve in units 1024 times smaller, told how long a day is in them,
+    takes the same stage iterations and gives the same solution. (A test on
+    ``dk`` per time unit would be 1024 times looser there, and iterate less.)"""
     days, scaled = (_robertson_stage_iterations(monkeypatch, s) for s in (1.0, 1024.0))
     assert days[0] == scaled[0]
     np.testing.assert_allclose(days[1], scaled[1], rtol=1e-12, atol=1e-15)

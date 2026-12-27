@@ -103,7 +103,8 @@ other parameters' standard deviations are conditional on it staying there.
 such a parameter.
 
 Sample the posterior and propagate it through a solve to get per-time-point
-predictive envelopes (the `C0` may be a held-out validation batch):
+predictive envelopes (the `C0` may be a held-out validation batch). The times are
+in the unit the fit's were given in (`time_unit=`, else the model's):
 
 ```python
 band = result.predictive_band(reactor, C0, t_obs, n_draw=200,
@@ -219,6 +220,10 @@ reaching about four Laplace standard deviations each side, or a factor of 10
 for a parameter fitted in log space, usually finds both crossings. The bounds
 are interpolated between grid points, and `prof.mle` is the best grid point,
 so use enough points to resolve them; each costs one fit.
+
+Pass the same `priors` and `free_ic` as to the fit. A prior on the profiled quantity
+counts at each grid value, as the priors on the others do, so the profile is that of
+the objective the fit minimized.
 
 The default `delta` is the 95 % threshold of the fit, and `prof.delta` is the
 value used. With `sigma` known, the profile is the `"nll"` loss itself and the

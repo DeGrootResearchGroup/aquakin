@@ -2,6 +2,6 @@
 reads, solves and writes its spec the same way, but it cannot be edited: edit your `Plant`
 and solve it again. `PlantSolution(..., plant=plant)` still takes a `Plant`, and compiles it.
 
-Solving a plant now refuses, with a `WiringError` naming the unit, a unit that holds an
-attribute which is not one of its settings (declare it as a field), and one whose
-`__post_init__` changes a setting each time it runs.
+Solving a plant now warns when you changed a setting of a unit of your own class after
+building it, but a value its `__post_init__` worked out from that setting stayed as it was:
+the solve uses the old value, as before. Set that value too, or work it out where it is used.

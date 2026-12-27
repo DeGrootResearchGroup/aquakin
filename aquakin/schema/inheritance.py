@@ -20,7 +20,9 @@ Merge semantics (applied to the raw mappings, before validation):
   by ``name``: a derived entry's fields are deep-merged onto the base entry (so
   overriding just ``rate`` keeps the base ``stoichiometry``); a name absent from
   the base is appended in order. A reaction's ``stoichiometry`` merges species
-  by species, and a species given as ``null`` is dropped from the reaction.
+  by species, and a species given as ``null`` is dropped from the reaction. A
+  species' ``composition: {}`` replaces the base's: it carries none of the
+  quantities.
 - every other block (``model``, ``parameters``, ``expressions``,
   ``speciation``, ``positivity_limiter``, ``clip_negative_states`` ...) is
   deep-merged: nested mappings merge key-wise, scalars/lists in the derived
@@ -95,6 +97,8 @@ def _merge_named_list(base_list, derived_list, *, block: str, source: str):
             merged = _deep_merge(by_name[name], entry)
             if block == "reactions":
                 merged = _drop_null_stoichiometry(by_name[name], entry, merged, source)
+            elif block == "species" and entry.get("composition") == {}:
+                merged["composition"] = {}
             by_name[name] = merged
         else:
             by_name[name] = dict(entry)

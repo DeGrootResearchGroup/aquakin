@@ -10,6 +10,7 @@ from __future__ import annotations
 from aquakin.plant.dynamic_solve import check_inlet_schedules, check_volume_budget
 from aquakin.plant.errors import UnitsError
 from aquakin.plant.results import PlantCheck
+from aquakin.plant.solids_check import solids_warnings
 from aquakin.plant.units_check import PlantUnitsReport, check_plant_units
 from aquakin.plant.wiring import is_tap, wiring_errors
 
@@ -30,7 +31,8 @@ def check(
     So are the schedules :meth:`solve` refuses: the volume budget (an SBR
     schedule that overfills or empties its tank, from the default parameters
     and initial state) and the inlet flows (a batch-fed SBR whose influent
-    does not follow its fill phases).
+    does not follow its fill phases). A clarifier or separator that leaves out
+    a particulate of its model, or counts its solids twice, is a warning.
 
     Parameters
     ----------
@@ -52,7 +54,7 @@ def check(
         ``unfed_ports`` (errors), ``dangling_outputs`` (info), ``recycles``
         (the detected back-edges), ``unit_issues`` (the unit audit),
         ``schedule_errors`` (the volume budget), ``inlet_flow_errors`` (the
-        scheduled inlets), with ``.ok`` (no error of any
+        scheduled inlets), ``warnings`` (advice), with ``.ok`` (no error of any
         kind) and ``.summary()``.
     """
     self._finalize_topology()
@@ -80,6 +82,7 @@ def check(
         wiring_errors=wiring_errors(self),
         schedule_errors=check_volume_budget(self, t_span),
         inlet_flow_errors=check_inlet_schedules(self, t_span),
+        warnings=solids_warnings(self),
     )
     if raise_on_error and unfed:
         raise ValueError(

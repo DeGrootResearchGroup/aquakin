@@ -37,8 +37,9 @@ from aquakin.core.time_expr import (
 )
 from aquakin.core.tracing import is_traced
 from aquakin.plant.streams import Stream, make_scalars
-from aquakin.utils.result_files import refuse_repeated, split_unit, standard_row
+from aquakin.utils.result_files import CSV_ENCODING, refuse_repeated, split_unit, standard_row
 from aquakin.utils.unit_convert import temperature_scale, units_match
+from aquakin.utils.unit_parse import refusal_hint
 from aquakin.utils.units import (
     check_time_unit,
     conversion_factor,
@@ -169,6 +170,7 @@ def _check_declared_units(units: dict, model: CompiledModel) -> None:
             f"units declares {unreadable} in units that cannot be read: "
             + ", ".join(f"{k}={units[k]!r}" for k in unreadable)
             + ". Use e.g. 'd', 'm3/d', 'K', 'g_N/m3' or 'mg/L'."
+            + refusal_hint(" ".join(units[k] for k in unreadable))
         )
 
 
@@ -584,7 +586,7 @@ def read_influent_csv(
         states (``SNH [kg_N/m3]``) needs no entry here, whether the columns are
         read by name, by ``column_order`` or by ``column_map``; an entry that
         contradicts it is refused. So is a header whose unit cannot be read
-        (``Q [MLD]``, ``COD [mg/L as COD]``), unless the column's unit is given
+        (``Q [MGD]``, ``COD [mg/L as COD]``), unless the column's unit is given
         here.
 
     Returns
@@ -610,7 +612,7 @@ def read_influent_csv(
     if not p.is_file():
         raise FileNotFoundError(f"Influent file not found: {p}")
     series = _influent_from_text(
-        p.read_text(encoding="utf-8"),
+        p.read_text(encoding=CSV_ENCODING),
         model,
         column_order=column_order,
         column_map=column_map,
@@ -671,7 +673,7 @@ def influent_table_header(path: str | Path) -> list[str]:
     ValueError
         If the file is no table of named columns.
     """
-    header, _ = _parse_named_table(Path(path).read_text(encoding="utf-8"), None)
+    header, _ = _parse_named_table(Path(path).read_text(encoding=CSV_ENCODING), None)
     return header
 
 
@@ -705,7 +707,7 @@ def read_influent_table(path: str | Path, model: CompiledModel) -> InfluentSerie
     p = Path(path)
     if not p.is_file():
         raise FileNotFoundError(f"Influent table not found: {p}")
-    header, data = _parse_named_table(p.read_text(encoding="utf-8"), None)
+    header, data = _parse_named_table(p.read_text(encoding=CSV_ENCODING), None)
     for required in ("t", "Q"):
         if required not in header:
             raise ValueError(f"influent table {p} has no '{required}' column")
@@ -1067,6 +1069,7 @@ def _stated_units(
             f"values are in the units they are read in, pass units={entry}; "
             f"if they are in others, name those there, or convert the column where the "
             f"quantity differs (mg NH4/L is not mg N/L)."
+            f"{refusal_hint(' '.join(str(stated[n]) for n in unread))}"
         )
     if "t" in units and not stated.get("Q") and "Q" not in given:
         units["Q"] = f"m3/{units['t']}"
@@ -1276,7 +1279,7 @@ def _in_lab_unit(role: str, values, unit: str | None, source: str):
         return values if factor in (None, 1.0) else values * factor
     raise ValueError(
         f"Influent source {source} has {role} in {unit!r}, which is not a unit it can be "
-        f"read in (its own is {working}); convert the column."
+        f"read in (its own is {working}); convert the column.{refusal_hint(unit)}"
     )
 
 
@@ -1618,9 +1621,9 @@ class InfluentExpression:
         return dataclasses.replace(self, clock=time_unit)
 
     def switch_constants(self) -> frozenset[str]:
-        """The named constants a ``step`` call of the feed reads in its argument
-        (:attr:`~aquakin.core.time_expr.TimeExpression.step_constants`)."""
-        return frozenset().union(*(f.step_constants for f in self._expressions))
+        """The named constants that set when the feed switches or jumps
+        (:attr:`~aquakin.core.time_expr.TimeExpression.switch_constants`)."""
+        return frozenset().union(*(f.switch_constants for f in self._expressions))
 
     def switch_times(self, values: Mapping[str, ArrayLike] | None = None) -> jnp.ndarray:
         """The times at which the feed's ``step`` calls switch.

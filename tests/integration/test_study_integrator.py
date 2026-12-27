@@ -11,7 +11,7 @@ import yaml
 
 import aquakin
 from aquakin.plant import Plant, plant_fisher_information
-from aquakin.study import StudyError, check_study, run_study
+from aquakin.study import StudyError, check_study, read_results, run_study
 from aquakin.study.integrator import design_arguments, fit_arguments, solve_arguments
 from aquakin.study.study import _check_kind, _Study, _study_fingerprint
 from tests.helpers import write_study
@@ -45,7 +45,6 @@ def test_the_settings_become_each_analysis_arguments():
         "atol": 1e-10,
         "order": 5,
         "factormax": 2,
-        "dtmax": 0.5,
         "max_steps": 1.0e8,
         "colored_jacobian": False,
         "adjoint_max_steps": 2000,
@@ -57,7 +56,6 @@ def test_the_settings_become_each_analysis_arguments():
         atol=1e-10,
         order=5,
         factormax=2.0,
-        dtmax=0.5,
         max_steps=100_000_000,
         colored_jacobian=False,
     )
@@ -68,7 +66,7 @@ def test_the_settings_become_each_analysis_arguments():
         "integrator": aquakin.IntegratorConfig(max_steps=100_000_000)
     }
 
-    forward = {k: given[k] for k in ("rtol", "atol", "factormax", "dtmax", "max_steps")}
+    forward = {k: given[k] for k in ("rtol", "atol", "factormax", "max_steps")} | {"dtmax": 0.5}
     assert design_arguments(_study({**FISHER, "integrator": forward})) == {
         "sensitivity_options": {**forward, "factormax": 2.0, "max_steps": 100_000_000}
     }
@@ -96,6 +94,14 @@ def test_the_settings_become_each_analysis_arguments():
             r"a forward sensitivity takes the integrator settings rtol, atol, factormax, "
             r"dtmax and max_steps; order and colored_jacobian are settings of sensitivity: "
             r"reverse",
+        ),
+        (
+            {**FIT, "kind": "calibrate", "integrator": {"dtmax": 0.1}},
+            "a calibrate study takes no integrator.dtmax: its gradient's solve controls its own",
+        ),
+        (
+            {**FISHER, "sensitivity": "reverse", "integrator": {"dtmax": 0.1}},
+            "sensitivity: reverse takes no integrator.dtmax",
         ),
         ({**DYNAMIC, "integrator": {"rtol": -1}}, "integrator.rtol must be positive"),
         ({**DYNAMIC, "integrator": {"max_steps": 0}}, "integrator.max_steps must be positive"),
@@ -168,6 +174,22 @@ def _spy(monkeypatch, owner, name):
 
     monkeypatch.setattr(owner, name, spy)
     return calls
+
+
+def test_a_simulation_takes_a_cap_on_its_step(project):
+    """``dtmax`` was refused with advice on a setting no study has (#2034). The
+    capped run gives the same solution, and needs a step per ``dtmax``."""
+    runs = []
+    tight = {"rtol": 1e-8, "atol": 1e-8}
+    for name, cap in (("free", {}), ("capped", {"dtmax": 1e-3})):
+        folder = write_study(project, name, {**DYNAMIC, "integrator": {**tight, **cap}})
+        run_study(folder)
+        runs.append(read_results(folder, "streams")["columns"])
+    for column, values in runs[0].items():
+        np.testing.assert_allclose(runs[1][column], values, rtol=1e-5, atol=1e-6)
+    few = {"dtmax": 1e-3, "max_steps": 60}
+    with pytest.raises(RuntimeError, match=r"step budget \(max_steps=60\)"):
+        run_study(write_study(project, "few", {**DYNAMIC, "integrator": few}))
 
 
 def test_a_dynamic_simulation_solves_with_the_studys_integrator(project, monkeypatch):
