@@ -67,11 +67,10 @@ performance: `docs/plant_performance.md`; accuracy measurements:
 
 ## Compiled-solve caches and structure changes
 
-- **All solver-run memoization that bakes in reactor conditions lives in
-  `SolveCache`** (`plant._solve_cache`: the jitted forward and
-  `solve_sensitivity` solves, the steady-state IFT sensitivity kernel, the PTC
-  steady solves, the continuation and arclength kernels, the located-event
-  segment solves under an `"events"` key). A new compiled artefact of that kind is
+- **All solver-run memoization that bakes in reactor conditions lives in `SolveCache`**
+  (`plant._solve_cache`: the jitted forward and `solve_sensitivity` solves, the steady-state IFT
+  sensitivity kernel, the PTC steady solves, the continuation and arclength kernels, the
+  located-event segment solves under an `"events"` key). A new compiled artefact of that kind is
   stored there, so one `invalidate()` drops it.
 - **A program that traces the cached maps (`RecycleResolver.cached_rhs` / `cached_maps` / `rhs_with_maps`)
   keys on `RecycleResolver.cache_flags()`**, whose verdicts select that code; the dense PTC forward (`_cached_steady_forward`) probes each RHS, so its key omits them.
