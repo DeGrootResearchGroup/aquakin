@@ -634,7 +634,7 @@ class ClockSwitches:
             at_a, at_b = arg(inputs_at(a)), arg(inputs_at(b))
             root = a - at_a * (b - a) / (at_b - at_a)
             # A root on either end is a jump landed on already, taken or not.
-            inside = (root > start) & (root < start + width)  # pragma: no mutate
+            inside = (root > start) & (root < start + width)  # pragma: no mutate - as above
             time = jnp.where(inside, root, start)
             rows.append(jnp.stack([time, jnp.broadcast_to(period, time.shape)], axis=1))
         table = jnp.concatenate([jnp.zeros((0, 2)), *rows])
@@ -673,13 +673,14 @@ def _repeats(arg: Callable, ratios, inputs_at: Callable) -> bool:
         return False
     periods = [_jump_place(ratio, inputs_at)[1] for ratio in ratios]
     # Two periods that differ are found below too, but for a call that hardly counts.
-    if not np.allclose(periods, periods[0], rtol=_AFFINE_RTOL, atol=0.0):  # pragma: no mutate
+    shared = np.allclose(periods, periods[0], _AFFINE_RTOL, 0.0)  # pragma: no mutate - as above
+    if not shared:
         return False
     start, width, period = (np.asarray(x) for x in _pieces(ratios, inputs_at))
     part = np.asarray(_PIECE_PROBES)
     share = (part - part[0]) / (part[-1] - part[0])
     # Two calls that jump together leave a piece of no length but for rounding.
-    real = width / period > _AFFINE_RTOL  # pragma: no mutate
+    real = width / period > _AFFINE_RTOL  # pragma: no mutate - as above
     pieces = zip(start[real], width[real], strict=True)  # pragma: no mutate - one mask
     for a, length in pieces:
         t = a + part * length + np.asarray(_PERIOD_PROBES)[:, None] * period
@@ -689,7 +690,7 @@ def _repeats(arg: Callable, ratios, inputs_at: Callable) -> bool:
         off = np.abs(at - (first + share * (last - first)))
         slack = _AFFINE_RTOL * np.abs(at).max()
         # Not ``>``, which a NaN would pass; rounding never meets the slack exactly.
-        if not off.max() <= slack:  # pragma: no mutate
+        if not off.max() <= slack:  # pragma: no mutate - as above
             return False
     return True
 
@@ -710,10 +711,8 @@ def clock_switches(parser: ClosureParser, inputs_at: Callable) -> ClockSwitches:
     """
     with jax.ensure_compile_time_eval():
         jumps = tuple(r for r in parser.jump_ratios if _affine_in_t(r, inputs_at))
-        # The parser appends to the two together.
-        steps = list(
-            zip(parser.step_arguments, parser.step_jumps, strict=True)  # pragma: no mutate
-        )
+        both = parser.step_arguments, parser.step_jumps
+        steps = list(zip(*both, strict=True))  # pragma: no mutate - the parser fills both at once
         plain = [arg for arg, ratios in steps if not ratios]
         once = affine_steps(plain, inputs_at)
         repeating = tuple((a, r) for a, r in steps if r and _repeats(a, r, inputs_at))
@@ -753,7 +752,7 @@ def _stays_on_line(arg: Callable, inputs_at: Callable, whole: bool = False) -> b
         away = away - jnp.round(away)
     # As in _affine_in_t, rounding never meets the boundary exactly.
     slack = _AFFINE_RTOL * jnp.max(jnp.abs(line))
-    return bool(jnp.all(jnp.abs(away) <= slack))  # pragma: no mutate
+    return bool(jnp.all(jnp.abs(away) <= slack))  # pragma: no mutate - as above
 
 
 def has_unlocated_switch(value: str, *, what: str) -> bool:
