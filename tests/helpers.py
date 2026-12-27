@@ -56,6 +56,21 @@ def per_day(settings: dict) -> dict:
     }
 
 
+class FeedTemperatureDigester(CSTRUnit):
+    """A tank that keeps the headspace ``adm1`` carries and, unlike the heated
+    digesters, runs at its feed's temperature. No shipped unit does both; it is
+    for tests of how such a digester is read."""
+
+    keeps_model_headspace = True
+
+
+def tank_class(model):
+    """The class of a stirred tank that runs ``model``: a shipped ``CSTRUnit``,
+    which refuses a model that carries its headspace, or the class above."""
+    carries_gas = "gas" in model.species_phases.values()
+    return FeedTemperatureDigester if carries_gas else CSTRUnit
+
+
 def inlet_stream(model, Q):
     """A unit's ``in`` port fed ``Q`` of ``model``'s default concentrations."""
     return {"in": Stream(Q=jnp.asarray(float(Q)), C=model.default_concentrations(), model=model)}
