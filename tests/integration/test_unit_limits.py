@@ -6,6 +6,7 @@ does not limit is limited nowhere, and a negative area or viscosity gave a resul
 """
 
 import dataclasses
+import re
 
 import jax.numpy as jnp
 import numpy as np
@@ -253,9 +254,10 @@ def test_round_off_at_a_limit_is_the_limit(simple_model, case_id, name, at, roun
         ends.append(np.asarray(plant.solve((0.0, 0.1), params=params).state[-1]))
     np.testing.assert_allclose(ends[1], ends[0], rtol=1e-9, atol=1e-12)
     past = at + (1e-6 if round_off > 0 else -1e-6)
-    with pytest.raises(ValueError):
+    refused = f"(?s)(must be|fractions).*{re.escape(f'{past:g}'[:6])}"
+    with pytest.raises(ValueError, match=refused):
         plant.parameter_values({name: past})
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=refused):
         plant.solve((0.0, 0.1), params=plant.default_parameters().at[i].set(past))
 
 

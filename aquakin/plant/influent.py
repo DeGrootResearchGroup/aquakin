@@ -161,6 +161,8 @@ def _check_concentrations(t, C, model: CompiledModel) -> None:
     if is_traced(t) or is_traced(C):
         return
     values = np.asarray(C, dtype=float)
+    if np.all(np.isfinite(values)) and np.all(values >= 0.0):
+        return
     with np.errstate(invalid="ignore"):
         peak = np.nanmax(np.where(np.isfinite(values), values, 0.0), axis=0, initial=0.0)
         with jax.ensure_compile_time_eval():  # concrete in a caller's trace too
