@@ -577,12 +577,14 @@ def _is_reversed(pair) -> bool:
     return not any(_is_open(end) for end in pair) and not pair[0] < pair[1]
 
 
-def _within_unit_limits(name: str, pair, limits) -> tuple:
+def _within_unit_limits(name: str, pair, limits, value: float) -> tuple:
     """The part of a fit's bounds ``pair`` at which the unit can run.
 
     A range is often given wider than that: 0 for the least volume, 1 for each of
     two fractions of one flow. Its ends are moved to the unit's ``limits``
     (:func:`~aquakin.plant.flow_setpoint.setting_limits`), and an open end is there.
+    It warns when that takes a part of the range away. A 0 given for a volume that must
+    be above 0 loses none: the limit found is a millionth of the start ``value``.
 
     Raises
     ------
@@ -600,6 +602,16 @@ def _within_unit_limits(name: str, pair, limits) -> tuple:
             f"bounds ({pair[0]}, {pair[1]}) of '{name}' hold no value its unit can run at: it "
             f"takes {'any' if least is None else f'{least:g}'} to "
             f"{'any' if most is None else f'{most:g}'}."
+        )
+    ends = [(e, held) for e, held in zip(pair, (low, high), strict=True) if not _is_open(e)]
+    scale = max(abs(value), *(abs(e) for e, _ in ends), 0.0)
+    if any(abs(e - held) > 1e-5 * scale for e, held in ends):
+        warnings.warn(
+            f"calibrate: bounds ({pair[0]}, {pair[1]}) of '{name}' are wider than its unit can "
+            f"run at; the fit searches {'any' if low is None else f'{low:g}'} to "
+            f"{'any' if high is None else f'{high:g}'}.",
+            RuntimeWarning,
+            stacklevel=2,
         )
     return low, high
 
@@ -619,13 +631,14 @@ def _hold_to_unit_limits(plant: Plant, ns, free_params, optimizer_bounds, p0_ful
     for name in free_params:
         if name in ns.parameter_bounds:
             continue
-        limits = setting_limits(plant, name, float(p0_full[ns.param_index[name]]))
+        value = float(p0_full[ns.param_index[name]])
+        limits = setting_limits(plant, name, value)
         if limits == (None, None):
             continue
         if name not in held:
             ns.parameter_bounds[name] = limits
         elif len(held[name]) == 2 and not _is_reversed(held[name]):
-            held[name] = _within_unit_limits(name, held[name], limits)
+            held[name] = _within_unit_limits(name, held[name], limits, value)
     return held
 
 
