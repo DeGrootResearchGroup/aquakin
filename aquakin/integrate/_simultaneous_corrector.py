@@ -67,6 +67,7 @@ import numpy as np
 from lineax import RESULTS
 
 from aquakin.integrate.colored_jacobian import ColumnColouring
+from aquakin.integrate.exact_zeros import ExactZeros
 
 
 class SimultaneousCorrector(lx.AbstractLinearSolver):
@@ -93,7 +94,7 @@ class SimultaneousCorrector(lx.AbstractLinearSolver):
     ndof: int = eqx.field(static=True)
     n_sens: int = eqx.field(static=True)
     colouring: ColumnColouring | None = None
-    linear_solver: lx.AbstractLinearSolver = lx.LU()
+    linear_solver: lx.AbstractLinearSolver = ExactZeros()
 
     @classmethod
     def colored(cls, pattern: np.ndarray, n_sens: int) -> SimultaneousCorrector:

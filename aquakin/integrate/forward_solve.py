@@ -133,6 +133,7 @@ import jax.numpy as jnp
 import jax.scipy.linalg as jsla
 
 from aquakin.integrate._solver import SolveStatus, StepTimes, recorded_step, sample_times
+from aquakin.integrate.exact_zeros import keep_exact_zeros
 
 # --- Kvaerno3 tableau (Kvaerno 2004; coefficients as in diffrax) -------------
 _G = 0.43586652150
@@ -358,6 +359,10 @@ def _stage_solve(residual, guess, lu, scale):
     """Solve a stage equation ``residual(x) = 0`` with the step's factorization
     ``lu = LU(I - h*G*J)`` (the residual's Jacobian up to the error in ``J``).
 
+    ``lu`` is the step's :class:`_Factor`, with which a state that is exactly zero
+    stays so (:func:`~aquakin.integrate.exact_zeros.keep_exact_zeros`), or a bare
+    ``lu_factor`` result.
+
     ``x`` is one stage derivative ``(n,)`` or a ``(k, n)`` block of them, one per
     row; each row is solved with the same factorization. ``scale`` (the shape of
     ``x``, or broadcastable to it) weights the norm: the WRMS norm of a row, the
@@ -406,7 +411,9 @@ def _stage_solve(residual, guess, lu, scale):
     history = jnp.zeros((rows.shape[0], max(depth, 1), rows.shape[1]), guess.dtype)
 
     def precondition(r):
-        return -jsla.lu_solve(lu, r.T).T
+        if not isinstance(lu, _Factor):
+            return -jsla.lu_solve(lu, r.T).T
+        return -keep_exact_zeros(lu.coupled, r, jsla.lu_solve(lu.lu, r.T).T)
 
     def accelerate(f, x, f_prev, x_prev, dF, dX, it):
         if depth == 0:
@@ -508,7 +515,7 @@ class _Tolerances(NamedTuple):
     sens_atol: Any = None  # (k, n)
 
 
-def _state_stages(rhs, args, t, y, h, lu, weight, k1):
+def _state_stages(rhs, args, t, y, h, factor, weight, k1):
     """The state stage derivatives of one Kvaerno3 step from ``(t, y)``.
 
     ``k1`` is the slope there and ``weight`` the stage iteration's norm scale
@@ -522,17 +529,25 @@ def _state_stages(rhs, args, t, y, h, lu, weight, k1):
     def solve_stage(i, acc, guess):
         t_i = t + _C[i] * h
         base = y + h * acc
-        return _stage_solve(lambda k: k - rhs(t_i, base + h * _G * k, args), guess, lu, weight)
+        return _stage_solve(lambda k: k - rhs(t_i, base + h * _G * k, args), guess, factor, weight)
 
     ks, rate, conv = _stages(k1, solve_stage)
     Ys = [y] + [y + h * (_weighted(_A_ROWS[i], ks) + _G * ks[i]) for i in range(1, 4)]
     return ks, Ys, rate, conv
 
 
+class _Factor(NamedTuple):
+    """A step's Newton operator ``M = I - h*G*J``: its LU, and where it is not zero."""
+
+    lu: Any
+    coupled: jnp.ndarray
+
+
 def _factor(jac, t, y, args, h):
     """``LU(I - h*G*J)`` with ``J = jac(t, y, args)``, the step's Newton operator."""
     J = jac(t, y, args)
-    return jsla.lu_factor(jnp.eye(J.shape[0], dtype=J.dtype) - h * _G * J)
+    M = jnp.eye(J.shape[0], dtype=J.dtype) - h * _G * J
+    return _Factor(jsla.lu_factor(M), M != 0.0)
 
 
 def _state_attempt(rhs, jac, args, tol: _Tolerances):
@@ -540,10 +555,10 @@ def _state_attempt(rhs, jac, args, tol: _Tolerances):
     ``k1`` at ``(t, y)``."""
 
     def attempt(t, y, h, k1):
-        lu = _factor(jac, t, y, args, h)
+        factor = _factor(jac, t, y, args, h)
         scale = tol.atol + tol.rtol * jnp.abs(y)
         weight = _stage_weight(scale, h, tol.day)
-        ks, _, rate, conv = _state_stages(rhs, args, t, y, h, lu, weight, k1)
+        ks, _, rate, conv = _state_stages(rhs, args, t, y, h, factor, weight, k1)
         y1, err = _advance(y, ks, h)
         conv = conv & jnp.all(jnp.isfinite(y1))
         # k1 (slope at t) and k4 (slope at t+h, the stiffly-accurate endpoint
@@ -574,10 +589,10 @@ def _staggered_attempt(rhs, jac, theta, tangents, tol: _Tolerances, sens_error_c
     def attempt(t, z, h, slope):
         y, S = z
         k1, K1 = slope
-        lu = _factor(jac, t, y, theta, h)
+        factor = _factor(jac, t, y, theta, h)
         scale_y = tol.atol + tol.rtol * jnp.abs(y)
         weight_y = _stage_weight(scale_y, h, tol.day)
-        ks, Ys, rate_y, conv_y = _state_stages(rhs, theta, t, y, h, lu, weight_y, k1)
+        ks, Ys, rate_y, conv_y = _state_stages(rhs, theta, t, y, h, factor, weight_y, k1)
         y1, err_y = _advance(y, ks, h)
         conv_y = conv_y & jnp.all(jnp.isfinite(y1))
         en_y = _wrms(err_y, scale_y)
@@ -593,7 +608,7 @@ def _staggered_attempt(rhs, jac, theta, tangents, tol: _Tolerances, sens_error_c
                 # was factored, and in a few when it does not.
                 F = _tangent_map(rhs, theta, tangents, t + _C[i] * h, Ys[i])
                 base = S + h * acc
-                return _stage_solve(lambda K: K - F(base + h * _G * K), guess, lu, weight_S)
+                return _stage_solve(lambda K: K - F(base + h * _G * K), guess, factor, weight_S)
 
             KS, rate_S, conv_S = _stages(K1, solve_stage)
             S1, err_S = _advance(S, KS, h)
