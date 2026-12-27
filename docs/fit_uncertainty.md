@@ -103,7 +103,8 @@ other parameters' standard deviations are conditional on it staying there.
 such a parameter.
 
 Sample the posterior and propagate it through a solve to get per-time-point
-predictive envelopes (the `C0` may be a held-out validation batch):
+predictive envelopes (the `C0` may be a held-out validation batch). The times are
+in the unit the fit's were given in (`time_unit=`, else the model's):
 
 ```python
 band = result.predictive_band(reactor, C0, t_obs, n_draw=200,
@@ -220,6 +221,10 @@ for a parameter fitted in log space, usually finds both crossings. The bounds
 are interpolated between grid points, and `prof.mle` is the best grid point,
 so use enough points to resolve them; each costs one fit.
 
+Pass the same `priors` and `free_ic` as to the fit. A prior on the profiled quantity
+counts at each grid value, as the priors on the others do, so the profile is that of
+the objective the fit minimized.
+
 The default `delta` is the 95 % threshold of the fit, and `prof.delta` is the
 value used. With `sigma` known, the profile is the `"nll"` loss itself and the
 threshold is 1.92. With `sigma="estimate"` it is larger for a
@@ -228,8 +233,11 @@ SSE_min)`, and the threshold `(N / 2) log(1 + t² / (N - p))`, with `t` Student'
 quantile at the `N - p` degrees of freedom, is 3.2 for 6 points and 2 fitted
 quantities. In simulations it covers 95 % where 1.92 covers 86 %. With several
 outputs it uses the profiled quantity's own degrees of freedom, found by one more
-fit, and is approximate in the same cases as the Laplace interval. Pass a number
-to set the threshold yourself.
+fit, and is approximate in the same cases as the Laplace interval. That fit is not
+possible for a constant that sets when an expression switches (`t_on` in
+`step(t - t_on)`, over a plant), so there the fitted quantities are counted over all
+outputs. In simulations with two outputs that covered 89 to 95 % at 6 to 10 points
+each. Pass a number to set the threshold yourself.
 
 ## Reporting the estimates
 

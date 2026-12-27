@@ -45,6 +45,11 @@ from aquakin.plant.units import FixedVolumeUnit, StaticTemperatureUnit
 # use). Lives here so both ``plant`` and the units can import it without a cycle.
 OPERATING_T_SIGNAL = "__operating_T__"
 
+# Reserved key under which :meth:`Plant._split_state` exposes the appended
+# temperature-state block in the per-unit state map (not a real unit, so it is
+# never iterated as one -- ``_unit_order`` does not contain it).
+TEMPERATURE_KEY = "__temperature__"
+
 # Default reference temperature (K) for a tracked unit that declares no operating
 # temperature of its own (e.g. a clarifier). 15 degC is the BSM2 AS reference.
 _DEFAULT_REF_T_K = 288.15

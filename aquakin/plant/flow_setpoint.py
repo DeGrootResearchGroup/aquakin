@@ -210,8 +210,9 @@ class ExpressionSetpoint:
 
     @property
     def switch_constants(self) -> frozenset[str]:
-        """The named constants a ``step`` call of the expression reads."""
-        return self._fn.step_constants
+        """The named constants that set when the expression switches or jumps
+        (:attr:`~aquakin.core.time_expr.TimeExpression.switch_constants`)."""
+        return self._fn.switch_constants
 
     def initial(self) -> float:
         """The setpoint's value at ``t = 0``, clipped into its range."""

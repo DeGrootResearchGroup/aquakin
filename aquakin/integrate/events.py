@@ -63,6 +63,19 @@ from aquakin.integrate._solver import (
 # a segment boundary, so it is assigned to the segment ending there (its
 # pre-reset value) rather than duplicated across the reset.
 _BOUNDARY_ASSIGN_RTOL = 1e-9
+
+
+def _boundary_tolerance(t0: float, t1: float) -> float:
+    """How close two times of a solve over ``(t0, t1)`` are taken as one.
+
+    A fraction of the span, whatever the span is: an absolute one would merge the
+    events of a run of nanoseconds. It never falls below the round-off of the
+    times themselves, which a short span far from zero reaches first.
+    """
+    round_off = 4.0 * np.finfo(float).eps * max(abs(t0), abs(t1))
+    return max(_BOUNDARY_ASSIGN_RTOL * abs(t1 - t0), round_off)
+
+
 # A state event that has fired is judged from this far past its threshold,
 # relative to the largest value its condition has held (:class:`_Thresholds`):
 # above the round-off of evaluating the condition, below any solver tolerance.
@@ -99,7 +112,10 @@ class Event:
         function, so a value it reads from a global or a closed-over variable
         keeps the value it had when first compiled. Pass a threshold that
         changes between solves through ``args`` (the parameters), or give the
-        new solve a new function.
+        new solve a new function. It is read at the end of each step, so a
+        crossing undone within one step is missed (cap the step with
+        ``dtmax``), and a condition that gives true or false fires at the end
+        of the step it changes in: return a difference, ``y[i] - 0.5``.
     at_times : sequence of float, optional
         Times at which a time event fires.
     direction : int, optional
@@ -370,7 +386,10 @@ def build_segment_solver(
         t0, t1 = span
         rhs = make_rhs(ctx)
         if land_on_grid:
-            rhs = _landing_on(rhs, t_eval)
+            # A point within ``tol`` of an end takes the state there, so the end is
+            # landed on in its place: the step between the two is a rounding long.
+            grid = jnp.where(jnp.abs(t_eval - t0) <= tol, t0, t_eval)
+            rhs = _landing_on(rhs, jnp.where(jnp.abs(grid - t1) <= tol, t1, grid))
         sol = _run_diffeqsolve(
             rhs,
             t0=t0,
@@ -631,7 +650,7 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
     """
     root_events = root_events_of(events)
     has_root = bool(root_events)
-    tol = _BOUNDARY_ASSIGN_RTOL * max(1.0, abs(t1 - t0))
+    tol = _boundary_tolerance(t0, t1)
     # A runtime argument of every segment, as a float array so a scalar and an
     # array floor each trace once.
     atol = jnp.asarray(settings.atol, dtype=float)

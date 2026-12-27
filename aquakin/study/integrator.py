@@ -13,7 +13,8 @@ What a setting becomes depends on the analysis:
   :meth:`~aquakin.plant.Plant.solve`, tolerances included.
 - ``calibrate`` and ``profile``: the :class:`~aquakin.IntegratorConfig` of
   every solve of the fit, and ``adjoint_max_steps`` for the discrete adjoint
-  (:class:`~aquakin.DifferentiationConfig`).
+  (:class:`~aquakin.DifferentiationConfig`). The adjoint controls its own
+  steps, so these take no ``dtmax``.
 - ``fisher`` and ``rank`` with ``sensitivity: forward``: the settings of
   :meth:`~aquakin.plant.Plant.solve_sensitivity`
   (:class:`~aquakin.plant.PlantSensitivitySettings`), which takes the
@@ -121,7 +122,18 @@ def check_integrator(study, where: str) -> None:
                 f"{where}: integrator.adjoint_max_steps bounds a gradient's discrete "
                 f"adjoint; {_a(study.kind)} study computes no gradient"
             )
-    if study.kind in ("fisher", "rank") and study.sensitivity == "forward":
+    forward = study.kind in ("fisher", "rank") and study.sensitivity == "forward"
+    if "dtmax" in given and not forward and study.kind not in ("simulate", "scenarios"):
+        what = (
+            f"{_a(study.kind)} study"
+            if study.kind in ("calibrate", "profile")
+            else "sensitivity: reverse"
+        )
+        raise StudyError(
+            f"{where}: {what} takes no integrator.dtmax: its gradient's solve controls its "
+            f"own steps. Leave it out, and lower rtol for a more accurate solve"
+        )
+    if forward:
         extra = [name for name in given if name not in _FORWARD_SETTINGS]
         if extra:
             raise StudyError(
@@ -162,12 +174,20 @@ def solve_arguments(study) -> dict:
     Returns
     -------
     dict
-        ``integrator``, the tolerances in it; empty without an ``integrator:``
-        block.
+        ``integrator``, the tolerances in it, and with a ``dtmax`` the ``diff``
+        that lets the solve take it; empty without an ``integrator:`` block.
     """
     if study.integrator is None:
         return {}
-    return {"integrator": _integrator_config(study.integrator.given())}
+    given = study.integrator.given()
+    arguments: dict = {"integrator": _integrator_config(given)}
+    if "dtmax" in given:
+        from aquakin import DifferentiationConfig
+
+        # The default gradient takes no cap on the step. This run is not
+        # differentiated, so naming the other one changes nothing else.
+        arguments["diff"] = DifferentiationConfig(method="through_solve")
+    return arguments
 
 
 def fit_arguments(study) -> dict:

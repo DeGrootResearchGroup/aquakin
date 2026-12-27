@@ -1015,7 +1015,7 @@ def test_units_given_beside_a_named_header_agree_with_it_or_are_refused(asm1, tm
 
 
 @pytest.mark.parametrize("column, header, wrong, given, right", [
-    ("Q", "Q [MLD]", 18.0, {"Q": "ML/d"}, 18000.0),
+    ("Q", "Q [MGD]", 18.0, {"Q": "ML/d"}, 18000.0),
     ("SNH", "NH4 [mg NH4/L]", 30.0, None, None),
 ])
 def test_a_named_column_in_a_unit_that_cannot_be_read_is_refused(
@@ -1044,12 +1044,12 @@ def test_a_named_column_in_a_unit_that_cannot_be_read_is_refused(
 
 def test_a_unit_that_cannot_be_read_is_refused_in_the_standard_order_too(asm1, tmp_path):
     """A header naming none of the model's species is read in the BSM1 order; its
-    ``flow [MLD]`` was read as m3/d. ``units=`` settles it."""
+    ``flow [MGD]`` was read as m3/d. ``units=`` settles it."""
     path = tmp_path / "feed.csv"
-    heads = ["time", *(f"c{i}" for i in range(13)), "flow [MLD]"]
+    heads = ["time", *(f"c{i}" for i in range(13)), "flow [MGD]"]
     row = ",".join(["1"] * 14 + ["18"])
     path.write_text(",".join(heads) + f"\n{row}\n")
-    message = re.escape("'MLD' of the column 'flow [MLD]'") + ".*" + re.escape("units={'Q': 'm3/d'}")
+    message = re.escape("'MGD' of the column 'flow [MGD]'") + ".*" + re.escape("units={'Q': 'm3/d'}")
     with pytest.raises(ValueError, match=message):
         read_influent_csv(path, asm1)
     assert float(read_influent_csv(path, asm1, units={"Q": "ML/d"}).Q[0]) == 18000.0

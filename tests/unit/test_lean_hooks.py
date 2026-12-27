@@ -46,6 +46,40 @@ def test_attempts_are_observed_and_every_argument_reaches_the_loop(restored):
     assert float(zs[-1]) == pytest.approx(0.3)  # z accumulates the accepted steps
 
 
+def _decay_solve(control=StepControl()):
+    """``y' = -y`` on ``[0, 1]`` through the shipped ``forward_solve``."""
+    return fs.forward_solve(
+        lambda t, y, p: -y, lambda t, y, p: -jnp.eye(2), jnp.array([1.0, 2.0]), None,
+        0.0, 1.0, jnp.array([1.0]), rtol=1e-6, atol=1e-9, control=control,
+    )
+
+
+def test_the_attempts_of_a_shipped_solve_are_observed(restored):
+    """The step function ``forward_solve`` itself builds, whatever arguments the
+    loop hands it: a hook that knew only ``(t, z, h)`` failed once the loop also
+    passed the slope. The solve gives the same bits as without the hook."""
+    plain, _ = _decay_solve()
+    seen = []
+    hooks.observe_attempts(lambda t, h, a: jax.debug.callback(lambda tt: seen.append(float(tt)), t))
+    observed, _ = _decay_solve()
+    jax.effects_barrier()
+    np.testing.assert_array_equal(observed, plain)
+    assert min(seen) == 0.0 and len(seen) > 3
+
+
+def test_the_newton_probe_reads_the_stages_of_a_shipped_solve(restored):
+    """``probe_newton_drift.py`` solves with the factorization the loop hands its
+    stage solver, so its form matters and not only its name."""
+    probe = load_script("probe_newton_drift")
+    recorder = probe.StageRecorder()
+    probe.install(recorder)
+    _decay_solve()
+    jax.effects_barrier()
+    assert recorder.records
+    # The factored matrix is exact for a linear problem, so nothing is left to iterate.
+    assert all(r["cls"] == "fast" and r["rho"] < 1e-9 for r in recorder.records)
+
+
 def test_a_call_observer_reads_the_arguments_it_names_and_the_result(restored):
     seen = {}
 

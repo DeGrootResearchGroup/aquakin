@@ -178,10 +178,12 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   for a `calibrate` or `profile` study whose `study.yaml` does not say
   `use_priors`: write `use_priors: true` to fit with them. A study already run
   keeps the priors it was run with.
-- **Plant fits start at `t = 0`**, not at the first sample, as do plant Fisher
-  information, profiles and sensor ranking. Noise-free fits to data that start
-  later were 2.5% to 30% off in two tests. For data late on the plant's clock, pass
-  `t_span=(t_start, t_obs[-1])` with a `y0` for `t_start`.
+- **Plant fits start at `t = 0`**, not at the first sample, in Python and in studies,
+  as do Fisher information, profiles and sensor ranking. Run a fit or a study again
+  if its data do not start at 0 and it gives no `t_span`: 0.6.0 restarted the plant
+  at the first sample. Noise-free fits were 2.5% to 30% off in two tests, and one
+  study of a single tank fitted 1.5 where 6.0 is right. For data late on the plant's
+  clock, pass `t_span=(t_start, t_obs[-1])` with a `y0` for `t_start`.
 - **Standard deviations with `sigma="estimate"` are larger**: by 22% with 6 data
   points and 2 parameters, by 3% with 40 and 2. The fitted values do not change.
   A saved fit keeps the numbers it holds, so fit again for the corrected ones.
@@ -212,6 +214,7 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
 | A solution read through another plant, even one built the same way | Read it through the plant that solved it, or through `sol.plant`. |
 | Columns `t` and `Q` of a file from `to_csv` | They are `t [d]` and `Q [m3/d]`, with your plant's units. Pick columns by name, not by position: `T [K]` follows the flow when the feed has a temperature. |
 | `except RuntimeError` round an axial reactor's `steady_state` | Check `result.converged`. |
+| `reactor.length = ...` or `.velocity = ...` on a `DispersedFlowReactor`, or `.n_layers`, `.thickness`, `.boundary_layer` or a mask on a `BiofilmReactor` | Build a new reactor: assigning them is refused. |
 | Plant units you wrote | Declare `state_layout()` and `compartment_volumes()`, by inheriting `DeclaredStateUnit` or `StatelessUnit` from `aquakin.plant.units`. |
 
 ### Change in your files
@@ -221,9 +224,10 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
 - **Model files with nitrate or a dissolved gas**: say so on the species. aquakin
   used to know them by their names. Give nitrate and nitrite `nitrogen_form:
   oxidized`, give N₂, N₂O and NO `nitrogen_form: gas`, and give dissolved hydrogen
-  and methane `dissolved_gas: true`. Otherwise TKN counts the first two groups, and
-  a measured COD the third. Only nitrate or nitrite with a negative `COD` content
-  gets a warning. A file that `extends:` a shipped model already has them.
+  and methane `dissolved_gas: true` where the file gives them a `composition:`.
+  Otherwise TKN counts the first two groups, and a measured COD the third. A file
+  that `extends:` a shipped model already has them. A warning when the file loads
+  names each species that lacks its line, if it has the name 0.6.0 knew.
 
   ```yaml
   - {name: SNO, units: g_N/m3, composition: {N: 1.0}, nitrogen_form: oxidized}
@@ -239,9 +243,11 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   not open. The error names the connection. Put a `splitter` or a `mixer` there.
 - **Studies with a setting their kind does not use**, such as `t_span` in a
   steady simulation, are refused by name. Delete the setting: it had no effect.
-- **Data for a model written in kg**: the channels `COD`, `TKN`, `TN` and `TP` are
-  in g/m³ on every model. If your model declares species in `kgCOD/m3`, they are
-  1000 times what they were for those species, so convert the data you fit to.
+- **Data for your own model written in kg**: the channels `COD`, `TKN`, `TN` and
+  `TP` are in g/m³ on every model. If your model declares species in `kgCOD/m3` with
+  a `composition:` of their own, the channels are 1000 times what they were for
+  those species, so convert the data you fit to. `adm1`, and a model that
+  `extends:` it, were in g/m³ already: leave their data as it is.
 - **Flowsheets that link ASM1 and ADM1**, BSM2 among them, open as they are unless
   you changed `fnaa`, `fnxc`, `fnbac`, `fxni` or `fsni_adm`, or your ASM1 has
   another biomass nitrogen content than BSM2's. The error then names the model
@@ -250,6 +256,9 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   copy of a file that someone still opens with 0.6.0.
 - **Influent tables**: a header with an unknown or repeated column is refused.
   Rename or remove the column, or say what it is with `column_map=`.
+- **SBR states saved part-way through a cycle** with `InterfaceSettling` lack
+  `supernatant.ratio`. It is taken as 1 − `clarity`, with a warning: exact after a
+  settle, close part-way through a decant. Add it to the file to set it yourself.
 - **Studies**: those on a shipped model read as out of date, because the model
   files changed. Run them again. Their saved results can still be read.
 - **Frozen studies** from 0.6.0 or earlier open and show everything they saved, but

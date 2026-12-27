@@ -292,9 +292,26 @@ def _output_units(outputs, record: dict, given: Mapping[str, str] | None) -> dic
             raise ValueError(f"output_units names {unknown}, which are not outputs of the fit")
         return {o: given.get(o) for o in outputs}
     known = record.get("output_units")  # none in a record of an older fit
-    if not known or list(known) != list(outputs):
+    if not known or list(known) != list(dict.fromkeys(outputs)):
         return None
     return dict(known)
+
+
+def _distinct(outputs: Sequence[str]) -> list[str]:
+    """``outputs`` with each repeat of a name numbered: ``A``, ``A (2)``.
+
+    A species observed by two instruments is two outputs, each with a noise level of
+    its own, and the files hold every output by name. A name that is not repeated is
+    kept, and a number never makes a name another output has.
+    """
+    names: list[str] = []
+    for i, name in enumerate(outputs):
+        distinct, n = name, 1
+        while distinct in names or (n > 1 and distinct in outputs):
+            n += 1
+            distinct = f"{name} ({n})"
+        names.append(distinct if name in outputs[:i] else name)
+    return names
 
 
 def save_calibration(
@@ -317,7 +334,8 @@ def save_calibration(
     outputs : sequence of str, optional
         A name for each observed output, keying ``sigma_estimate``: a plant
         study's ``<stream>.<channel>`` columns. By default the fit's own names
-        (a reactor's observed species, else ``output[j]``).
+        (a reactor's observed species, else ``output[j]``). A name given twice is
+        saved as ``A`` and ``A (2)``.
     output_units : mapping of str to str, optional
         The unit of each output, by its name in ``outputs``: the unit its
         observations were fitted in, and ``sigma_estimate`` is in. By default a
@@ -365,7 +383,12 @@ def save_calibration(
     n_out = 0 if result.sigma_estimate is None else np.size(result.sigma_estimate)
     if outputs is None:
         outputs = record["outputs"] or [f"output[{j}]" for j in range(n_out)]
-    units = _output_units(outputs, record, output_units)
+    by_name = _output_units(outputs, record, output_units)
+    named = _distinct(outputs)
+    units = None
+    if by_name is not None:
+        units = {n: by_name[o] for n, o in zip(named, outputs, strict=True)}
+    outputs = named
     matrices = [m for m in _MATRICES if getattr(result, m[1]) is not None]
     summary = {
         "format": FORMAT,
