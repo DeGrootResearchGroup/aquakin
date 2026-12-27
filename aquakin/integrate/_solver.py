@@ -41,6 +41,7 @@ from aquakin.integrate._config import (
     SolverSettings,
 )
 from aquakin.integrate.collapse import CollapseDiagnosis
+from aquakin.integrate.exact_zeros import ExactZeros
 
 #: What :func:`check_solve_result` passes through unchanged.
 _T = TypeVar("_T")
@@ -981,50 +982,6 @@ def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSetti
     reactor.atol_reference_scale = None
 
 
-_Built = TypeVar("_Built", bound=Callable)
-
-
-def names_moved_settings(build: _Built) -> _Built:
-    """Decorate a function that takes ``settings=`` to name it in the error for
-    a solver setting given on its own.
-
-    Up to aquakin 0.4.0 each reactor took ``rtol``, ``atol``, ``integrator``
-    and ``diff`` directly. The ``TypeError`` Python raises for one of them now
-    says only that it is unexpected; this one says where it goes.
-
-    Parameters
-    ----------
-    build : callable
-        A reactor's ``__init__``, or a function that builds one.
-
-    Returns
-    -------
-    callable
-        ``build``, with its signature.
-
-    Raises
-    ------
-    TypeError
-        From the decorated callable, when a field of :class:`SolverSettings` is
-        given as a keyword of its own.
-    """
-    moved = [f.name for f in dataclasses.fields(SolverSettings)]
-
-    @functools.wraps(build)
-    def checked(*args, **kwargs):
-        given = [name for name in moved if name in kwargs]
-        if given:
-            name = type(args[0]).__name__ if build.__name__ == "__init__" else build.__name__
-            example = ", ".join(f"{setting}=..." for setting in given)
-            raise TypeError(
-                f"{name}() takes {', '.join(given)} in settings=SolverSettings(...): "
-                f"pass settings=aquakin.SolverSettings({example})."
-            )
-        return build(*args, **kwargs)
-
-    return checked  # type: ignore[return-value]  # wraps() keeps build's signature
-
-
 def validate_C0_params(model, C0, params):
     """Raise ``ValueError`` if ``C0`` / ``params`` do not match the model.
 
@@ -1306,12 +1263,11 @@ def build_implicit_solver(
         if persistent:
             rf = dataclasses.replace(rf, persistent=True)
     else:
-        rf_kw = {} if linear_solver is None else {"linear_solver": linear_solver}
         rf = StageChord(
             persistent=persistent,
             rtol=NEWTON_TOL_FACTOR * rtol,
             atol=NEWTON_TOL_FACTOR * jnp.asarray(atol),  # pyright: ignore[reportArgumentType] -- diffrax annotates atol as float, but a per-species array is what its tolerance check broadcasts against
-            **rf_kw,
+            linear_solver=ExactZeros() if linear_solver is None else linear_solver,
         )
     if solver is None:
         return _canonical_solver(order)(root_finder=rf)

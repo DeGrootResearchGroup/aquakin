@@ -276,8 +276,8 @@ step-path drift; gradient finite and matching the dense path to ~1e-8). It
   dilution diagonal; the `TakacsClarifier` derives both by AD over diverse solids
   profiles (`ad_union` — the settling law is a smooth nonlinearity whose branches
   a sample exercises, unlike Monod saturation); cross-model translators emit
-  their own `coupling_pattern()` (`translator_coupling_pattern`, AD over the
-  interface branches); stateless units are empty (the `StatelessUnit` default).
+  their own `coupling_pattern()` (`translator_coupling_pattern`, traced from
+  the code, every branch taken); stateless units are empty (the `StatelessUnit` default).
   `ColoredJacobianManager._structural_plant_pattern` (the plant's `plant._colored`
   collaborator, `aquakin/plant/colored.py`) assembles these — `self` blocks on the
   diagonal, each `inlet` block composed with the feeding stream's translator
