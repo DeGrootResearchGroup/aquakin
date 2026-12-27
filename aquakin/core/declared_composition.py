@@ -73,11 +73,12 @@ class DeclaredComposition:
         dict
             ``{species: {quantity: content}}`` with every content a float.
         """
-        values = (
-            {}
-            if self._values is None
-            else dict(zip(self._keys, np.asarray(self._values(params)), strict=True))
-        )
+        values = {}
+        if self._values is not None:
+            # Concrete at concrete parameters, inside a caller's trace too.
+            with jax.ensure_compile_time_eval():
+                contents = np.asarray(self._values(params))
+            values = dict(zip(self._keys, contents, strict=True))
         out: dict[str, dict[str, float]] = {}
         for sp, contents in self.table.items():
             out[sp] = {
@@ -288,6 +289,7 @@ def compile_declared_composition(
     )
 
 
+@jax.ensure_compile_time_eval()
 def compile_composition_table(
     table: dict[str, dict[str, float | str]],
     excluded_from_lab_cod: frozenset[str],

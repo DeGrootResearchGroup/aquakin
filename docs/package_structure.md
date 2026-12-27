@@ -101,6 +101,7 @@ aquakin/
 │   │   │                            #   the units that own a gas phase
 │   │   ├── methanogens.py           # a digester's methane producers (inferred from the
 │   │   │                            #   composition and stoichiometry) and whether they grow
+│   │   ├── per_model.py             # per_model(): what is worked out once per model object
 │   │   ├── phases.py                # each species' phase (declared, else the X / S_gas_
 │   │   │                            #   name rule) -> CompiledModel.species_phases
 │   │   ├── populations.py           # populations: block -> CompiledModel.populations
@@ -149,6 +150,7 @@ aquakin/
 │   │   │                            #   build_dataframe, require_pandas / require_matplotlib
 │   │   ├── _cache.py                # the cross-instance compiled-solver cache
 │   │   │                            #   (cached_jitted_solver) and its settings keys
+│   │   ├── _moved.py                # errors naming where a moved keyword went (settings=, priors=)
 │   │   ├── _solver.py               # build_implicit_solver / build_step_controller (the one
 │   │   │                            #   place a diffrax solver is built), _run_diffeqsolve,
 │   │   │                            #   solve_chemistry (the one stoich-hoist + RHS + solve
@@ -164,6 +166,8 @@ aquakin/
 │   │   ├── batch.py                 # BatchReactor, BatchSolution
 │   │   ├── collapse.py              # which rate made a step size collapse: process
 │   │   │                            #   elasticities and the StepCollapseError's diagnosis
+│   │   ├── exact_zeros.py           # ExactZeros: the implicit solves' linear solver that
+│   │   │                            #   keeps an absent organism at exactly 0
 │   │   ├── biofilm.py               # BiofilmReactor (layered 1-D diffusion-reaction)
 │   │   ├── finite_volume.py         # the shared 1-D finite-volume core:
 │   │   │                            #   Grid1D, diffusive_flux, upwind_flux, divergence,
@@ -219,6 +223,8 @@ aquakin/
 │   │   │                            #   stage solve; Plant.solve(colored_jacobian=True);
 │   │   │                            #   colored_implicit_solver from a traced pattern
 │   │   │                            #   (the axial-flow reactors)
+│   │   ├── pattern_miss.py          # the check of each coloured backward step, its
+│   │   │                            #   record and the one warning of a miss
 │   │   ├── banded.py                # BlockTridiagonalLU: lineax block-tridiagonal LU of a
 │   │   │                            #   banded step matrix; linear_solver_for(pattern)
 │   │   ├── forward_solve.py         # forward_solve: lean non-AD adaptive ESDIRK
@@ -291,7 +297,7 @@ aquakin/
 │   │   ├── state_checks.py          # check_returned_state: the one check of a returned
 │   │   │                            #   steady state (store limits, digester producers, minerals)
 │   │   ├── solids_check.py          # suspended solids missing from a plant's TSS: a feed or reagent
-│   │   │                            #   without its solids state, a particulate no TSS counts
+│   │   │                            #   without its solids state, a particulate no TSS counts, one a unit leaves out
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM
 │   │   ├── sensitivity_settings.py  # PlantSensitivitySettings: solve_sensitivity's
 │   │   │                            #   tolerances, step settings and corrector
@@ -300,6 +306,7 @@ aquakin/
 │   │   ├── calibrate.py             # Plant.calibrate
 │   │   ├── charts.py                # stream_chart: a solution's or saved streams as one
 │   │   │                            #   table (solution_table / saved_table), then a ChartSpec
+│   │   ├── oxygen_transferred.py    # the oxygen aeration transfers into each tank
 │   │   ├── posterior.py             # Plant.sample_posterior
 │   │   ├── former_settings.py       # interface settings a flowsheet saved by 0.6.0 names
 │   │   ├── spec.py                  # Plant.from_spec / to_spec: the flowsheet spec
@@ -309,12 +316,16 @@ aquakin/
 │   │   ├── model_errors.py          # the problems a model's text has when loaded, by field
 │   │   ├── derived_models.py        # the project's models that extend an edited one, and
 │   │   │                            #   what the edit breaks in them
+│   │   ├── species_hints.py         # what to pass when a species setting names none of the
+│   │   │                            #   model's: its oxygen, solids and TSS factors
 │   │   ├── species_references.py    # where a flowsheet names a species an edit adds or
 │   │   │                            #   removes: drop, block or warn; drop_references
 │   │   ├── model_check.py           # check_model: a model's load errors, unit and
 │   │   │                            #   conservation audits (the worker and the MCP)
 │   │   ├── unit_sweep.py            # unit_sweep: every unit's inputs, signals and outputs at
 │   │   │                            #   one instant (the RHS and the mass balance read it)
+│   │   ├── unlocated_switches.py    # the one warning of the plant's expressions of time
+│   │   │                            #   whose switches a solve cannot find (Plant.check lists it)
 │   │   ├── boundary_flux.py         # BoundaryTerms: the mass balance's flux terms at an
 │   │   │                            #   instant, from one unit_sweep; the integrand,
 │   │   │                            #   FluxLayout and BoundaryFlux of solve(balance=True)
@@ -339,6 +350,7 @@ aquakin/
 │   │   │                            #   unit_volume (the one reader outside a unit)
 │   │   ├── unit_group.py            # UnitGroup on a plant: adds its members, resolves its
 │   │   │                            #   endpoints, writes it back as one spec unit
+│   │   ├── kept_species.py          # species names two models share for different things
 │   │   ├── wiring.py                # each input port fed once, each outlet consumed once
 │   │   │                            #   (taps excepted), no port named twice
 │   │   ├── activated_sludge.py      # ActivatedSludgeTank / TankZone: a zoned basin built
@@ -366,6 +378,8 @@ aquakin/
 │   │   ├── biogas.py                # the digester's biogas from its headspace state
 │   │   ├── phase_switches.py        # split_at_switches: a solution with a point either side
 │   │   │                            #   of each SBR phase switch, for averages over time
+│   │   ├── readings.py              # reading: TSS, COD, BOD, TKN, ... in g/m3 from
+│   │   │                            #   concentrations and their model (reading_weights)
 │   │   ├── performance.py           # evaluate_plant: effluent, energy, sludge and limits
 │   │   │                            #   of any plant, from the streams it names (roles)
 │   │   └── saved/                   # folders of saved results (a study's results/,
@@ -474,6 +488,7 @@ aquakin/
 │       │                            #   results in scenarios/<name>/, comparison.csv
 │       ├── evaluation.py            # the evaluate kind: a simulation's plant judged by
 │       │                            #   evaluate_plant (evaluation.yaml, compliance.csv)
+│       ├── older_snapshot.py        # why a study frozen by 0.6.0 cannot run again
 │       ├── rebuild.py               # rebuild_run: a fresh simulation's run, checked, then
 │       │                            #   restored (restore.py)
 │       ├── species_references.py    # study_references: the studies of a flowsheet (or of
@@ -492,6 +507,7 @@ aquakin/
 │   │                                   #   the unit form, wiring of the modules below
 │   ├── page.py / study_page.py         # the trame / Vuetify page; the Studies tab + dialogs
 │   ├── repeated.py                     # lists of records edited on the page (study dialog, unit form)
+│   ├── kept_names.py                   # the names a change of model keeps for something else
 │   ├── checks.py                       # aquakin's background checks of units and plant
 │   ├── spec_view.py                    # the Spec tab: the worker's text of the spec
 │   ├── files.py                        # open / save the spec, unsaved-edit questions

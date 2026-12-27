@@ -50,18 +50,18 @@ from aquakin.plant.aeration_history import (
 )
 from aquakin.plant.balance import oxygen_transfer_history
 from aquakin.plant.biogas import per_day_factor
+from aquakin.plant.colored import _downstream
 from aquakin.plant.metrics import (
     _EQI_WEIGHTS,
-    BOD5_EFFLUENT_FACTOR,
-    BOD5_RAW_FACTOR,
     _composition,
     bsm2_oci_terms,
-    derived_BOD,
     effluent_averages,
     time_average,
+    with_f_P,
 )
 from aquakin.plant.performance import EvaluationSettings, evaluate_plant
 from aquakin.plant.phase_switches import split_if_resolved
+from aquakin.plant.readings import BOD5_EFFLUENT_FACTOR, BOD5_RAW_FACTOR, reading
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 
@@ -73,6 +73,8 @@ _BSM1_WASTE_PORT = "underflow_split.waste"
 
 # Default BSM2 port names (as wired by build_bsm2).
 _EFFLUENT_PORT = "settler.overflow"
+_COMBINED_EFFLUENT_PORT = "effluent_mix.out"  # with an influent bypass
+_BYPASS_PORT = "bypass_split.bypass"
 _DISPOSAL_PORT = "dewatering.underflow"
 _INTERNAL_RECYCLE_PORT = "tank5_split.internal_recycle"
 _RAS_PORT = "underflow_split.ras"
@@ -274,12 +276,14 @@ def _bypass_bod_correction(t, eqi_flat, Qt, Ct, Qb, Cb, model, f_P):
     BOD5/BODu coefficient rather than the 0.25 used for treated effluent. Given
     the treated (``Qt``, ``Ct``) and bypassed (``Qb``, ``Cb``) component streams
     and the flat-weight EQI, return the corrected ``(eqi, bod_average)``.
-    ``derived_BOD`` is linear, so the flat-weight EQI already carries
+    The BOD reading is linear, so the flat-weight EQI already carries
     ``0.25·(base_t·Qt + base_b·Qb)``; this adds the extra ``(0.65 − 0.25)`` weight
     on the bypass BOD load. No solve -- exercised directly in the fast tests.
     """
-    base_t = derived_BOD(Ct, model, f_P=f_P, factor=1.0)  # SS+XS+(1-fP)(XBH+XBA)
-    base_b = derived_BOD(Cb, model, f_P=f_P, factor=1.0)
+    params = with_f_P(model, f_P)
+    # The biodegradable COD, SS+XS+(1-fP)(XBH+XBA), in g/m3 as the weights are.
+    base_t = reading(Ct, model, "BOD", params=params, bod_factor=1.0)
+    base_b = reading(Cb, model, "BOD", params=params, bod_factor=1.0)
     bod_load = time_average(BOD5_EFFLUENT_FACTOR * base_t * Qt, t) + time_average(
         BOD5_RAW_FACTOR * base_b * Qb, t
     )
@@ -328,7 +332,9 @@ def evaluate_bsm2(
     effluent_port : str, optional
         Final-effluent stream to score. Defaults to ``"effluent_mix.out"`` when
         the plant has an influent bypass (the combined treated + bypassed flow),
-        else ``"settler.overflow"``.
+        else ``"settler.overflow"``. The bypassed flow in the stream counts at the
+        BOD of raw sewage; a stream without it, such as the treated overflow
+        alone, is scored as treated effluent.
     disposal_port, internal_recycle_port, ras_port, waste_port : str, optional
         Stream endpoints to reconstruct; the defaults match ``build_bsm2``.
     do_saturation : float, optional
@@ -352,7 +358,7 @@ def evaluate_bsm2(
     params_full = solution_parameters(plant, solution, params)
     if effluent_port is None:
         effluent_port = plant.effluent_endpoint or (
-            "effluent_mix.out" if "effluent_mix" in plant.units else _EFFLUENT_PORT
+            _COMBINED_EFFLUENT_PORT if "effluent_mix" in plant.units else _EFFLUENT_PORT
         )
     roles = {
         "effluent": effluent_port,
@@ -374,8 +380,10 @@ def evaluate_bsm2(
     ev = evaluate_plant(plant, solution, params_full, settings)
     eqi = ev.indices["EQI"]
     averages = _benchmark_averages(plant, solution, params_full, effluent_port)
-    if "effluent_mix" in plant.units:
-        eqi, averages = _bypassed_effluent(plant, solution, params_full, eqi, averages)
+    if _carries(plant, effluent_port, _BYPASS_PORT):  # else no raw sewage in it
+        eqi, averages = _bypassed_effluent(
+            plant, solution, params_full, effluent_port, eqi, averages
+        )
     energy = ev.energy
     return BSM2Evaluation(
         eqi=eqi,
@@ -401,21 +409,35 @@ def _benchmark_averages(plant, solution, params_full, effluent_port):
     return effluent_averages(eff, params=params_asm)
 
 
-def _bypassed_effluent(plant, solution, params_full, eqi, averages):
-    """The EQI and averages of an influent-bypass plant, its bypassed BOD
-    weighted as raw sewage (:func:`_bypass_bod_correction`).
+def _carries(plant, port: str, source: str) -> bool:
+    """Whether the stream ``port`` holds water that left ``source``: it is that
+    port, or an outlet of a unit the plant's connections lead to from it."""
+    unit = port.partition(".")[0]
+    return port == source or any(
+        unit in _downstream(plant, conn.to_unit)
+        for conn in plant.connections
+        if f"{conn.from_unit}.{conn.from_port}" == source
+    )
+
+
+def _bypassed_effluent(plant, solution, params_full, effluent_port, eqi, averages):
+    """The EQI and averages of a stream of an influent-bypass plant that carries
+    the bypassed flow, its BOD weighted as raw sewage (:func:`_bypass_bod_correction`).
 
     BSM2 scores the BOD of the bypassed (untreated) flow at the raw-sewage
     BOD5/BODu factor 0.65 rather than the 0.25 of treated effluent, so the
     BOD of the combined effluent is redone over its two component streams:
-    the secondary overflow and the diverted influent.
+    the secondary overflow and the diverted influent. A stream the overflow does
+    not reach, such as the bypass itself, has the diverted influent only.
     """
     model = plant.units["tank1"].model
     _, _, f_P = _composition(model, plant._params_for_unit("tank1", params_full))
     treated = plant.stream(solution, _EFFLUENT_PORT, params_full)
-    bypassed = plant.stream(solution, "bypass_split.bypass", params_full)
+    bypassed = plant.stream(solution, _BYPASS_PORT, params_full)
+    has_treated = _carries(plant, effluent_port, _EFFLUENT_PORT)
+    treated_Q = treated.Q if has_treated else jnp.zeros_like(treated.Q)
     eqi, bod_average = _bypass_bod_correction(
-        solution.t, eqi, treated.Q, treated.C, bypassed.Q, bypassed.C, model, f_P
+        solution.t, eqi, treated_Q, treated.C, bypassed.Q, bypassed.C, model, f_P
     )
     return eqi, {**averages, "BOD": bod_average}
 

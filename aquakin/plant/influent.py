@@ -129,8 +129,15 @@ def _declared_for(model: CompiledModel, units: dict) -> dict:
 def _refuse_T_on_other_scale(T, units: dict | None, owner: str) -> None:
     """Refuse an influent temperature on the other scale from the one it is
     declared in: Celsius when ``units["T"]`` says so, else kelvin, the scale the
-    plant holds temperatures in. A traced value is not checked."""
-    celsius = temperature_scale((units or {}).get("T", "")) == "celsius"
+    plant holds temperatures in. A declared unit on neither scale is refused by
+    name, before its number is judged. A traced value is not checked."""
+    declared = (units or {}).get("T", "K")
+    if temperature_scale(declared) is None:
+        raise ValueError(
+            f"{owner} units give T in {declared!r}, which is not a temperature unit aquakin "
+            "reads; give T in 'K' or 'degC'."
+        )
+    celsius = temperature_scale(declared) == "celsius"
     what = f"{owner} T" if celsius else f"{owner} T, without units={{'T': 'degC'}},"
     refuse_temperature_on_other_scale(T, "celsius" if celsius else "kelvin", what=what)
 
@@ -1645,6 +1652,21 @@ class InfluentExpression:
             The switch times, unsorted, shape ``(n,)``.
         """
         return jnp.concatenate([fn.switch_times(values) for fn in self._expressions])
+
+    def repeating_switches(self, values: Mapping[str, ArrayLike] | None = None) -> jnp.ndarray:
+        """The feed's switches that repeat
+        (:meth:`~aquakin.core.time_expr.TimeExpression.repeating_switches`), as
+        :meth:`switch_times` searches and reads them: rows of a time and a
+        period, shape ``(n, 2)``."""
+        return jnp.concatenate([fn.repeating_switches(values) for fn in self._expressions])
+
+    def unlocated_switches(self) -> list[str]:
+        """The feed's expressions that switch at a time a solve cannot find
+        (:attr:`~aquakin.core.time_expr.ClockSwitches.unlocated`)."""
+        assert self.composition is not None, "__post_init__ makes it a dict"
+        written = [self.Q, *([] if self.T is None else [self.T]), *self.composition.values()]
+        pairs = zip(written, self._expressions, strict=True)
+        return [str(text) for text, fn in pairs if fn.unlocated_switches]
 
     def at(self, t: jnp.ndarray, values: Mapping[str, ArrayLike] | None = None) -> Stream:
         """Return the influent :class:`Stream` at time ``t``.

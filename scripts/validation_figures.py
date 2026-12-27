@@ -333,9 +333,11 @@ def comammox_kinetics():
     return fig
 
 
-def fit_label(fit, names) -> str:
-    """``name = value ± s.e.`` of each fitted parameter, for a legend."""
-    std = getattr(fit, "params_named_std", None) or {}
+def fit_label(fit, names, std=None) -> str:
+    """``name = value ± s.d.`` of each fitted parameter, for a legend. ``std`` by name
+    replaces the fit's own standard deviations: a fit with a stated noise takes them
+    from ``fit_uncertainty``, widened by the misfit as on the pages."""
+    std = std or getattr(fit, "params_named_std", None) or {}
     bound = getattr(fit, "at_bound", None) or {}
     parts = []
     for name in names:
@@ -407,6 +409,7 @@ def asm3_koch_batch():
 )
 def asm3_koch_calibration():
     v = validation_module("test_asm3_koch_batch")
+    widened = validation_module("fit_uncertainty").standard_deviations
     model = aquakin.load_model("asm3")
     fig, axes = plt.subplots(1, 3, figsize=(9.6, 3.2))
     for ax, name in zip(axes, ("fig2_left", "fig2_right", "fig3"), strict=True):
@@ -415,7 +418,8 @@ def asm3_koch_calibration():
         td, yd = np.array(case["data"]).T
         t = np.linspace(0.0, td[-1] - case["pulse"], 200)[1:]
         ax.plot(t + case["pulse"], v.fitted_uptake(model, result, t), **CALIBRATED,
-                label=f"fit to these data, {KOCH_TITLES[name].split(',')[0]}: " + fit_label(result, case["free"]))
+                label=f"fit to these data, {KOCH_TITLES[name].split(',')[0]}: "
+                + fit_label(result, case["free"], widened(result)))
         ax.errorbar(td, yd, label="measured", **MEASURED)
         ax.set(xlabel="time (d)", ylabel="O₂ uptake (g O₂/m³/d)")
         ax.set_title(KOCH_TITLES[name], fontsize=9)
@@ -433,13 +437,15 @@ def asm3_koch_calibration():
 )
 def asm3_biop_anaerobic():
     v = validation_module("test_asm3_biop_rieger_calibration")
+    widened = validation_module("fit_uncertainty").standard_deviations
     model = aquakin.load_model("asm3_biop")
     t = np.linspace(0.0, 0.25 - v.DOSE_TIME, 120)[1:]
     curves = [(model.default_parameters(), SHIPPED, "aquakin, shipped defaults (Rieger's Table 4)")]
     for free in (("qPHA",), ("qPHA", "YPO4", "KSS_PAO")):
         result, _ = v.calibration_check(model, free)
         style = CALIBRATED if len(free) == 1 else {**CALIBRATED, "color": "#7fb77e"}
-        curves.append((result.params, style, "fit to these data: " + fit_label(result, free)))
+        label = "fit to these data: " + fit_label(result, free, widened(result))
+        curves.append((result.params, style, label))
     fig, axes = plt.subplots(1, 2, figsize=(8.4, 3.4))
     for params, style, label in curves:
         course = v.anaerobic_course(model, params, t)

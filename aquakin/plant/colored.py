@@ -40,6 +40,7 @@ this manager only builds the machinery when asked.
 
 from __future__ import annotations
 
+import functools
 import itertools
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -51,8 +52,9 @@ import numpy as np
 from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import NEWTON_TOL_FACTOR, build_implicit_solver, default_atol
+from aquakin.integrate.pattern_miss import PatternedJacobian
 from aquakin.plant.coupling import CouplingAware
-from aquakin.plant.input_times import input_sample_times, switch_times
+from aquakin.plant.input_times import input_sample_times, repeating_switches, switch_times
 from aquakin.plant.signal_bus import signals_published, signals_required
 from aquakin.plant.units import SignalFlowUnit, SignalProducer, StateSensor, unit_model
 from aquakin.plant.wiring_pattern import wiring_pattern
@@ -223,10 +225,14 @@ def signal_coupling_pattern(plant) -> np.ndarray:
 def _times_inputs_change(plant: Plant, params, t0: float, count: int = 3) -> list[float]:
     """Up to ``count`` times after ``t0`` between which the plant's inputs change:
     points inside the intervals of its records' samples and its schedules'
-    switches, and one after the last."""
+    switches (the next two of one that repeats), and one after the last."""
     records = input_sample_times(plant)
     parts = [] if records is None else [records]
     parts += switch_times(plant, params)
+    for rows in repeating_switches(plant, params):
+        at, period = np.asarray(rows)[np.isfinite(rows).all(axis=1)].T
+        following = at + (np.floor((t0 - at) / period) + 1.0) * period
+        parts += [following, following + period]
     if not parts:
         return []
     marks = np.unique(np.concatenate([np.asarray(p, dtype=float) for p in parts]))
@@ -237,6 +243,14 @@ def _times_inputs_change(plant: Plant, params, t0: float, count: int = 3) -> lis
     inside = 0.5 * (ends[:-1] + ends[1:])
     pick = np.unique(np.linspace(0, inside.size - 1, count).astype(int))
     return [float(t) for t in inside[pick]]
+
+
+def _state_label(plant: Plant, index: int) -> str:
+    """Entry ``index`` of the backward pass's state, the plant's with time last, in words."""
+    if index >= plant._total_state_size:
+        return "the time"
+    positions = plant._named_positions().items()
+    return next(f"{u}.{n}" for u, names in positions for n, i in names.items() if i == index)
 
 
 class ColoredJacobianManager:
@@ -676,8 +690,10 @@ class ColoredJacobianManager:
 
         # ``builder`` is applied later in the backward to the real (traced) f/y;
         # it closes over the concrete ``rf`` (seed/coloring/pattern) built above.
-        def builder(f, y):
-            return materialize_colored_jacobian(rf, f, y)
+        builder = PatternedJacobian(
+            functools.partial(materialize_colored_jacobian, rf),
+            functools.partial(_state_label, plant),
+        )
 
         # ``rf`` is cached too: it is reused as the *forward* solve's root finder
         # so the adjoint's forward pass can color its per-step Jacobian as well.

@@ -545,6 +545,52 @@ def test_an_empty_holding_volume_limits_the_draw_and_reports_it(
     assert "ran empty: 11" in report.summary()
 
 
+@pytest.mark.parametrize("saves", [3, 7, 541])
+def test_the_holding_volumes_totals_do_not_depend_on_the_saves(make_small_sbr_plant, saves):
+    """One 27 s cycle saved 3, 7 and 541 times. Half full and fed 50 m3, the
+    volume runs empty in the 5 s fill: 30 m3 less its dead 0.6 m3, and the 5 s of
+    inflow, reach the tank of the 50 m3 it asks for. Nearly full and fed 108 m3, it
+    never runs short: what is not drawn (50 m3) or held (6 m3 more) overflows."""
+    from aquakin.plant import storage_report
+
+    t = jnp.linspace(0.0, 27.0, saves)
+    for plant, overflow, shortfall in (
+        (make_small_sbr_plant("storage"), 0.0, 50.0 - (30.0 - 0.6) - 5.0 * 50.0 / 27.0),
+        (make_small_sbr_plant("storage", Q=4.0, storage_initial_fraction=0.9), 108.0 - 50.0 - 6.0, 0.0),
+    ):
+        sol = plant.solve(t_span=(0.0, 27.0), t_eval=t, rtol=1e-8, atol=1e-10)
+        report = storage_report(plant, sol, "sbr")
+        assert report.overflow_volume == pytest.approx(overflow, rel=1e-5)
+        assert report.shortfall_volume == pytest.approx(shortfall, rel=1e-5)
+        assert report.t.shape == report.level.shape == (saves,) and report.notes == ()
+
+
+def test_a_waste_draw_counts_in_what_the_tank_received(make_small_sbr_plant):
+    """1 m3/s wasted for the 2 s idle phase leaves the tank 2 m3 lower, not the
+    holding volume 2 m3 short."""
+    from aquakin.plant import SBRPhase, storage_report
+
+    phases = [SBRPhase("fill", 5.0, feed=True), SBRPhase("react", 10.0, mixed=True), SBRPhase("settle", 5.0, settle=True),
+              SBRPhase("decant", 5.0, decant=True), SBRPhase("idle", 2.0, waste=True)]
+    plant = make_small_sbr_plant("storage", phases=phases, waste_flow=1.0)
+    sol = plant.solve(t_span=(0.0, 27.0), t_eval=jnp.linspace(0.0, 27.0, 5), rtol=1e-8, atol=1e-10)
+    report = storage_report(plant, sol, "sbr")
+    assert report.shortfall_volume == pytest.approx(50.0 - (30.0 - 0.6) - 5.0 * 50.0 / 27.0, rel=1e-5)
+
+
+def test_a_poorly_sampled_inflow_is_no_overflow_when_the_level_was_low(make_small_sbr_plant):
+    """The inflow is at its peak at each of the three saves, so trapezoids over them
+    double it; the volume is never near full, so nothing overflowed."""
+    from aquakin.plant import storage_report
+
+    plant = make_small_sbr_plant("storage", Q="1 + cos(2*pi*t/13.5)", storage_initial_fraction=0.1, feed_flow=2.0)
+    coarse = plant.solve(t_span=(0.0, 27.0), t_eval=jnp.linspace(0.0, 27.0, 3), rtol=1e-8, atol=1e-10)
+    report = storage_report(plant, coarse, "sbr")
+    assert report.level.max() < 40.0 and report.overflow_volume == 0.0
+    (note,) = report.notes
+    assert note.startswith("overflow taken as zero") and note in report.summary()
+
+
 def test_the_storage_report_refuses_an_sbr_without_a_holding_volume(make_small_sbr_plant):
     from aquakin.plant import storage_report
 

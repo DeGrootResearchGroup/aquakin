@@ -1263,6 +1263,231 @@ def test_one_click_moves_every_unit_on_another_model_to_the_forms(tmp_path):
         ed.worker.stop()
 
 
+def test_a_clarifier_settles_the_organism_its_new_model_adds(tmp_path):
+    """Moved by the form's own model choice, or brought along with the units
+    wired to it; either is one edit Undo reverses."""
+    units = {
+        "tank": {"kind": "cstr", "model": "asm3_2step", "volume": 1000.0,
+                 "conditions": {"T": 293.15}},
+        "settler": {"kind": "ideal_clarifier", "model": "asm3_2step", "underflow_Q": 100.0,
+                    "particulate_species": ["XS", "XH", "XAOB", "XNOB"]},
+    }  # fmt: skip
+    spec = {"format": 2, "name": "p", "options": {"time_unit": "d"},
+            "models": {"asm3_2step": {"source": "shipped"}}, "units": units,
+            "connections": ["tank.out -> settler.inlet"]}
+    path = tmp_path / "flowsheet.yaml"
+    path.write_text(yaml.safe_dump(spec))
+    server = get_server(name="aquakin-ui-solids-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=path)
+    before, after = ["XS", "XH", "XAOB", "XNOB"], {"XS", "XH", "XAOB", "XNOB", "XAMX"}
+
+    def solids():
+        return ed.doc.units["settler"].settings["particulate_species"]
+
+    def choose(unit):
+        ed.on_select({"nodes": [unit], "edges": []})
+        rows = ed.state.sel_rows
+        i = next(i for i, r in enumerate(rows) if r["key"] == "model")
+        ed.reshape_form(rows, i, "asm3_2step_anammox")
+
+    try:
+        choose("settler")
+        assert set(solids()) == after  # XI, XSTO and XSS, not settled before, stay out
+        shown = next(r for r in ed.state.sel_rows if r["key"] == "particulate_species")
+        assert set(shown["value"]) == after
+        ed.undo()
+        assert solids() == before and ed.doc.units["settler"].settings["model"] == "asm3_2step"
+
+        choose("tank")
+        ed.use_model("asm3_2step", "asm3_2step_anammox")
+        assert set(solids()) == after
+        ed.undo()
+        assert solids() == before
+    finally:
+        ed.worker.stop()
+
+
+def test_a_change_of_model_lists_the_names_it_keeps_for_something_else(tmp_path):
+    """The feed's SNO is nitrate in ASM1 and nitric oxide in the N2O model, and its
+    SALK changes unit in ASM3; a name no moved unit uses is not listed."""
+    from aquakin_ui.kept_names import undo_model_change
+
+    units = {
+        "feed": {"kind": "influent", "model": "asm1", "Q": 1000.0,
+                 "composition": {"SS": 100.0, "SNO": 3.0}},
+        "tank": {"kind": "cstr", "model": "asm1", "volume": 500.0, "conditions": {"T": 293.15}},
+    }  # fmt: skip
+    spec = {"format": 2, "name": "p", "options": {"time_unit": "d"},
+            "models": {"asm1": {"source": "shipped"}}, "units": units,
+            "connections": ["feed.out -> tank.inlet"]}
+    path = tmp_path / "flowsheet.yaml"
+    path.write_text(yaml.safe_dump(spec))
+    server = get_server(name="aquakin-ui-kept-names-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=path)
+
+    def choose(model):
+        ed.on_select({"nodes": ["tank"], "edges": []})
+        rows = ed.state.sel_rows
+        ed.reshape_form(rows, next(i for i, r in enumerate(rows) if r["key"] == "model"), model)
+
+    try:
+        choose("asmn_n2o")
+        assert not ed.state.kept_names_open  # the tank itself names none
+        ed.use_model("asm1", "asmn_n2o")
+        [sno] = ed.state.kept_names
+        assert ed.state.kept_names_open and (sno["name"], sno["used"]) == ("SNO", ["feed: composition"])
+        assert "Nitric oxide" in sno["new"]["description"]
+        assert (ed.state.kept_old, ed.state.kept_new) == ("asm1", "asmn_n2o")
+
+        undo_model_change(ed)
+        assert not ed.state.kept_names_open
+        assert ed.doc.units["feed"].settings["model"] == "asm1"
+        ed.worker.refuse["kept_species"] = "the worker stopped"
+        ed.use_model("asm1", "asmn_n2o")
+        assert not ed.state.kept_names_open
+        assert ed.state.message == (
+            "could not compare the species of asm1 and asmn_n2o: the worker stopped")
+        del ed.worker.refuse["kept_species"]
+        ed.undo()
+        choose("asm3")
+        ed.use_model("asm1", "asm3")
+        assert ed.state.kept_names == []  # asm3 has no SNO, and the feed no SALK
+        assert not ed.state.kept_names_open
+        ed.undo()
+        feed = ed.doc.units["feed"].settings
+        ed.doc.apply("feed", {**feed, "composition": {}, "series": "feed.csv"}, None)
+        ed.use_model("asm1", "asm3")
+        [salk] = ed.state.kept_names
+        assert (salk["old"]["unit"], salk["new"]["unit"]) == ("mol/m³", "kmol/m³")
+        assert salk["used"][0].startswith("feed: ")  # its table may have the column
+    finally:
+        ed.worker.stop()
+
+
+def test_a_change_of_models_undo_takes_back_that_edit_only(tmp_path):
+    """The list comes when the worker answers, and the page can be edited until then:
+    its button is offered while the change of model is still the last edit, and
+    nothing is listed for a change already undone."""
+    from aquakin_ui.kept_names import undo_model_change
+
+    units = {
+        "feed": {"kind": "influent", "model": "asm1", "Q": 1000.0,
+                 "composition": {"SS": 100.0, "SNO": 3.0}},
+        "tank": {"kind": "cstr", "model": "asm1", "volume": 500.0, "conditions": {"T": 293.15}},
+    }  # fmt: skip
+    spec = {"format": 2, "name": "p", "options": {"time_unit": "d"},
+            "models": {"asm1": {"source": "shipped"}}, "units": units,
+            "connections": ["feed.out -> tank.inlet"]}
+    path = tmp_path / "flowsheet.yaml"
+    path.write_text(yaml.safe_dump(spec))
+    server = get_server(name="aquakin-ui-kept-undo-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=path)
+    off_page, held = ed._off_page, []
+
+    def hold(work, done):
+        """Keep the comparison's answer until ``answer`` is called."""
+        held.append((work, done))
+
+    def change_model():
+        ed._off_page = hold
+        ed.on_select({"nodes": ["feed"], "edges": []})
+        rows = ed.state.sel_rows
+        i = next(i for i, r in enumerate(rows) if r["key"] == "model")
+        ed.reshape_form(rows, i, "asmn_n2o")
+        ed._off_page = off_page
+
+    def answer():
+        for work, done in held:
+            done(work())
+        held.clear()
+
+    def edit_volume(value):
+        ed._remember()
+        ed.doc.apply("tank", {**ed.doc.units["tank"].settings, "volume": value}, None)
+
+    def now():
+        return ed.doc.units["feed"].settings["model"], ed.doc.units["tank"].settings["volume"]
+
+    try:
+        change_model()  # answered at once: the button takes it back
+        answer()
+        assert ed.state.kept_names_open and ed.state.kept_can_undo
+        undo_model_change(ed)
+        assert now() == ("asm1", 500.0)
+
+        change_model()  # another edit before the answer: listed, without the button
+        edit_volume(900.0)
+        answer()
+        assert ed.state.kept_names_open and not ed.state.kept_can_undo
+        ed.state.kept_names_open = False
+        ed.undo()
+        ed.undo()
+
+        edit_volume(900.0)  # undone before the answer: nothing to list
+        change_model()
+        ed.undo()
+        answer()
+        assert not ed.state.kept_names_open and now() == ("asm1", 900.0)
+
+        change_model()  # the feed moved on before the answer: the list is not about it
+        ed._remember()
+        ed.doc.apply("feed", {**ed.doc.units["feed"].settings, "model": "asm3"}, None)
+        answer()
+        assert not ed.state.kept_names_open
+        ed.undo()
+        ed.undo()
+
+        change_model()  # an edit while the list is open (from another window)
+        answer()
+        edit_volume(700.0)
+        undo_model_change(ed)
+        assert now() == ("asmn_n2o", 700.0) and not ed.state.kept_names_open
+        assert "edited since" in ed.state.message
+    finally:
+        ed.worker.stop()
+
+
+def test_a_name_is_found_in_a_setting_as_a_word():
+    from aquakin_ui.kept_names import names_in
+
+    assert names_in({"SNO": 3.0}, "SNO") and names_in(["SS", "SNO"], "SNO")
+    assert names_in("2*[SNO] + 1", "SNO") and names_in({"law": ["[SNO]"]}, "SNO")
+    assert not names_in({"SNO2": 3.0, "a": "xSNO"}, "SNO") and not names_in(3.0, "SNO")
+
+
+def test_a_clarifier_counts_its_models_solids_once(tmp_path):
+    """Placed on ASM2d, or moved there from ASM1, it takes ASM2d's own TSS factors,
+    the solids state at 0."""
+    spec = {"format": 2, "name": "p", "options": {"time_unit": "d"},
+            "models": {"asm2d": {"source": "shipped"}},
+            "units": {"tank": {"kind": "cstr", "model": "asm2d", "volume": 1000.0,
+                               "conditions": {"T": 293.15}}}}
+    path = tmp_path / "flowsheet.yaml"
+    path.write_text(yaml.safe_dump(spec))
+    server = get_server(name="aquakin-ui-factors-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=path)
+    expected = {"XI": 0.75, "XS": 0.75, "XH": 0.9, "XPAO": 0.9, "XPP": 3.23, "XPHA": 0.6,
+                "XAUT": 0.9, "XTSS": 0.0, "XMeOH": 1.0, "XMeP": 1.0}  # fmt: skip
+
+    def given(unit):
+        settings = ed.doc.units[unit].settings
+        return settings.get("tss_factors"), settings.get("tss_factors_per_model_unit")
+
+    try:
+        ed.on_dropped({"kind": "clarifier", "position": {"x": 0, "y": 0}})
+        placed = ed.state.selected
+        assert given(placed) == (expected, True)
+        ed.use_model("asm2d", "asm1")
+        assert given(placed) == (
+            {"XI": 0.75, "XS": 0.75, "XB_H": 0.75, "XB_A": 0.75, "XP": 0.75, "XND": 0.0}, False)
+        ed.doc.apply(placed, {"model": "asm1"}, None)  # as placed on ASM1
+        ed.use_model("asm1", "asm2d")
+        assert given(placed) == (expected, True)
+    finally:
+        ed.worker.stop()
+
+
+
 def test_naming_a_stream_in_the_form_is_an_edit_studies_see(tmp_path):
     """Apply gives the tank's outlet the name, which the spec and the study
     dialog's choices then carry; a name already taken is refused at its field;

@@ -83,6 +83,8 @@ not in the model **raises** a clear `ValueError` at construction (it does *not*
 silently drop it — the old, contradictory behaviour that under-settled without
 warning). So a non-ASM1 model must name its own `settling_species` /
 `particulate_species` / `tss_species` rather than rely on the ASM1 defaults.
+The error ends with the lists and factors to pass on that model, from
+`plant/species_hints.py` (the `advice=` of the two helpers): give a new unit's too.
 **A model that tracks its TSS as a state (the species it declares `lumped_tss`,
 read through `_constants.lumped_tss_state`, never by name) takes its settler `tss_factors` from `_constants.lumped_tss_weights`**
 (solved from the stoichiometry: each particulate at its `iTSS` factor, the TSS
@@ -91,7 +93,7 @@ state at 0), as `build_a2o`, `build_bsm1` (unless given `tss_species`) and
 `tss_factors.get(sp, 1.0)` fallback otherwise adds COD, g P and the TSS state
 together into the TSS that sets the settling velocity. **A builder passes the
 Takács settler `_constants.lumped_tss_settler_factors` with
-`tss_factors_per_model_unit=True`**: those factors are g TSS per model unit of
+`tss_factors_per_model_unit=True`** (`settler_tss_factors` gives both for any model; the editor reads them from `model_info`'s `settler_tss`, a Model tab save from `species_references`): those factors are g TSS per model unit of
 each species (per mol for a precipitate), so a further per-gram unit
 conversion would be wrong and the audit would report the species as assumed to
 be in g/m3. A shipped composition

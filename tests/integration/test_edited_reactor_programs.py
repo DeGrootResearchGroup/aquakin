@@ -1,0 +1,254 @@
+"""An edit of a reactor's public settings must not reach another reactor (#2052).
+
+Reactors of one model and equal settings share compiled programs, so a program is
+keyed on what it was compiled from. A geometry or a condition grid that no longer
+matches the reactor's attributes would otherwise be stored under the edited
+values, and served to a reactor built correctly with them.
+"""
+
+import copy
+
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+import aquakin
+from aquakin.integrate import _cache
+
+SETTINGS = aquakin.SolverSettings(rtol=1e-8)
+#: A lamp of triangular profile over 5 nodes, and one of 5 unequal nodes.
+LAMP = aquakin.SpatialConditions(fields={"f": jnp.asarray([0.0, 4.0, 0.0, 0.0, 0.0])})
+PROFILE = aquakin.SpatialConditions(fields={"f": jnp.asarray([1.0, 4.0, 4.0, 4.0, 1.0])})
+UNIFORM = aquakin.SpatialConditions.uniform(f=1.0)
+
+
+@pytest.fixture(autouse=True)
+def empty_cache(monkeypatch):
+    """No program of another test: the first solve here compiles its own."""
+    monkeypatch.setattr(_cache, "_SOLVER_CACHE", {})
+
+
+@pytest.fixture(scope="module")
+def decay():
+    """First-order decay of A at ``0.1 f`` per unit time."""
+    return aquakin.load_model_from_file("tests/fixtures/dose_decay.yaml")
+
+
+def _pfr(model, conditions, length=5.0):
+    return aquakin.PlugFlowReactor(model, conditions, 3, length, 0.5, settings=SETTINGS)
+
+
+def _outlet(reactor):
+    return float(reactor.solve(jnp.array([1.0, 0.0])).C[-1, 0])
+
+
+def _decayed(conditions, length=5.0):
+    """The plug-flow outlet in closed form: ``exp(-k ∫f dx / u)``."""
+    f = np.asarray(conditions.fields["f"])
+    return np.exp(-0.1 / 0.5 * np.trapezoid(f, np.linspace(0.0, length, f.size)))
+
+
+def _sensitivity(reactor, *args):
+    names = [reactor.model.parameters[0]]
+    _, S = reactor.solve_sensitivity(
+        jnp.array([1.0, 0.0]), *args, params=reactor.model.default_parameters(), sens_params=names)
+    return np.asarray(S)
+
+
+@pytest.mark.parametrize(
+    "name, value", [("length", 8.0), ("velocity", 0.25), ("conditions", PROFILE), ("conditions", UNIFORM)])
+def test_an_edit_of_a_plug_flow_reactor_is_used(decay, name, value):
+    """After a solve and a sensitivity solve at the old value."""
+    built = {"conditions": LAMP, "length": 5.0, "velocity": 0.5}
+
+    def reactor(**given):
+        given = built | given
+        return aquakin.PlugFlowReactor(
+            decay, given["conditions"], 3, given["length"], given["velocity"], settings=SETTINGS)
+
+    edited = reactor()
+    before = _outlet(edited), _sensitivity(edited)
+    setattr(edited, name, value)
+    new = reactor(**{name: value})
+    assert _outlet(edited) == _outlet(new) != before[0]
+    np.testing.assert_array_equal(_sensitivity(edited), _sensitivity(new))
+
+
+def test_an_edited_length_does_not_reach_a_new_plug_flow_reactor(decay):
+    edited = _pfr(decay, LAMP)
+    _outlet(edited)
+    edited.length = 8.0
+    _outlet(edited)
+    assert _outlet(_pfr(decay, LAMP, 8.0)) == pytest.approx(_decayed(LAMP, 8.0), rel=1e-6)
+
+
+def test_assigned_uniform_conditions_do_not_reach_a_new_plug_flow_reactor(decay):
+    """The program of an edited reactor takes its conditions as uniform; a new
+    reactor built with a profile must not be given it."""
+    edited = _pfr(decay, PROFILE)
+    edited.conditions = UNIFORM
+    assert _outlet(edited) == pytest.approx(np.exp(-1.0), rel=1e-6)
+    assert _outlet(_pfr(decay, PROFILE)) == pytest.approx(_decayed(PROFILE), rel=1e-6)
+
+
+def _dispersed(model, conditions=UNIFORM):
+    return aquakin.DispersedFlowReactor(
+        model, conditions, aquakin.AxialGeometry(5.0, 20), 0.5, dispersion=0.2, inlet={"A": 1.0},
+        settings=SETTINGS)
+
+
+def _tanks(model, conditions=UNIFORM):
+    return aquakin.TanksInSeries(model, conditions, 4, 10.0, inlet={"A": 1.0}, settings=SETTINGS)
+
+
+def _biofilm(model, **given):
+    return aquakin.BiofilmReactor(
+        model, UNIFORM, **{"n_layers": 3, "thickness": 1e-3, "area_per_volume": 100.0,
+                           "diffusivity": 2e-2, "boundary_layer": 1e-4, "feed": jnp.array([1.0, 0.0]),
+                           "dilution_rate": 1.0, **given}, settings=SETTINGS)
+
+
+@pytest.mark.parametrize(
+    "build, name, value",
+    [(_dispersed, name, value) for name, value in (
+        ("length", 8.0), ("velocity", 1.0), ("geometry", aquakin.AxialGeometry(8.0, 20)), ("grid", None))]
+    + [(_tanks, "grid", None)]
+    + [(_biofilm, name, value) for name, value in (
+        ("n_layers", 4), ("thickness", 2e-3), ("boundary_layer", 2e-4), ("soluble_mask", None))],
+)
+def test_an_edit_the_grid_would_not_follow_is_refused(decay, build, name, value):
+    reactor = build(decay)
+    old = getattr(reactor, name)
+    with pytest.raises(AttributeError, match=rf"{type(reactor).__name__}\.{name} is fixed when the "
+                       rf"reactor is built.*Build a new reactor with the {name} you want"):
+        setattr(reactor, name, value)
+    assert getattr(reactor, name) is old
+
+
+@pytest.mark.parametrize("build, n", [(_dispersed, 20), (_tanks, 4)])
+def test_conditions_assigned_are_checked_as_those_given_to_the_constructor(decay, build, n):
+    """One location or one per cell, and both are used."""
+    three = aquakin.SpatialConditions(fields={"f": jnp.asarray([1.0, 4.0, 4.0])})
+    each = aquakin.SpatialConditions(fields={"f": jnp.linspace(1.0, 4.0, n)})
+    message = rf"conditions must have 1 location or one per cell \({n}\), got 3"
+    with pytest.raises(ValueError, match=message):
+        build(decay, three)
+    edited = build(decay)
+
+    def outlet(r):
+        return float(r.steady_state().C[0, 0])
+
+    before = outlet(edited)
+    with pytest.raises(ValueError, match=message):
+        edited.conditions = three
+    assert outlet(edited) == before
+    edited.conditions = each
+    assert outlet(edited) == outlet(build(decay, each)) < before
+
+
+def test_an_edited_residence_time_is_used(decay):
+    def outlets(r):
+        span = (0.0, 15.0)
+        return float(r.solve(jnp.zeros(2), span).C[-1, 0]), _sensitivity(r, span)
+
+    edited, new = _tanks(decay), aquakin.TanksInSeries(
+        decay, UNIFORM, 4, 20.0, inlet={"A": 1.0}, settings=SETTINGS)
+    before = outlets(edited)
+    edited.residence_time = 20.0
+    after, right = outlets(edited), outlets(new)
+    assert after[0] == right[0] != before[0]
+    np.testing.assert_array_equal(after[1], right[1])
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [("area_per_volume", 1000.0), ("dilution_rate", 0.5), ("clamp_bulk", True), ("packing_fraction", 0.1)])
+def test_an_edit_of_a_biofilm_reactor_after_a_solve_is_used(decay, name, value):
+    """``packing_fraction`` caps the solids a layer forms, here the product."""
+    given = {"max_density": 5.0} if name == "packing_fraction" else {}
+
+    def answers(r):
+        span = (0.0, 5.0)
+        return float(r.solve(jnp.array([1.0, 0.0]), span).C[-1, 1]), _sensitivity(r, span)
+
+    edited = _biofilm(decay, **given)
+    before = answers(edited)
+    setattr(edited, name, value)
+    after, right = answers(edited), answers(_biofilm(decay, **{**given, name: value}))
+    assert after[0] == right[0] != before[0]
+    np.testing.assert_array_equal(after[1], right[1])
+
+
+def test_a_dilution_rate_assigned_before_the_first_solve_is_used(simple_model):
+    """The bulk of a biofilm reactor with no film exchange to speak of is a stirred
+    tank, so its dilution rate sets the steady concentration."""
+    model = simple_model
+
+    def reactor(rate):
+        return aquakin.BiofilmReactor(
+            model, model.default_conditions(), n_layers=3, thickness=1e-3, area_per_volume=100.0,
+            diffusivity=2e-2, boundary_layer=1e-4, feed=jnp.array([1.0, 0.0]), dilution_rate=rate,
+            settings=SETTINGS)
+
+    def bulk(r):
+        return float(r.solve(jnp.array([0.5, 0.0]), (0.0, 30.0)).C[-1, 0])
+
+    right = bulk(reactor(5.0e4))
+    for built_with in (1.0e3, 0.0):
+        edited = reactor(built_with)
+        edited.dilution_rate = 5.0e4
+        assert bulk(edited) == right
+    assert abs(bulk(reactor(1.0e3)) - right) > 0.01
+
+
+@pytest.mark.parametrize("solved_first", [False, True])
+@pytest.mark.parametrize("mask", [[True, False], [False, True], [False, False]])
+def test_an_assigned_fixed_mask_is_used(decay, mask, solved_first):
+    """Before and after a solve and a sensitivity solve: the answer is that of a
+    reactor built with the mask, and holding a species fixed changes it."""
+
+    def answers(r):
+        span = (0.0, 5.0)
+        return np.asarray(r.solve(jnp.array([1.0, 0.1]), span).profile), _sensitivity(r, span)
+
+    built_with = [True, True]
+    edited = _biofilm(decay, fixed_mask=jnp.array(built_with))
+    before = answers(_biofilm(decay, fixed_mask=jnp.array(built_with)))
+    if solved_first:
+        np.testing.assert_array_equal(answers(edited)[0], before[0])
+    edited.fixed_mask = mask
+    after, right = answers(edited), answers(_biofilm(decay, fixed_mask=jnp.array(mask)))
+    np.testing.assert_array_equal(after[0], right[0])
+    np.testing.assert_array_equal(after[1], right[1])
+    assert np.max(np.abs(after[0] - before[0])) > 1e-3
+    held = np.array(mask)
+    np.testing.assert_array_equal(after[0][..., held], np.broadcast_to([1.0, 0.1], after[0].shape)[..., held])
+
+
+def test_a_fixed_mask_of_the_wrong_shape_is_refused_when_assigned(decay):
+    reactor = _biofilm(decay)
+    old = reactor.fixed_mask
+    with pytest.raises(ValueError, match=r"fixed_mask must have shape \(2,\); got \(3,\)"):
+        reactor.fixed_mask = [True, False, False]
+    assert reactor.fixed_mask is old
+
+
+def test_a_copy_and_its_original_each_use_their_own_mask(decay):
+    """``copy.copy`` shares the compiled solves, so a mask assigned on the copy must
+    not be taken for one assigned on the original."""
+
+    def answers(r):
+        span = (0.0, 5.0)
+        return np.asarray(r.solve(jnp.array([1.0, 0.1]), span).profile), _sensitivity(r, span)
+
+    original = _biofilm(decay, fixed_mask=jnp.array([True, True]))
+    answers(original)
+    copied = copy.copy(original)
+    masks = {"copy": [False, True], "original": [False, False]}
+    copied.fixed_mask = masks["copy"]
+    of_copy = answers(copied)
+    original.fixed_mask = masks["original"]
+    for got, mask in ((of_copy, masks["copy"]), (answers(original), masks["original"]), (answers(copied), masks["copy"])):
+        right = answers(_biofilm(decay, fixed_mask=jnp.array(mask)))
+        np.testing.assert_array_equal(got[0], right[0])
+        np.testing.assert_array_equal(got[1], right[1])

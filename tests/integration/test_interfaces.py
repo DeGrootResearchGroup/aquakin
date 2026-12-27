@@ -8,6 +8,8 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.plant import ADM1DigesterUnit, CSTRUnit, Plant
+from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
 from aquakin.plant.translators import IdentityTranslator, apply_translator
 from tests.helpers import model_parameters
@@ -702,3 +704,97 @@ def test_coupling_pattern_covers_the_branches_the_nitrogen_contents_select(nets)
     live = np.abs(np.asarray(J)) > 0.0
     assert live[adm1.species_index["X_ch"], asm1.species_index["XB_H"]]
     assert not (live & ~P).any()
+
+
+def test_a_strict_translators_guard_is_not_tripped_by_its_pattern(nets):
+    """The pattern was found by trying random mixtures, some of which break the
+    limit that ``strict=True`` guards, so no plant with it could be solved (#2154)."""
+    from aquakin.plant.translators import translator_coupling_pattern
+
+    strict = translator_coupling_pattern(ASM1toADM1(*nets, strict=True))
+    np.testing.assert_array_equal(strict, translator_coupling_pattern(ASM1toADM1(*nets)))
+
+
+@pytest.mark.parametrize("make", [lambda a, d: ASM1toADM1(a, d), lambda a, d: ADM1toASM1(d, a)])
+def test_a_translators_pattern_is_that_of_its_derivatives(nets, make):
+    """The entries of the Jacobian over random mixtures, contents and pH are those
+    of the traced pattern: none missed, none added."""
+    from aquakin.plant.translators import translator_coupling_pattern
+
+    translator = make(*nets)
+    P = translator_coupling_pattern(translator)
+    source, target = translator.source_model, translator.target_model
+    C, ps, pt = (
+        np.maximum(np.abs(np.asarray(v)), 1e-3)
+        for v in (source.default_concentrations(), source.default_parameters(), target.default_parameters())
+    )
+    jacobian = jax.jit(
+        jax.jacfwd(lambda x, pH, ps, pt: translator.translate_with_parameters(x, ps, pt, digester_pH=pH))
+    )
+    rng = np.random.default_rng(0)
+    seen = np.zeros_like(P)
+    for _ in range(200):
+        x, a, b = (v * 10.0 ** rng.uniform(-w, w, v.size) for v, w in ((C, 2.0), (ps, 0.5), (pt, 0.5)))
+        seen |= np.abs(np.asarray(jacobian(x, rng.uniform(6.0, 8.0), a, b))) > 0.0
+    np.testing.assert_array_equal(seen, P)
+
+
+class _PlainNumberPH:
+    """A user's translator that reads the pH as a plain number and does not ask the
+    plant for one, so it is given ``None``: by keyword, since it has no default."""
+
+    def __init__(self, model):
+        self.source_model = self.target_model = model
+
+    def translate(self, C_source, digester_pH):
+        pH = 7.0 if digester_pH is None else float(digester_pH)
+        return C_source.at[0].add(10.0**-pH * C_source[1] if pH < 7.5 else 0.0)
+
+
+def test_a_translator_that_asks_for_no_ph_is_given_none(simple_model):
+    from aquakin.plant.translators import translator_coupling_pattern
+
+    expected = np.eye(simple_model.n_species, dtype=bool)
+    expected[0, 1] = True
+    np.testing.assert_array_equal(translator_coupling_pattern(_PlainNumberPH(simple_model)), expected)
+
+
+class _Spill:
+    """A user's translator with a branch no ordinary mixture reaches: above 1e8,
+    what is left of A goes to B."""
+
+    def __init__(self, model):
+        self.source_model = self.target_model = model
+
+    def translate(self, C_source, digester_pH=None):
+        over = jnp.maximum(C_source[0] - 1e8, 0.0)
+        return C_source.at[0].add(-over).at[1].add(over)
+
+
+def test_a_branch_that_trying_mixtures_would_miss_is_in_the_pattern(simple_model):
+    from aquakin.plant.translators import translator_coupling_pattern
+
+    expected = np.eye(simple_model.n_species, dtype=bool)
+    expected[1, 0] = True
+    np.testing.assert_array_equal(translator_coupling_pattern(_Spill(simple_model)), expected)
+
+
+@pytest.mark.slow
+def test_a_plant_with_a_strict_translator_solves_until_the_limit_is_broken(nets):
+    asm1, adm1 = nets
+    feed = {"SI": 30.0, "SS": 69.5, "XI": 2000.0, "XS": 8000.0, "XB_H": 3000.0, "SNH": 31.0, "SALK": 7.0}
+
+    def end(strict, nitrate):
+        plant = Plant("sludge", time_unit="d")
+        for name in ("t0", "t1"):
+            plant.add_unit(CSTRUnit(name, asm1, volume=100.0, input_port_names=["in"], conditions={"T": 293.15}))
+        plant.add_unit(ADM1DigesterUnit("dig", adm1, volume=3400.0))
+        plant.add_influent("feed", InfluentSeries.constant(asm1, {**feed, "SNO": nitrate}, Q=150.0), to="t0.in")
+        plant.connect("t0", "t1")
+        plant.connect("t1", "dig", translator=ASM1toADM1(asm1, adm1, strict=strict))
+        assert plant.colored_jacobian_decision()[0] == "colored"
+        return np.asarray(plant.solve((0.0, 2.0)).state[-1])
+
+    np.testing.assert_array_equal(end(True, 5.0), end(False, 5.0))
+    with pytest.raises(RuntimeError, match="electron-acceptor"):
+        end(True, 1e5)

@@ -21,6 +21,7 @@ from aquakin.plant.bsm import (
     build_bsm2,
     evaluate_bsm2,
 )
+from aquakin.plant.mixer import MixerUnit
 from aquakin.plant.results import PlantSolution
 
 
@@ -608,6 +609,9 @@ def test_bsm2_wrapper_on_held_states_scores_the_bypass_and_its_cost_index(bsm2_a
 
     plant = build_bsm2(bsm2_asm1, adm1, bypass=InfluentBypass(threshold=10000.0))
     plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1, T=BSM2_CONSTANT_INFLUENT_T))
+    # A unit of the user's on the way out.
+    plant.add_unit(MixerUnit("outfall", ["in"], bsm2_asm1))
+    plant.connect("effluent_mix.out", "outfall.in")
     params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
     t = jnp.asarray([0.0, 0.5, 1.0])
@@ -639,6 +643,56 @@ def test_bsm2_wrapper_on_held_states_scores_the_bypass_and_its_cost_index(bsm2_a
     load = jnp.trapezoid(bod_load(treated, 0.25) + bod_load(bypassed, 0.65), t)
     flow = jnp.trapezoid(treated.Q + bypassed.Q, t)
     assert ev.effluent["BOD"] == pytest.approx(float(load / flow), rel=1e-10)
+
+    # The same water further on is scored the same.
+    further = evaluate_bsm2(plant, sol, params, effluent_port="outfall.out")
+    assert further.effluent["BOD"] == pytest.approx(ev.effluent["BOD"], rel=1e-12)
+    assert further.eqi == pytest.approx(ev.eqi, rel=1e-12)
+
+    # A named port is scored as the stream it is: the treated overflow alone holds
+    # no bypassed sewage, and the bypass alone is all sewage.
+    weights = {"COD": 1.0, "BOD": 2.0, "TSS": 2.0, "TKN": 30.0, "SNO": 10.0}
+    for port, stream, factor in (("settler.overflow", treated, 0.25), ("bypass_split.bypass", bypassed, 0.65)):
+        alone = evaluate_bsm2(plant, sol, params, effluent_port=port)
+        flow = jnp.trapezoid(stream.Q, t)
+        bod = float(jnp.trapezoid(bod_load(stream, factor), t) / flow)
+        # The averages take each interval's mean flow times its mean concentration, not
+        # the trapezoid of the product: 1e-8 apart where both change by about 1 %.
+        assert alone.effluent["BOD"] == pytest.approx(bod, rel=1e-6)
+        load = sum(w * alone.effluent[k] for k, w in weights.items()) * float(flow) * 1e-3
+        assert alone.eqi == pytest.approx(load, rel=1e-6)
+
+
+def test_the_bypassed_flow_is_followed_through_the_plants_connections():
+    """What a port carries comes from the wiring, not its name: a storm tank on the
+    bypass holds bypassed water only, and the treated overflow holds none."""
+    from types import SimpleNamespace
+
+    from aquakin.plant.bsm.evaluation import _carries
+
+    def link(from_unit, from_port, to_unit):
+        return SimpleNamespace(from_unit=from_unit, from_port=from_port, to_unit=to_unit)
+
+    plant = SimpleNamespace(connections=[
+        link(None, "feed", "bypass_split"),
+        link("bypass_split", "to_plant", "settler"),
+        link("bypass_split", "bypass", "storm_tank"),
+        link("storm_tank", "out", "effluent_mix"),
+        link("settler", "overflow", "effluent_mix"),
+        link("effluent_mix", "out", "outfall"),
+    ])
+    carried = {
+        port: [_carries(plant, port, source) for source in ("settler.overflow", "bypass_split.bypass")]
+        for port in ("settler.overflow", "bypass_split.bypass", "storm_tank.out", "effluent_mix.out", "outfall.out", "bypass_split.to_plant")
+    }
+    assert carried == {
+        "settler.overflow": [True, False],
+        "bypass_split.bypass": [False, True],
+        "storm_tank.out": [False, True],
+        "effluent_mix.out": [True, True],
+        "outfall.out": [True, True],
+        "bypass_split.to_plant": [False, False],
+    }
 
 
 def test_the_settings_given_reach_the_bsm2_evaluation(bsm2_asm1, adm1):
