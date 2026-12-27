@@ -718,7 +718,7 @@ Merged after 7f04cbf1, or still to merge, and so not in it yet. Take each entry 
 fragment that is in `main`:
 
 - In the queue on 27 December: #2199. Waiting for a click: #2210, #2212 (the Upgrading page).
-- Being tested: #1964, #2185 (#2095, #2084), #2193 (#2076, #2158, #2064), #2196, #2210,
+- Being tested: #1964, #2185 (#2095, #2084), SS's pull request (#2158, #2064), #2196, #2210,
   #2211 (#2062, #2077), #2212 (the Upgrading page).
 - Waiting for #1964: #1966, AO's refusals (#2103, #2192, #2194), ZZ's limits (#2046, #2035)
   and warnings (#1947, #1949, #1951), #2037.
@@ -762,8 +762,7 @@ Required before the release (26 December):
   (after #2126; #2156).
 - From the owner's answers of the afternoon of 27 December, each to be checked against
   its fragment when it merges:
-  - *Fixed:* a derivative by a concentration of exactly zero was half its value
-    (#2076); `solve_sensitivity` controlled no error for a parameter whose value is 0
+  - *Fixed:* `solve_sensitivity` controlled no error for a parameter whose value is 0
     (#2158); exported unit states carried the names of other species (#2084); the best
     of several candidate designs could be missed when its numbers are very small (#2081
     item 2);
@@ -918,6 +917,17 @@ merges. Those in 0.6.0 too say so, or are the first six.
   - Do: use `rtol=1e-9` or looser (the default is 1e-6), or
     `persistent_newton=True`. A small `dtmax` does not help.
 
+- **#2076, a derivative by a concentration that is exactly 0 is wrong.** The slope of the
+  rates there comes out at half its value. In 0.6.0 too (SS ran it: 0.278 where 0.556 is
+  right). The results of a solve are not affected.
+  - Who: `jax.grad`, `jax.jacfwd` or `solve_sensitivity` for the sensitivity to an organism
+    or substance that starts at exactly 0, or a fit of such a starting amount. In one tank
+    without nitrifiers, the sensitivity of ammonia to their seed was -8 where -124 is right.
+  - Notice: no message, and all the gradient methods agree with each other.
+  - Do: start from a very small amount instead of 0, for example 1e-9.
+  - For us: the cure in #2193 is right for the derivative, but made `steady_state()` of a
+    digester fed only acetate jump to a soured state, true and stable, where every solve
+    and 0.6.0 stay healthy. It waits for the next version.
 - **#2198, `steady_state()` can return a washed-out plant although the plant itself settles
   as a healthy one.** New since 0.6.0 (AI ran both): there the plant of the example really
   washed out, in the long solve too. Here the long solve is healthy and `steady_state()` is
@@ -955,7 +965,7 @@ Texts by AB, who ran both faults and both ways round them (27 December).
 1. #2203, from an outside contributor (fixes #2201): reviewed and right; it waits only for
    the release.
 2. #2081 item 1, #2145, #2075's code, #2098's refusal, #2100 step 2, QQ's
-   `profile-limits`.
+   `profile-limits`, #2076 (#2193).
 3. #2175, then the order agreed before: #2136, the rest of #1627 step 3, #2137, the rest
    of #1985, #2135.
 

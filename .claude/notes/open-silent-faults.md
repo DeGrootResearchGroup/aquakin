@@ -20,7 +20,7 @@ reported, mostly on 26 December.
 | #2084 | Anyone who exports a clarifier's, delay's or chlorine tank's state. The columns carry wrong species names | AF, `fix-unit-state-columns`, done | column names |
 | #2081 items 1, 2 | A design with very small numbers. A broken limit is called feasible | AG, `design-relative-tolerances`, done | some designs |
 | #1994, #1993 | A digester cooler than its feed gets negative heating, and a plain tank on `adm1` is mixed twice | MM, done in two versions; #2012 decides which | energy, OCI |
-| #2076 | A derivative by a concentration of exactly zero is halved | SS, unit tests pass, the rest to be run | gradients at zero |
+| #2076 | A derivative by a concentration of exactly zero is halved | SS, #2193, after 0.7.0: it sent `steady_state()` of a digester to a soured state | gradients at zero |
 | #1972, #1980 | The editor's Model tab shows other values than the run uses, or an edit there has no effect | AB, tested; #1980 comes after #1966 | the editor only |
 
 ## B. No fix is written, and a refusal or a warning would be small: 0.7.0 if a session is free, else note it
