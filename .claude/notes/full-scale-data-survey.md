@@ -54,5 +54,10 @@ Points to keep if a case is taken up:
   fit, so do not drop those days without a plant log. Extract inputs and fitting
   data by script; an Aquasim file can hold the measured results too. adm1's
   ammonia inhibition is constant, so acclimatization would need a variant.
-- Stress tests held: Izzett et al. 1992 (`adm1-izzett-protocol.md`) and
-  Siegrist et al. 2002, Figs 9a (laboratory) and 10 (a full-scale shock load).
+- Laboratory stress tests, both done (results in `docs/vv_adm1.md`): Izzett et
+  al. 1992 (`adm1-izzett-protocol.md`) and Siegrist et al. 2002, Fig. 9a
+  (`adm1-siegrist-protocol.md`).
+- Siegrist et al. 2002, Fig. 10 (a full-scale shock load at Zürich-Glatt) cannot
+  be scored: the industrial waste's composition is not printed. On made-up data,
+  runs with the waste as sugar, protein or fat gave a highest acetate of 550, 700
+  and 310 g COD/m3, and a verdict could be reached in none of 16 cases.

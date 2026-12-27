@@ -37,8 +37,9 @@ from aquakin.core.time_expr import (
 )
 from aquakin.core.tracing import is_traced
 from aquakin.plant.streams import Stream, make_scalars
-from aquakin.utils.result_files import refuse_repeated, split_unit, standard_row
+from aquakin.utils.result_files import CSV_ENCODING, refuse_repeated, split_unit, standard_row
 from aquakin.utils.unit_convert import temperature_scale, units_match
+from aquakin.utils.unit_parse import refusal_hint
 from aquakin.utils.units import (
     check_time_unit,
     conversion_factor,
@@ -128,8 +129,15 @@ def _declared_for(model: CompiledModel, units: dict) -> dict:
 def _refuse_T_on_other_scale(T, units: dict | None, owner: str) -> None:
     """Refuse an influent temperature on the other scale from the one it is
     declared in: Celsius when ``units["T"]`` says so, else kelvin, the scale the
-    plant holds temperatures in. A traced value is not checked."""
-    celsius = temperature_scale((units or {}).get("T", "")) == "celsius"
+    plant holds temperatures in. A declared unit on neither scale is refused by
+    name, before its number is judged. A traced value is not checked."""
+    declared = (units or {}).get("T", "K")
+    if temperature_scale(declared) is None:
+        raise ValueError(
+            f"{owner} units give T in {declared!r}, which is not a temperature unit aquakin "
+            "reads; give T in 'K' or 'degC'."
+        )
+    celsius = temperature_scale(declared) == "celsius"
     what = f"{owner} T" if celsius else f"{owner} T, without units={{'T': 'degC'}},"
     refuse_temperature_on_other_scale(T, "celsius" if celsius else "kelvin", what=what)
 
@@ -169,6 +177,7 @@ def _check_declared_units(units: dict, model: CompiledModel) -> None:
             f"units declares {unreadable} in units that cannot be read: "
             + ", ".join(f"{k}={units[k]!r}" for k in unreadable)
             + ". Use e.g. 'd', 'm3/d', 'K', 'g_N/m3' or 'mg/L'."
+            + refusal_hint(" ".join(units[k] for k in unreadable))
         )
 
 
@@ -584,7 +593,7 @@ def read_influent_csv(
         states (``SNH [kg_N/m3]``) needs no entry here, whether the columns are
         read by name, by ``column_order`` or by ``column_map``; an entry that
         contradicts it is refused. So is a header whose unit cannot be read
-        (``Q [MLD]``, ``COD [mg/L as COD]``), unless the column's unit is given
+        (``Q [MGD]``, ``COD [mg/L as COD]``), unless the column's unit is given
         here.
 
     Returns
@@ -610,7 +619,7 @@ def read_influent_csv(
     if not p.is_file():
         raise FileNotFoundError(f"Influent file not found: {p}")
     series = _influent_from_text(
-        p.read_text(encoding="utf-8"),
+        p.read_text(encoding=CSV_ENCODING),
         model,
         column_order=column_order,
         column_map=column_map,
@@ -671,7 +680,7 @@ def influent_table_header(path: str | Path) -> list[str]:
     ValueError
         If the file is no table of named columns.
     """
-    header, _ = _parse_named_table(Path(path).read_text(encoding="utf-8"), None)
+    header, _ = _parse_named_table(Path(path).read_text(encoding=CSV_ENCODING), None)
     return header
 
 
@@ -705,7 +714,7 @@ def read_influent_table(path: str | Path, model: CompiledModel) -> InfluentSerie
     p = Path(path)
     if not p.is_file():
         raise FileNotFoundError(f"Influent table not found: {p}")
-    header, data = _parse_named_table(p.read_text(encoding="utf-8"), None)
+    header, data = _parse_named_table(p.read_text(encoding=CSV_ENCODING), None)
     for required in ("t", "Q"):
         if required not in header:
             raise ValueError(f"influent table {p} has no '{required}' column")
@@ -736,10 +745,12 @@ def read_influent_table(path: str | Path, model: CompiledModel) -> InfluentSerie
     return series
 
 
-def _influent_values(series: InfluentSeries) -> dict:
-    """A record's own values by name. The arrays are immutable, so they are kept
-    as they are, not copied."""
-    return {"t": series.t, "Q": series.Q, "C": series.C, "T": series.T}
+def _influent_values(feed: InfluentSeries | InfluentExpression) -> dict:
+    """An influent's own values by name. A record's arrays are immutable, so they
+    are kept as they are; a pattern's composition is copied."""
+    if isinstance(feed, InfluentExpression):
+        return {"composition": dict(feed.composition or {})}
+    return {"t": feed.t, "Q": feed.Q, "C": feed.C, "T": feed.T}
 
 
 def record_lab(feed: InfluentSeries | InfluentExpression, record: LabRecord):
@@ -757,39 +768,38 @@ def record_lab(feed: InfluentSeries | InfluentExpression, record: LabRecord):
         ``feed``.
     """
     feed._aquakin_lab = record
-    if isinstance(feed, InfluentSeries):
-        feed._aquakin_made = _influent_values(feed)
+    feed._aquakin_made = _influent_values(feed)
     return feed
 
 
-def made_as_recorded(series: InfluentSeries, *names: str) -> bool:
-    """Whether ``series`` still holds what its recorded source gave it.
+def made_as_recorded(feed: InfluentSeries | InfluentExpression, *names: str) -> bool:
+    """Whether ``feed`` still holds what its recorded source gave it.
 
-    A record is an ordinary object, so one read from a table or characterized
+    An influent is an ordinary object, so one read from a table or characterized
     from measurements can be edited (``feed.Q = 2 * feed.Q``) and is then no
-    longer what its source describes. A pattern is evaluated as it was built,
-    so it has no such question.
+    longer what its source describes.
 
     Parameters
     ----------
-    series : InfluentSeries
-        A record with a recorded source.
+    feed : InfluentSeries or InfluentExpression
+        An influent with a recorded source.
     *names : str
-        The values to compare (``"t"``, ``"Q"``, ``"C"``, ``"T"``). Default: all.
+        The values to compare: ``"t"``, ``"Q"``, ``"C"``, ``"T"`` of a record,
+        ``"composition"`` of a pattern. Default: all.
 
     Returns
     -------
     bool
     """
-    made, now = series._aquakin_made, _influent_values(series)
-    return made is not None and all(_same_array(made[k], now[k]) for k in names or made)
+    made, now = feed._aquakin_made, _influent_values(feed)
+    return made is not None and all(_same_values(made[k], now[k]) for k in names or made)
 
 
-def _same_array(a, b) -> bool:
+def _same_values(a, b) -> bool:
     if a is b:
         return True
-    if a is None or b is None:
-        return False
+    if a is None or b is None or isinstance(a, dict):
+        return a == b
     return np.array_equal(np.asarray(a), np.asarray(b))
 
 
@@ -1066,6 +1076,7 @@ def _stated_units(
             f"values are in the units they are read in, pass units={entry}; "
             f"if they are in others, name those there, or convert the column where the "
             f"quantity differs (mg NH4/L is not mg N/L)."
+            f"{refusal_hint(' '.join(str(stated[n]) for n in unread))}"
         )
     if "t" in units and not stated.get("Q") and "Q" not in given:
         units["Q"] = f"m3/{units['t']}"
@@ -1275,7 +1286,7 @@ def _in_lab_unit(role: str, values, unit: str | None, source: str):
         return values if factor in (None, 1.0) else values * factor
     raise ValueError(
         f"Influent source {source} has {role} in {unit!r}, which is not a unit it can be "
-        f"read in (its own is {working}); convert the column."
+        f"read in (its own is {working}); convert the column.{refusal_hint(unit)}"
     )
 
 
@@ -1440,6 +1451,8 @@ class InfluentExpression:
     _aquakin_lab: LabRecord | None = field(default=None, init=False, repr=False, compare=False)
     # As on InfluentSeries: the time_unit a spec's entry declared.
     _aquakin_clock: str | None = field(default=None, init=False, repr=False, compare=False)
+    # As on InfluentSeries: what the measurements gave it.
+    _aquakin_made: dict | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.composition = dict(self.composition or {})
@@ -1615,9 +1628,9 @@ class InfluentExpression:
         return dataclasses.replace(self, clock=time_unit)
 
     def switch_constants(self) -> frozenset[str]:
-        """The named constants a ``step`` call of the feed reads in its argument
-        (:attr:`~aquakin.core.time_expr.TimeExpression.step_constants`)."""
-        return frozenset().union(*(f.step_constants for f in self._expressions))
+        """The named constants that set when the feed switches or jumps
+        (:attr:`~aquakin.core.time_expr.TimeExpression.switch_constants`)."""
+        return frozenset().union(*(f.switch_constants for f in self._expressions))
 
     def switch_times(self, values: Mapping[str, ArrayLike] | None = None) -> jnp.ndarray:
         """The times at which the feed's ``step`` calls switch.

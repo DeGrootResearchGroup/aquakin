@@ -39,9 +39,10 @@ from aquakin.integrate.calibration.result import (
 from aquakin.integrate.experiment_design import (
     CandidateScore,
     ExperimentDesignResult,
-    _design_scale,
     _design_window,
+    _DesignBounds,
     _designed_experiments,
+    _DesignProgram,
     _slsqp_design,
     _start_design,
     _structure_key,
@@ -72,7 +73,8 @@ class DesignConfig:
         Initial concentrations to optimize, as ``{species: (lo, hi)}`` (every
         experiment) or ``{(experiment_index, species): (lo, hi)}``.
     max_iter : int
-        SLSQP iteration limit.
+        SLSQP iteration limit of each search, as for
+        :func:`aquakin.optimize_experiment`.
     tol : float
         SLSQP tolerance on the criterion, relative to its starting value.
     """
@@ -341,23 +343,24 @@ def _cached(key, setups, build):
 def _discrimination_program(setups, layout, criterion):
     """The compiled criterion of a design vector and its gradient.
 
-    The program takes ``(x, fitted, tobs, C0s, lo, span, conc_lo, conc_hi)``
+    The program takes ``(x, fitted, tobs, C0s, lo, span, conc_lo, conc_hi, gap)``
     and bakes in only what both setups' structure keys, the layout and the
     criterion fix, so a repeat call of the same structure compiles nothing (as
     :func:`aquakin.integrate.experiment_design._design_program` does).
 
     Returns
     -------
-    callable
+    _DesignProgram
         ``program(...) -> (value, gradient)`` with respect to ``x``.
     """
 
-    def value(x, fitted, tobs, C0s, lo, span, conc_lo, conc_hi):
-        tobs, C0s = layout.apply(x, tobs, C0s, lo, span, conc_lo, conc_hi)
+    def value(times, x, fitted, tobs, C0s, *bounds):
+        tobs = layout.times(times, tobs, _DesignBounds(*bounds))
+        C0s = layout.states(x, C0s, _DesignBounds(*bounds))
         return _discrimination_value(setups, fitted, tobs, C0s, criterion)
 
     def build():
-        return jax.jit(lambda x, *args: (value(x, *args), jax.jacfwd(value)(x, *args)))
+        return _DesignProgram.of(value)
 
     return _cached(("optimize_discrimination", layout, criterion), setups, build)
 
@@ -459,21 +462,16 @@ def optimize_discrimination(
         exps, window.ib, model, 0, design.optimize_times, window.time_bounds, window.gap
     )
     program = _discrimination_program(setups, layout, criterion)
-    bounds = (window.lo, window.span, conc_lo, conc_hi)
+    bounds = _DesignBounds(window.lo, window.span, conc_lo, conc_hi, window.gap)
     args = (_fitted(pair), setups[0].tobs, setups[0].C0, *bounds)
 
-    def value_and_grad(x):
-        return program(jnp.asarray(x), *args)
-
-    v0 = float(value_and_grad(x0)[0])
-    scale = _design_scale(v0, logarithmic=False)
-    x, res = _slsqp_design(
-        value_and_grad, x0, scale, -1.0, layout, window, design.max_iter, design.tol
-    )
-    tobs, C0s = layout.apply(jnp.asarray(x), setups[0].tobs, setups[0].C0, *bounds)
+    program = program.at(*args)
+    v0 = float(program(x0)[0])
+    x, res = _slsqp_design(program, x0, False, -1.0, layout, window, design.max_iter, design.tol)
+    tobs, C0s = layout.apply(jnp.asarray(x), setups[0].tobs, setups[0].C0, bounds)
     return ExperimentDesignResult(
         experiments=_designed_experiments(exps, 0, tobs, C0s),
-        value=float(value_and_grad(x)[0]),
+        value=float(program(x)[0]),
         initial_value=v0,
         success=bool(res.success),
         message=str(res.message),

@@ -22,6 +22,7 @@ dimensional audit of rate expressions in :mod:`aquakin.utils.units`.
 
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import dataclass
 from fractions import Fraction
@@ -95,7 +96,7 @@ DIMENSIONLESS = Dimension()
 # The SI prefixes a mass or an amount of substance may carry, and their factors.
 # Micro is written ``u``; the micro sign (U+00B5) and the Greek mu (U+03BC) are
 # rewritten to it before parsing.
-_PREFIXES = {"k": 1.0e3, "m": 1.0e-3, "u": 1.0e-6}
+_PREFIXES = {"k": 1.0e3, "m": 1.0e-3, "u": 1.0e-6, "n": 1.0e-9}
 # The base symbols that take every prefix in ``_PREFIXES``.
 _PREFIXED_BASES = ("g", "mol")
 _PREFIXED_SYMBOLS = {
@@ -121,7 +122,71 @@ _SCALED_SYMBOLS = {
     "kL": ("L", Fraction(1000)),
     "ML": ("L", Fraction(10**6)),
     "ms": ("s", Fraction(1, 1000)),
+    "dL": ("L", Fraction(1, 10)),
+    "hL": ("L", Fraction(100)),
+    "hPa": ("Pa", Fraction(100)),
+    "kPa": ("Pa", Fraction(1000)),
+    "MPa": ("Pa", Fraction(10**6)),
+    "mbar": ("bar", Fraction(1, 1000)),
+    "mJ": ("J", Fraction(1, 1000)),
+    "kJ": ("J", Fraction(1000)),
+    "MJ": ("J", Fraction(10**6)),
 }
+# Units read only as a whole word, each with the symbols it stands for: a time
+# spelled out, a litre in lower case, a power and the few others written as one
+# word. Whole words, so that none can be found inside another: were ``l`` a
+# symbol like ``L``, ``dl`` would read as a day times a litre. A word comes before
+# the symbols, so ``mbar`` is a millibar, not a metre times a bar.
+_SPELLINGS = {
+    "s": ("sec", "secs", "second", "seconds"),
+    "min": ("mins", "minute", "minutes"),
+    "h": ("hr", "hrs", "hour", "hours"),
+    "d": ("day", "days"),
+    "L": ("l",),
+    "mL": ("ml",),
+    "uL": ("ul",),
+    "dL": ("dL", "dl"),
+    "hL": ("hL", "hl"),
+    **{symbol: (symbol,) for symbol in ("hPa", "kPa", "MPa", "mbar", "J", "mJ", "kJ", "MJ")},
+}
+_WORDS: dict[str, dict[str, int]] = {
+    **{word: {symbol: 1} for symbol, words in _SPELLINGS.items() for word in words},
+    "MLD": {"ML": 1, "d": -1},
+    "nM": {"nmol": 1, "L": -1},
+    **{f"{k}W": {f"{k}J": 1, "s": -1} for k in ("", "m", "k", "M")},
+    **{f"{k}Wh": {f"{k}J": 1, "s": -1, "h": 1} for k in ("", "k", "M")},
+}
+# Words refused, by how each starts, with what to write instead: they differ from a
+# common unit only in the case of a letter, so a slip would be a factor of a
+# billion, or another quantity, without a word.
+_REFUSED = {
+    "Mg": "'Mg' is not read, being so close to 'mg': write '1000 kg' for a megagram (a tonne)",
+    "mS": "'mS' is not read, being so close to 'ms' (a millisecond), and aquakin has no unit "
+    "of conductivity",
+}
+_REFUSED_RE = re.compile(r"(?<![A-Za-z0-9_^.])(Mg(?![a-z])|mS(?![A-Za-z]))")
+
+
+def refusal_hint(text: str) -> str:
+    """What to write for a unit refused as too close to another, to end a message with.
+
+    Parameters
+    ----------
+    text : str
+        The unit string that could not be read.
+
+    Returns
+    -------
+    str
+        A sentence after a space (``" 'Mg' is not read, ..."``), or ``""``.
+    """
+    found = _REFUSED_RE.search(text)
+    return f" {_REFUSED[found.group(1)]}." if found else ""
+
+
+#: Those words, longest first.
+UNIT_WORDS = sorted(_WORDS, key=len, reverse=True)
+_WORD_UNIT_RE = re.compile(f"({'|'.join(UNIT_WORDS)})" + r"(?:\^?([+-]?\d+)|\^([+-]?\d+\.\d+))?")
 # The prefixed molarities, by the amount symbol each one's ``M`` becomes.
 _PREFIXED_MOLARITY = {"M": "mol", "mM": "mmol", "uM": "umol"}
 
@@ -146,6 +211,22 @@ def unit_base(token: str) -> str:
     return _PREFIXED_SYMBOLS.get(token, _SCALED_SYMBOLS.get(token, (token, 1.0)))[0]
 
 
+def spelled_out(text: str) -> bool:
+    """Whether a unit string is one of the words read for a symbol (``"hours"`` for ``h``).
+
+    Parameters
+    ----------
+    text : str
+        A unit string.
+
+    Returns
+    -------
+    bool
+        ``False`` for a symbol, a product of units, or a string that is no unit.
+    """
+    return text.strip() in _WORDS
+
+
 _MICRO_SPELLINGS = str.maketrans({"\u00b5": "u", "\u03bc": "u"})
 
 # Unit symbols that may carry an exponent (a trailing signed integer, e.g. ``m3``
@@ -154,7 +235,18 @@ _MICRO_SPELLINGS = str.maketrans({"\u00b5": "u", "\u03bc": "u"})
 # ``dm`` (decimetre) over ``d`` (day). ``M`` is molarity and is normalized to
 # ``mol/L`` after parsing.
 UNIT_SYMBOLS = sorted(
-    [*_PREFIXED_SYMBOLS, *_PREFIXED_BASES, *_SCALED_SYMBOLS, "min", "bar", "Pa", "dm", "m", "L"]
+    [
+        *_PREFIXED_SYMBOLS,
+        *_PREFIXED_BASES,
+        *(s for s in _SCALED_SYMBOLS if s not in _WORDS),
+        "min",
+        "bar",
+        "atm",
+        "Pa",
+        "dm",
+        "m",
+        "L",
+    ]
     + ["d", "s", "h", *_PREFIXED_MOLARITY, "K"],
     key=len,
     reverse=True,
@@ -221,6 +313,12 @@ def _tokenize_word(word: str) -> Dimension | None:
     """
     if _NUMBER_RE.match(word):
         return DIMENSIONLESS
+    spelled = _WORD_UNIT_RE.fullmatch(word)
+    if spelled is not None:
+        name, whole, part = spelled.groups()
+        return Dimension(_WORDS[name]) ** Fraction(whole or part or 1)
+    if _REFUSED_RE.match(word):
+        return None
     d: dict = {}
     pos = 0
     n = len(word)
@@ -276,8 +374,10 @@ def parse_units(text: str) -> Dimension | None:
         A unit string in any of the shipped dialects, e.g. ``"g_COD/m3"``,
         ``"1/d"``, ``"M-1 s-1"``, ``"m3/(g_COD*d)"``, ``"gO2^0.5/m/d"``,
         ``"mol/L"``, ``"mol/dm3"``, ``"umol/L"``. A mass or an amount of
-        substance takes the prefix ``k``, ``m`` or micro (``u``, or either
-        ``µ`` character). An exponent may be a trailing integer
+        substance takes the prefix ``k``, ``m``, ``n`` or micro (``u``, or either
+        ``µ`` character). A time may be spelled out (``"1/day"``, ``"hours"``),
+        a litre written ``l``, and an energy or a power given in joules or watts
+        (``"kWh/m3"``); ``%`` is a hundredth. An exponent may be a trailing integer
         (``m3``), a caret (``m^3``) or ``**`` (``m**3``). The display form is
         accepted too: Unicode superscripts (``m³``) and the multiplication dot
         (``g_COD·m⁻³`` == ``g_COD*m-3``).
@@ -285,15 +385,20 @@ def parse_units(text: str) -> Dimension | None:
     Returns
     -------
     Dimension or None
-        The parsed dimension. ``"-"`` (or ``"1"``) is the dimensionless
-        ``Dimension()``. A blank string, or any string this tolerant parser
-        cannot fully consume, returns ``None`` (treated as *unknown* / skipped by
-        the check) rather than raising.
+        The parsed dimension. ``"-"`` (or ``"1"``, ``"dimensionless"``,
+        ``"unitless"``, ``"none"``) is the dimensionless ``Dimension()``. A blank
+        string, or any string this tolerant parser cannot fully consume, returns
+        ``None`` (treated as *unknown* / skipped by the check) rather than raising.
     """
     parsed = parse_scaled_units(text)
     return None if parsed is None else parsed[0]
 
 
+# What a modeller writes for "no unit", besides a number.
+_PURE_NUMBER = {"-", "dimensionless", "unitless", "none"}
+
+
+@functools.lru_cache(maxsize=4096)
 def parse_scaled_units(text: str) -> tuple[Dimension, float] | None:
     """Parse a unit string into its dimension and the number it carries.
 
@@ -301,6 +406,10 @@ def parse_scaled_units(text: str) -> tuple[Dimension, float] | None:
     cubic metres a day, ``"1/(2 d)"`` half a per-day. :func:`parse_units` gives
     only the dimension (``m^3/d``); a conversion needs the number too, which is
     what this returns.
+
+    The result of each text is kept: a model's unit strings are read again on
+    many calls (:attr:`CompiledModel.time_unit`, the checks after a solve), and
+    the reading depends on the text alone.
 
     Parameters
     ----------
@@ -328,7 +437,7 @@ def parse_scaled_units(text: str) -> tuple[Dimension, float] | None:
     s = s.replace("·", "*").replace("⋅", "*").strip()
     if s == "":
         return None
-    if s == "-":
+    if s in _PURE_NUMBER:
         return DIMENSIONLESS, 1.0
     parsed = _parse_scaled_product(s)
     if parsed is None:
@@ -377,6 +486,13 @@ def _lex(s: str):
     while i < len(s):
         c = s[i]
         if c.isspace():
+            i += 1
+        elif c == "%":
+            # Its own word, or after a number ("7%"): "mol%" is no hundredth of a mole.
+            joined = i > 0 and s[i - 1] not in " ()/*" and not _NUMBER_RE.match(toks[-1])
+            if joined or s[i + 1 : i + 2] not in ("", " ", ")", "/", "*"):
+                return None
+            toks.append(c)
             i += 1
         elif c in "()/*":
             toks.append(c)
@@ -431,6 +547,8 @@ class _ProductParser:
         if t is None or t in ")/*":
             raise _ParseError("expected a unit word")
         self.pos += 1
+        if t == "%":
+            return DIMENSIONLESS, 0.01
         if _NUMBER_RE.match(t):
             # A number is dimensionless, but it scales the unit ("1000 m3/d").
             return DIMENSIONLESS, float(t)

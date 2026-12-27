@@ -440,13 +440,24 @@ reset:
   boundaries are static, so `jax.grad` stays finite through the solve, and the
   whole solve can be wrapped in `jax.jit`.
 - `cond_fn=lambda t, C, p: ...` fires when the scalar condition crosses zero (in
-  an optional `direction`: `-1` for downward only, `+1` for upward only). With a
-  `direction`, each crossing fires the event once, and it fires again only when
-  the condition has come back and crosses anew. Without one, the `apply` reset
-  must move the state off the threshold, or the event can fire again there. An
-  event cannot hold the state at a limit: a reset that puts it back on the
-  threshold acts once, and the state then goes on past it. This trigger is
-  located by a root find, so it is forward-simulation only.
+  an optional `direction`: `-1` for downward only, `+1` for upward only). Each
+  crossing fires the event once, and it fires again only when the condition has
+  come back and crosses anew. Without a `direction`, a state that starts exactly
+  on the threshold does not fire the event by leaving it. An event cannot hold
+  the state at a limit: a reset that puts it back on the threshold acts once, and
+  the state then goes on past it. This trigger is located by a root find, so it
+  is forward-simulation only. The solver looks at the condition at the end of
+  each of its steps:
+  - **A condition that crosses and crosses back within one step is missed.** Once
+    the reactor is quiet a step can be long. Cap it below the shortest crossing
+    you need, with `IntegratorConfig(dtmax=...)`; at the default order, more
+    `t_eval` points do not help.
+  - **Return a difference, not a comparison**: `C[i] - 0.5`, not `C[i] < 0.5`. A
+    condition that gives true or false fires at the end of the step it changes in,
+    and not where it changes.
+  - **With `order=5`**, a crossing is located less accurately than `rtol` asks,
+    because steps are longer and are interpolated at a lower order. Keep the
+    default order of 3, or set `dtmax`, where the time of a crossing matters.
 
 Set `terminal=True` to stop the solve when the event fires, and `apply=...` to
 reset the state. Event times (`at_times`, the `t` passed to `cond_fn` and

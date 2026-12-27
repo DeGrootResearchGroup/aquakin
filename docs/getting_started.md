@@ -131,6 +131,16 @@ value:
 feed = model.concentrations({"SS": 60.0, "SNH": 25.0}, base="zero")
 ```
 
+Concentrations are in the model's own units, which differ between models. Check
+alkalinity above all before you copy a composition from one
+model to another: `SALK` is in mol/m³ on `asm1` and in kmol/m³ (mol/L) on `asm2d`
+and `asm3`, so the same water is 7.0 on one and 0.007 on the other:
+
+```python
+print(model.units_of("SALK"), "|", aquakin.load_model("asm3").units_of("SALK"))
+# mol/m³ | kmol/m³
+```
+
 A plant's influent is built the same way, with its flow, by
 `model.influent({...}, Q=...)`, which also starts from zero
 ([Influents](influents.md)).

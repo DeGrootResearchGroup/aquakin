@@ -485,3 +485,71 @@ def test_an_expression_compiled_inside_a_trace_still_locates_its_switches():
 def test_the_constants_a_step_reads_are_known(text, expected):
     constants = dict.fromkeys(("dA", "ton", "w", "c"), 0.5)
     assert compile_time_expression(text, constants=constants).step_constants == expected
+
+
+# --- where a floor or a mod makes the expression jump (#1967) -----------------
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("mod(t, P)", {"P"}),
+        ("mod(t - s, 3)", {"s"}),
+        ("mod(t*s, P)", {"P", "s"}),
+        ("floor(t/P)", {"P"}),
+        ("sin(pi*floor(t/P)/2)", {"P"}),
+        ("1e-10*mod(t, P)", {"P"}),  # small beside 1, not beside itself
+        # Two calls: only the constants of the one that jumps.
+        ("sin(2*pi*mod(t, P)/P) + mod(t, R)", {"R"}),
+        ("mod(mod(t, P), R)", {"P", "R"}),
+        # The sides agree at one value of the constants only.
+        ("mod(t, P)*(P - 3)", {"P"}),
+        ("mod(t, P)*(P - R)", {"P"}),
+        ("sin(2*pi*mod(t, P)/R)", {"P"}),
+        ("max(mod(t, P) - 5, 0)", {"P"}),  # no jump until P passes 5
+        ("zero*mod(t, P)", {"P"}),
+        # A jump inside a window of time.
+        ("clip(t - 182, 0, 1)*clip(190 - t, 0, 1)*mod(t, P)", {"P"}),
+        # It cannot be told: not a number somewhere.
+        ("log(s - 10*P)*sin(2*pi*mod(t, P)/P)", {"P"}),
+        # The jump cancels: the derivative is right.
+        ("1 + sin(2*pi*mod(t, P)/P)", set()),
+        ("1e-10*sin(2*pi*mod(t, P)/P)", set()),
+        ("abs(mod(t, P) - P/2)", set()),
+        ("sin(2*pi*(t/P - floor(t/P)))", set()),
+        ("cos(2*pi*floor(t/P))", set()),
+        ("sin(2*pi*mod(t, P)/P) + cos(2*pi*mod(t, R)/R)", set()),
+        # No constant in the call, so nothing it sets moves.
+        ("s*mod(t, 1) + floor(t)", set()),
+        ("mod(t, 1) + mod(t, P)", {"P"}),
+        ("mod(t, 1) + sin(2*pi*mod(t, P)/P)", set()),
+        # Smooth, but refused: two calls that jump together and cancel.
+        ("mod(t, P)*(P - mod(t, P))", {"P"}),
+        ("floor(t/P)*P + mod(t, P)", {"P"}),
+    ],
+)
+def test_the_constants_that_set_a_jump_are_known(text, expected):
+    constants = {"P": 3.0, "R": 3.0, "s": 1.0, "zero": 0.0}
+    fn = compile_time_expression(text, constants=constants)
+    assert fn.jump_constants == fn.switch_constants == expected
+
+
+def test_an_expressions_switch_constants_are_those_of_its_steps_and_its_jumps():
+    fn = compile_time_expression("step(t - ton) + mod(t, P)", constants={"ton": 1.0, "P": 3.0})
+    assert (fn.step_constants, fn.jump_constants) == ({"ton"}, {"P"})
+    assert fn.switch_constants == {"ton", "P"}
+
+
+@pytest.mark.parametrize("text", ["sin(2*pi*mod(t, P)/P)", "mod(t, P)", "floor(t/P)"])
+def test_the_derivative_of_an_expressions_integral_is_right_only_without_a_jump(text):
+    """What is refused is what is wrong: the integral over 0 to 10 at P = 3, by
+    ``jax.grad`` and by a central difference."""
+    fn = compile_time_expression(text, constants={"P": 3.0})
+    t = (jnp.arange(200_000) + 0.5) * 5e-5
+
+    def integral(P):
+        return 10.0 * jnp.mean(fn(t, {"P": P}))
+
+    difference = (integral(3.001) - integral(2.999)) / 0.002
+    right = abs(float(jax.grad(integral)(3.0)) - float(difference)) < 0.01
+    assert right == (not fn.switch_constants)

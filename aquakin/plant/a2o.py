@@ -439,7 +439,11 @@ def build_a2o(
     Flowsheet (7 reactors): an anaerobic selector (2 tanks) → anoxic zone
     (2 tanks) → aerobic zone (3 tanks) → secondary clarifier, with the
     mixed-liquor internal recycle (aerobic → anoxic) and RAS (underflow →
-    anaerobic) closing the loop.
+    anaerobic) closing the loop. The two anaerobic and two anoxic tanks
+    (``anaer1``, ``anaer2``, ``anox1``, ``anox2``) are 750 m³ each, the three
+    aerobic tanks (``aer1`` to ``aer3``) 1333 m³ each, and the clarifier is
+    1500 m² by 4 m deep, whatever ``Q_avg`` is. To change one, assign it on the
+    plant built: ``plant.units["aer1"].volume = 2000.0``.
 
     Parameters
     ----------

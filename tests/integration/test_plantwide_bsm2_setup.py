@@ -280,7 +280,7 @@ def test_the_variant_models_conserve(plants):
         weights = np.array([comp.get(s, {}).get(q, 0.0) for s in core.species])
         np.testing.assert_allclose(S @ weights, 0.0, atol=1e-10)
     assert comp["XI"]["N"] == 0.06
-    assert plants[3].composition()["XI"]["N"] == 0.02
+    assert plants[3].composition()["XI"]["N"] == 0.04
 
 
 def test_a_gap_is_explained_only_by_a_run_that_removes_two_thirds_of_it():

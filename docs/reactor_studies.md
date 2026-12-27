@@ -27,6 +27,7 @@ study:
   observed: [O3]
   free: [fast.k1, slow.k2]
   estimate_sigma: true
+  use_priors: false                        # true adds the priors the model declares
 ```
 
 To load the model with a published parameter set, name it beside the model
@@ -39,10 +40,11 @@ and stores it that way. Each experiment starts from its `initial`
 concentrations (the model's defaults for the species it does not name). Its
 data table holds a `t` column and one column per observed species, in the
 model's units unless a header states another (`A [mmol/L]`, `t [min]`), which
-is converted as for a flowsheet study; the
-experiments are fitted together, sharing the parameters, and are named by their
-tables (`run1`, `run2`). The integrator settings are `rtol`, `atol`, `order`,
-`dtmax` and `max_steps` (see
+is converted as for a flowsheet study. `sigma` is in the unit of the columns
+(mmol/L there), one value or one per observed species; `initial` is always in
+the model's units. The experiments are fitted together, sharing the
+parameters, and are named by their tables (`run1`, `run2`). The
+integrator settings are `rtol`, `atol`, `order`, `dtmax` and `max_steps` (see
 [Choosing the integrator](reactors.md#choosing-the-integrator)), and
 `time_unit` gives the unit of the data's times when it is not the model's.
 
@@ -53,7 +55,7 @@ The results are those of a flowsheet study: the fit is saved as
 in columns such as `run1.O3`. A `profile` study takes one experiment. A
 `fisher` study's experiments give only their initial concentrations and, when
 they differ from the study's `t_obs`, their own sampling times (`t_obs`);
-`sigma` is the measurement error.
+`sigma` is the measurement error, in the model's units since there is no data.
 
 The study is stale once the model (with any model it `extends`), a data table
 or its settings change, and `check` names which. Freezing copies the model,

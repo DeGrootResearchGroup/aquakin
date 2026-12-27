@@ -236,10 +236,10 @@ _FIELDS = {
         "Integrator",
         "The tolerances and step settings of the study's time integration; each left "
         "out keeps the default. rtol and atol are the tolerances, order the integrator's "
-        "(3 or 5), factormax the largest step growth, dtmax the largest step, max_steps "
-        "the step budget (raise it for a long run) and adjoint_max_steps the step "
-        "buffer of a fit's gradient. A forward sensitivity takes rtol, atol, factormax, "
-        "dtmax and max_steps. colored_jacobian (auto, true or false) chooses whether the "
+        "(3 or 5), factormax the largest step growth, dtmax the largest step (not in a "
+        "fit or a reverse sensitivity), max_steps the step budget (raise it for a long run) "
+        "and adjoint_max_steps the step buffer of a fit's gradient. A forward sensitivity "
+        "takes rtol, atol, factormax, dtmax and max_steps. colored_jacobian (auto, true or false) chooses whether the "
         "implicit solver's Jacobian is built by graph colouring. Not for a steady state.",
         None,
     ),
@@ -294,7 +294,8 @@ _FIELDS = {
         "numbers",
         "Measurement error",
         "The standard deviation of each channel's measurements: one number for all, or "
-        "one per channel.",
+        "one per channel, each in the unit of its data column (the one its header states, "
+        "else the channel's own). Without data, it is in the channel's own unit.",
         None,
     ),
     "relative_sigma": (
@@ -373,7 +374,8 @@ _FIELDS = {
     "candidates": (
         "candidates",
         "Candidates",
-        "The sensor sets to rank, each named, with its channels and measurement error. "
+        "The sensor sets to rank, each named, with its channels and measurement error "
+        "(in each channel's own unit). "
         "A channel of your own is written as a weighted sum, "
         "'BOD5 = 0.65*[SS] + 0.65*[XS]'.",
         [],
@@ -726,7 +728,8 @@ def list_studies(project) -> list[dict]:
         ``"reactor"`` (a reactor study's model, else ``None``), ``"running"``
         (the run in progress, from whichever program, as
         :class:`~aquakin.study.StudyStatus` gives it, else ``None``),
-        ``"reasons"`` and ``"notes"``.
+        ``"reasons"``, ``"notes"`` and ``"warnings"`` (what the run warned
+        about, ``None`` when that was not recorded).
         An unreadable study's ``reasons`` holds why.
     """
     from aquakin.plant.errors import error_reply
@@ -751,6 +754,7 @@ def list_studies(project) -> list[dict]:
                 "running": status.running,
                 "reasons": status.reasons,
                 "notes": status.notes,
+                "warnings": status.warnings,
             }
         except Exception as exc:  # one broken study is listed as such, not the listing lost
             entry |= {
@@ -764,6 +768,7 @@ def list_studies(project) -> list[dict]:
                 "running": None,
                 "reasons": [error_reply(exc)["error"]],
                 "notes": [],
+                "warnings": None,
             }
         out.append(entry)
     return out
@@ -788,7 +793,7 @@ def study_results(path) -> dict:
     dict
         ``{"kind", "files"}`` (the result file names), the study's standing as
         :func:`~aquakin.study.check_study` gives it (``"state"``,
-        ``"has_results"``, ``"reasons"``, ``"notes"``), ``"index"`` (the
+        ``"has_results"``, ``"reasons"``, ``"notes"``, ``"warnings"``), ``"index"`` (the
         results index: each table's columns, rows, time range and units), and
         what its kind's reader finds (``_READERS``). A ``simulate`` study gives
         ``"steady"``, and at a steady state ``"units"`` and per stream its
@@ -819,6 +824,7 @@ def study_results(path) -> dict:
         "has_results": status.has_results,
         "reasons": status.reasons,
         "notes": status.notes,
+        "warnings": status.warnings,
         "index": read_index(out, lambda: _index_inputs(folder, study)),
     }
     result.update(_reader(study.kind)(folder, study, out))

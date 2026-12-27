@@ -5,6 +5,7 @@ plant comes from a project folder written with ``Plant.to_spec``, with its ASM1
 a model file so an edit to it can be made.
 """
 
+import re
 import shutil
 
 import numpy as np
@@ -393,6 +394,12 @@ def test_a_live_study_goes_stale_and_says_why(project, monkeypatch):
     assert check_study(folder).reasons == ["model 'asm1_local' has changed"]
     model.write_text("model:\n  name: asm1_local\n  extends: asm1\n")
     assert check_study(folder).state == "fresh"
+    # The flowsheet's own value of a model's parameter (once called "the influent table").
+    edited = yaml.safe_load(original)
+    edited["models"]["asm1_local"]["parameters"] = {"muH": 5.0}
+    spec.write_text(yaml.safe_dump(edited))
+    assert "the flowsheet's parameter list for model 'asm1_local' is new" in check_study(folder).reasons
+    spec.write_text(original)
     # A new aquakin version is noted, not counted as stale.
     import aquakin.plant.spec as spec_module
 
@@ -830,11 +837,13 @@ def test_a_steady_state_simulation_saves_measured_channels(project):
                     "channels": ["TN", {"measure": "twice_SNH", "weights": {"SNH": 2}}],
                 },
                 {"stream": "tank"},
+                {"stream": "effluent", "channels": ["COD"]},  # beside the first's, not in its place
             ],
         },
     )
     run_study(folder)
     measured = read_named_values(folder / "results" / "measured.yaml")
+    assert set(measured["effluent"]) == {"TN", "twice_SNH", "COD"}
     final = read_named_values(folder / "results" / "final_state.yaml")["tank"]
     assert measured["effluent"]["twice_SNH"] == pytest.approx(2 * final["SNH"])
     assert measured["tank"]["SNH"] == pytest.approx(final["SNH"])  # every species
@@ -1001,6 +1010,18 @@ def test_missing_files_and_misuse_of_freeze_unfreeze_and_copy(project):
         copy_study(folder, "nodata")
 
 
+def test_a_study_is_frozen_by_a_relative_path_from_anywhere(project, monkeypatch):
+    """The snapshot's models were looked for in the folder it was run in, twice
+    over, unless that was the project's (#2067)."""
+    folder = _study(project, "relative", {"kind": "simulate", "streams": ["effluent"]})
+    monkeypatch.chdir(folder.parent)
+    freeze_study("relative")
+    assert (folder / "snapshot" / "models" / "asm1_local.yaml").is_file()
+    assert "models/asm1_local.yaml" in (folder / "snapshot" / "flowsheet.yaml").read_text()
+    run_study("relative")
+    assert check_study(folder).state == "fresh"
+
+
 def test_a_failed_freeze_leaves_no_snapshot(project):
     folder = _study(project, "freeze_fail", DYNAMIC)
     (folder / "snapshot").mkdir()  # left over from before
@@ -1080,6 +1101,7 @@ def test_a_json_run_streams_events_and_stops_on_cancel(project, monkeypatch):
         "has_results": True,
         "reasons": [],
         "notes": [],
+        "warnings": [],
     }
 
     code, events = run(folder, "--replace", cancel=True)
@@ -1436,24 +1458,167 @@ def _copy_project(fitted, tmp_path):
     return project, project / "studies" / "fit"
 
 
-def test_reactor_study_data_with_units_in_its_headers_is_converted(fitted_reactor, tmp_path):
-    """A data table whose headers state their unit (``A [mmol/L]``, as
-    ``Solution.to_csv`` writes them) is read in the model's mol/L: the fit is
-    the one the plain table gives. Such a table once had no column ``A``."""
-    from aquakin.study import read_trajectory
-
-    project, folder = _copy_project(fitted_reactor, tmp_path)
-    before = yaml.safe_load((folder / "results" / "fit.yaml").read_text())["fitted"]
-    for run in ("run1", "run2"):
+def _in_mmol(folder, runs=("run1", "run2")):
+    """Rewrite a reactor study's tables in mmol/L, as their headers then say."""
+    for run in runs:
         t, columns = read_trajectory(folder / f"{run}.csv")
         rows = [",".join(["t [s]", "A [mmol/L]", "B [mmol/L]"])]
         values = zip(t, columns["A"], columns["B"], strict=True)
         rows += [f"{float(ti)!r},{float(1e3 * a)!r},{float(1e3 * b)!r}" for ti, a, b in values]
         (folder / f"{run}.csv").write_text("\n".join(rows) + "\n")
+
+
+def _rewrite_study(folder, **settings):
+    path = folder / "study.yaml"
+    path.write_text(yaml.safe_dump({"study": {**yaml.safe_load(path.read_text())["study"], **settings}}))
+
+
+@pytest.mark.parametrize("sigma", [1e3 * NOISE, [1e3 * NOISE, 1e3 * NOISE]], ids=["one", "each"])
+def test_reactor_study_data_with_units_in_its_headers_is_converted(fitted_reactor, tmp_path, sigma):
+    """A data table whose headers state their unit (``A [mmol/L]``, as
+    ``Solution.to_csv`` writes them) is read in the model's mol/L, and so is the
+    measurement error given in it: the fit and its standard deviations are those
+    the plain table and error give (#2002). A posterior study re-enters that fit
+    with the same error: its loss there is the saved one."""
+    from aquakin.study import reactor
+    from aquakin.study.study import load_study
+
+    project, folder = _copy_project(fitted_reactor, tmp_path)
+    before = yaml.safe_load((folder / "results" / "fit.yaml").read_text())
+    _in_mmol(folder)
+    _rewrite_study(folder, sigma=sigma)
     run_study(folder, replace=True)
-    after = yaml.safe_load((folder / "results" / "fit.yaml").read_text())["fitted"]
-    for name, value in before.items():
-        assert after[name] == pytest.approx(value, rel=1e-6), name
+    after = yaml.safe_load((folder / "results" / "fit.yaml").read_text())
+    for name in before["fitted"]:
+        assert after["fitted"][name] == pytest.approx(before["fitted"][name], rel=1e-6), name
+        assert after["std"][name] == pytest.approx(before["std"][name], rel=1e-5), name
+    study = load_study(folder)
+    batch = reactor._set_up(folder, study, frozen=False)
+    start = aquakin.load_calibration(folder / "results").params
+    again, _ = reactor._fit(batch, folder, study, False, None, start)
+    assert float(again.loss) == pytest.approx(after["loss"], rel=1e-9)
+    for name, std in after["std"].items():
+        assert again.params_named_std[name] == pytest.approx(std, rel=1e-6), name
+
+
+def test_each_reactor_experiment_s_error_follows_its_own_table(fitted_reactor, tmp_path):
+    """Two tables in two units: the study's one ``sigma`` is in the unit of each."""
+    from aquakin.study import reactor
+    from aquakin.study.study import load_study
+
+    _, folder = _copy_project(fitted_reactor, tmp_path)
+    _in_mmol(folder, ["run1"])
+    study = load_study(folder)
+    model = reactor._set_up(folder, study, frozen=False).model
+    (_, first), _ = reactor._observations(folder, study, False, model)
+    in_mmol, in_mol = reactor._observed_sigma(folder, study, False, model)
+    np.testing.assert_allclose(in_mmol, [1e-3 * NOISE, 1e-3 * NOISE], rtol=1e-12)
+    assert in_mol == NOISE
+    assert np.max(first) < 2.0  # and the table itself is in mol/L
+
+
+@pytest.mark.parametrize("kind", ["calibrate", "profile"])
+def test_a_plant_study_s_error_is_converted_with_its_column(project, monkeypatch, kind):
+    """One channel in kg/m3 and one without a unit: the fit is given what
+    ``calibrate(observation_units=...)`` makes of the same data and errors."""
+    import aquakin.plant as plant_module
+    from aquakin.integrate.seam import _convert_observations
+
+    folder = project / "studies" / f"headed_{kind}"
+    _synthetic_data(project, folder, 4.0)
+    t, columns = read_trajectory(folder / "data.csv")
+    ammonia, solids = columns["effluent.SNH"], 1e-3 * columns["effluent.SS"]
+    rows = ["t [h],effluent.SNH,effluent.SS [kg/m3]"]
+    rows += [f"{24 * float(a)!r},{float(b)!r},{float(c)!r}" for a, b, c in zip(t, ammonia, solids, strict=True)]
+    (folder / "data.csv").write_text("\n".join(rows) + "\n")
+    extra = {"profile": "asm1_local.muH", "grid": [4.0]} if kind == "profile" else {}
+    study = {"kind": kind, **FIT, **extra, "sigma": [0.05, 5e-4]}
+    if kind == "profile":
+        study["free"] = ["asm1_local.muH", "asm1_local.KS"]
+    (folder / "study.yaml").write_text(yaml.safe_dump({"study": study}))
+    given = {}
+
+    class Stop(Exception):
+        pass
+
+    def fit(plant, observations, t_obs, free, **options):
+        given.update(options, observations=observations, t=t_obs)
+        raise Stop("given")
+
+    monkeypatch.setattr(plant_module, "calibrate_plant", fit)
+    monkeypatch.setattr(plant_module, "plant_profile_likelihood", fit)
+    with pytest.raises(Stop, match="given"):
+        run_study(folder)
+    observations, sigma = _convert_observations(
+        np.stack([ammonia, solids], axis=1), np.array([0.05, 5e-4]), np.array([1.0, 1e3])
+    )
+    np.testing.assert_allclose(given["sigma"], sigma, rtol=1e-12)
+    np.testing.assert_allclose(given["sigma"], [0.05, 0.5], rtol=1e-12)
+    np.testing.assert_allclose(given["observations"], observations, rtol=1e-12)
+    np.testing.assert_allclose(given["t"], t, rtol=1e-12)
+
+
+def _own_channel_study(project, column, channel="total = [SS] + 0*[XS]"):
+    """A fit of a channel of the user's own, 2 g/m3 written as 0.002 under
+    ``column``; the plant, the loaded study and its folder."""
+    from aquakin.study.simulate import study_plant
+    from aquakin.study.study import load_study
+
+    folder = project / "studies" / "own"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "data.csv").write_text(f"t,{column}\n0.5,0.002\n1.0,0.002\n")
+    observables = [{"stream": "effluent", "channels": [channel]}]
+    settings = {"kind": "calibrate", **FIT, "observables": observables, "sigma": 5e-4}
+    (folder / "study.yaml").write_text(yaml.safe_dump({"study": settings}))
+    study = load_study(folder)
+    return study_plant(folder, study).build(), study, folder
+
+
+def test_a_channel_of_the_users_own_is_converted_with_its_error(project):
+    """``total = [SS] + 0*[XS]`` is in the unit its terms share, as
+    ``calibrate(observation_units=...)`` has it: a column of it in kg/m3 was
+    read as g/m3, and any unit was accepted (#2002)."""
+    from aquakin.study.study import _data_units, _index_inputs, _observations, _observed_sigma
+
+    plant, study, folder = _own_channel_study(project, "effluent.total [kg/m3]")
+    _, observed, names = _observations(folder, study, plant)
+    assert names == ["effluent.total"]
+    np.testing.assert_allclose(observed, 2.0, rtol=1e-12)
+    np.testing.assert_allclose(_observed_sigma(folder, study, plant, names), [0.5], rtol=1e-12)
+    assert _data_units(study, plant)["effluent.total"] == "g_COD/m³"
+    _, shown = _index_inputs(folder, study).observations()  # the table beside the fit
+    np.testing.assert_allclose(shown["effluent.total"], 2.0, rtol=1e-12)
+
+
+def test_a_stream_the_plant_does_not_have_has_no_units(project):
+    """The fit itself then names the stream."""
+    from aquakin.study.study import _data_units, _Study
+
+    plant, study, _ = _own_channel_study(project, "effluent.total")
+    lost = _Study.model_validate(
+        {**study.model_dump(), "observables": [{"stream": "efluent", "channels": ["total = [SS]"]}]}
+    )
+    assert _data_units(lost, plant) == {"t": "d"}
+
+
+@pytest.mark.parametrize(
+    ("unit", "channel", "said"),
+    [
+        ("m3/d", "total = [SS] + 0*[XS]", "which cannot be converted into 'g_COD/m³'"),
+        ("nonsense", "total = [SS] + 0*[XS]", "states the unit 'nonsense', which cannot be read"),
+        ("g/m3", "total = [SS] + [SALK]", "'effluent.total' has no known unit to convert it into"),
+    ],
+)
+def test_a_unit_that_means_nothing_for_an_own_channel_is_refused(project, unit, channel, said):
+    """The last adds COD to alkalinity in mol/m3, so it has no unit: its
+    values are read as they stand under a header without one."""
+    from aquakin.study.study import _observations
+
+    plant, study, folder = _own_channel_study(project, f"effluent.total [{unit}]", channel)
+    with pytest.raises(StudyError, match=re.escape(said)):
+        _observations(folder, study, plant)
+    plant, study, folder = _own_channel_study(project, "effluent.total", channel)
+    np.testing.assert_array_equal(_observations(folder, study, plant)[1], [[0.002], [0.002]])
 
 
 def test_a_reactor_calibration_study_recovers_its_parameters(fitted_reactor):
@@ -2198,8 +2363,10 @@ def test_a_calibrations_charts_are_its_fit_against_its_data(fitted_plant):
         column = chart["channel"]
         channel = column.split(".", 1)[1]
         expected = fit_chart("effluent", channel, (fitted["t"], fitted["columns"][column]),
-                             (data["t"], data["columns"][column]))
+                             (data["t"], data["columns"][column]),
+                             unit={"SNH": "g_N/m³", "SS": "g_COD/m³"}[channel], clock="d")
         assert chart["svg"] == to_svg(expected)
+        assert expected.title == f"effluent {channel} ({expected.y.unit})"
         # the five data points, and the legend's
         assert chart["svg"].count('class="ak-chart-dot"') == 6
 
@@ -2237,7 +2404,9 @@ def test_a_profiles_and_a_posteriors_charts(fitted_plant, tmp_path):
     (folder / "study.yaml").write_text(yaml.safe_dump({"study": study}))
     run_study(folder)
     table = read_table(folder / "results" / "profile.csv")
-    delta = yaml.safe_load((folder / "results" / "profile.yaml").read_text()).get("delta", 1.92)
+    summary = yaml.safe_load((folder / "results" / "profile.yaml").read_text())
+    delta = summary["delta"]
+    assert delta == 1.92 and summary["level"] == pytest.approx(0.95, abs=1e-4)
     (chart,) = study_charts(folder)
     assert chart == {
         "channel": "asm1_local.muH",
@@ -2603,6 +2772,23 @@ def test_a_plant_calibration_studys_saved_fit_records_its_units(fitted_plant):
     assert fit["units"]["time"] == {"asm1_local": "d"}
 
 
+@pytest.mark.parametrize(("delta", "level"), [(None, 0.95), (1.353, 0.9), (3.317, 0.99), (0.0, 0.0)])
+def test_a_profile_records_the_level_its_threshold_stands_for(tmp_path, delta, level):
+    """Half the chi-square quantile of one degree of freedom, 1.353 at 90 %."""
+    from types import SimpleNamespace
+
+    from aquakin.study.analysis import _write_profile_files
+
+    study = SimpleNamespace(profile="m.k", delta=delta)
+    profile = SimpleNamespace(
+        grid=[1.0, 2.0], loss=np.array([0.0, 3.0]), delta_loss=np.array([0.0, 3.0]),
+        ci=(None, 1.5), mle=1.0, delta=1.92 if delta is None else delta,
+    )
+    _write_profile_files(tmp_path, study, profile)
+    summary = yaml.safe_load((tmp_path / "profile.yaml").read_text())
+    assert summary["level"] == pytest.approx(level, abs=2e-4)
+
+
 def test_a_profile_study_takes_and_records_the_fits_own_threshold(tmp_path):
     """With an estimated noise and no ``delta`` the summary holds the 95 % threshold
     of these data, above 1.92, which the chart draws. Such a study run before the
@@ -2620,6 +2806,7 @@ def test_a_profile_study_takes_and_records_the_fits_own_threshold(tmp_path):
     run_study(folder)
     summary = yaml.safe_load((folder / "results" / "profile.yaml").read_text())
     assert 1.92 < summary["delta"] < 2.5
+    assert summary["level"] == 0.95  # whatever rise the fit needs for it
 
     def fingerprint(**changes):
         settings = {k: v for k, v in {**study, **changes}.items() if v is not None}

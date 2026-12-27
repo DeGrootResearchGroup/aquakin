@@ -726,6 +726,7 @@ _BLOCKED = "model_dialog_references.some(r => r.action === 'block')"
 _REPORT = (
     ("block", "Edit these first: the edits would break them", "error"),
     ("drop", "Saving drops these, which are there only for a removed species", "info"),
+    ("add", "Saving adds these, so an added particulate settles", "info"),
     ("warn", "Check these", "warning"),
 )
 
