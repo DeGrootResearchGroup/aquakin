@@ -848,6 +848,6 @@ def test_a_compiled_loop_judges_its_recycle_map_as_its_plant_does(simple_model, 
 def test_a_read_only_mapping_shows_its_items_and_refuses_an_assignment():
     mapping = ReadOnlyMapping({"tank": 1.5})
     assert repr(mapping) == "ReadOnlyMapping({'tank': 1.5})"
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match="does not support item assignment"):
         mapping["tank"] = 2.0
     assert dict(mapping) == {"tank": 1.5}
