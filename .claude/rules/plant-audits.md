@@ -17,7 +17,7 @@ paths:
   of `PlantUnitIssue`). A unit that reads some settings unconverted by a rule
   a user can trip unawares declares `UnitsAdvisoryUnit.units_advisories(time_unit)`,
   reported as warnings, and raised by every solve as a `UserWarning` (`units_check.warn_unit_advisories`,
-  from `Plant._resolve_time_unit`, so once per plant structure; owner's decision, #1479) (a Takács settler whose own `settling_params` switch off the
+  from `Plant._resolve_time_unit`, so once per plant structure; owner's decision, #1479; a model whose rates are on two time units warns there too) (a Takács settler whose own `settling_params` switch off the
   BSM-default conversions on an hourly plant or a non-g/m3 model; every
   `AerationUnit`, whose `do_sat` is read in its oxygen's unit while its
   default 8.0 is g/m3: `cstr.oxygen_saturation_advisories`).
