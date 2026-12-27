@@ -286,9 +286,9 @@ number of scored parameters), which are equal at the relaxed optimum
 each candidate would add, which is useful when the budget grows.
 
 A design with fewer informative candidates than parameters has singular
-information, so without a positive-definite `base` the search compares
-candidates with a tiny ridge added (`regularized` is then `True`; the reported
-criterion has no ridge). If the whole pool cannot determine the parameters,
+information, so without a positive-definite `base` the search adds a tiny ridge
+until a design determines the parameters (`regularized` is then `True`). From
+there on designs are compared, and reported, without it. If the whole pool cannot determine the parameters,
 the function raises an error and asks for a `base` or a `subset`.
 
 The forward model does not have to be an aquakin reactor. In this toy source
