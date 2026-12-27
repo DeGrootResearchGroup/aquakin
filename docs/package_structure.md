@@ -324,6 +324,8 @@ aquakin/
 │   │   │                            #   conservation audits (the worker and the MCP)
 │   │   ├── unit_sweep.py            # unit_sweep: every unit's inputs, signals and outputs at
 │   │   │                            #   one instant (the RHS and the mass balance read it)
+│   │   ├── unlocated_switches.py    # the one warning of the plant's expressions of time
+│   │   │                            #   whose switches a solve cannot find (Plant.check lists it)
 │   │   ├── boundary_flux.py         # BoundaryTerms: the mass balance's flux terms at an
 │   │   │                            #   instant, from one unit_sweep; the integrand,
 │   │   │                            #   FluxLayout and BoundaryFlux of solve(balance=True)
