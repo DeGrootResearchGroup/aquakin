@@ -54,6 +54,7 @@ import numpy as np
 import pytest
 
 from aquakin.plant import Plant, PlantObservable
+from tests.validation.fit_uncertainty import standard_deviations
 from tests.validation.pocquet_reactor import (
     MODELS,
     NH4_SPIKE,
@@ -210,13 +211,15 @@ NO_EF = [0.000811, 0.000484, 0.000805, 0.000475, 0.000814, 0.000770]
 N_LEFT = "N_left = TN + [SNO] + [SN2O]"
 #: Each model's name for the ND reduction factor.
 ETA_ND = {"asmn_n2o": "eta_ND", "asm3_2step_n2o": "eta_AOB_ND", "asm3_2step_n2o_nhx": "eta_AOB_ND"}
-#: The calibrated constants (value, Laplace standard deviation) from
-#: ``fit_no_calibration``; neither is on a bound.
+#: The calibrated constants (value, standard deviation widened by the misfit,
+#: ``fit_uncertainty``) from ``fit_no_calibration``; neither is on a bound.
 NO_CALIBRATION = {
-    "asm3_2step_n2o": {"K_NO_AOB_HAO": (8.26e-4, 0.84e-4), "eta_AOB_ND": (0.1451, 0.0082)},
-    "asm3_2step_n2o_nhx": {"K_NO_AOB_HAO": (7.73e-4, 0.78e-4), "eta_AOB_ND": (0.1450, 0.0082)},
-    "asmn_n2o": {"K_NO_AOB_HAO": (1.40e-3, 0.14e-3), "eta_ND": (0.1456, 0.0082)},
+    "asm3_2step_n2o": {"K_NO_AOB_HAO": (8.26e-4, 1.56e-4), "eta_AOB_ND": (0.1451, 0.0147)},
+    "asm3_2step_n2o_nhx": {"K_NO_AOB_HAO": (7.73e-4, 1.34e-4), "eta_AOB_ND": (0.1450, 0.0141)},
+    "asmn_n2o": {"K_NO_AOB_HAO": (1.40e-3, 0.23e-3), "eta_ND": (0.1456, 0.0134)},
 }
+#: How closely the fit of ``asm3_2step_n2o`` must return its recorded constants.
+NO_CALIBRATION_TOLERANCE = {"K_NO_AOB_HAO": 0.84e-4, "eta_AOB_ND": 0.0082}
 
 
 def table1_plant(model, names):
@@ -302,9 +305,13 @@ def test_calibration_check_calibrated_no_matches_table_1(calibrated_emissions):
 @pytest.mark.slow
 def test_calibration_check_fit_reproduces_recorded_values(asm3_2step_n2o):
     """Rerun the NO calibration for asm3_2step_n2o (about 5 minutes) and check
-    it returns the recorded constants within their standard deviations, off
-    their bounds, so NO_CALIBRATION stays what the fit gives."""
+    it returns the recorded constants within ``NO_CALIBRATION_TOLERANCE``, off
+    their bounds, and their standard deviations within 25 %, so NO_CALIBRATION
+    stays what the fit gives."""
     res = fit_no_calibration(asm3_2step_n2o, MODELS["asm3_2step_n2o"])
     assert not res.at_bound
+    deviations = standard_deviations(res)
     for name, (value, std) in NO_CALIBRATION["asm3_2step_n2o"].items():
-        assert float(res.params_named[f"asm3_2step_n2o.{name}"]) == pytest.approx(value, abs=std)
+        fitted = float(res.params_named[f"asm3_2step_n2o.{name}"])
+        assert fitted == pytest.approx(value, abs=NO_CALIBRATION_TOLERANCE[name])
+        assert deviations[name] == pytest.approx(std, rel=0.25)

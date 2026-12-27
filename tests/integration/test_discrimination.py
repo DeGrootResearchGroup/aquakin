@@ -581,7 +581,7 @@ def test_a_search_that_stops_on_the_way_is_run_again():
         def __call__(self, x):
             return self._search(jnp.asarray(x))
 
-    program, found = Program(), []
+    program, found, iterations = Program(), [], []
     layout, window = SimpleNamespace(time_slices=((0, 2),)), SimpleNamespace(span=span, gap=gap)
     rng = np.random.default_rng(0)
     for _ in range(200):
@@ -591,6 +591,8 @@ def test_a_search_that_stops_on_the_way_is_run_again():
             program, _gaps_from_times(times, span, gap), False, -1.0, layout, window, 100, 1e-6
         )
         found.append((float(program(x)[0]), res.success))
+        iterations.append(res.nit)
     values, success = np.array(found).T
     assert success.all()
+    assert min(iterations) > 5  # of every search: the last one starts at the design
     assert values.min() == pytest.approx(values.max(), rel=2e-3)
