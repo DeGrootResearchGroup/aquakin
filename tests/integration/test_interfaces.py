@@ -574,5 +574,5 @@ def test_a_plant_with_a_strict_translator_solves_until_the_limit_is_broken(nets)
         return np.asarray(plant.solve((0.0, 2.0)).state[-1])
 
     np.testing.assert_array_equal(end(True, 5.0), end(False, 5.0))
-    with pytest.raises(Exception, match="electron-acceptor"):
+    with pytest.raises(RuntimeError, match="electron-acceptor"):
         end(True, 1e5)
