@@ -180,16 +180,16 @@ def translator_coupling_pattern(translator):
         return np.asarray(override(), dtype=bool)
 
     source, target = translator.source_model, translator.target_model
-    # As the plant passes it: the pH only to a translator that asks for it.
+    # As the plant passes it: the pH to a translator that asks for it, else None.
     asks = any(getattr(translator, flag, False) for flag in ("needs_dest_pH", "needs_src_pH"))
-    pH = {"digester_pH": jnp.asarray(7.0)} if asks else {}
+    pH = jnp.asarray(7.0) if asks else None
     if isinstance(translator, ParameterizedTranslator):
         translate = translator.translate_with_parameters
         contents = (source.default_parameters(), target.default_parameters())
     else:
         translate, contents = translator.translate, ()
     traced = jacobian_pattern(
-        lambda x, pH, contents: translate(x, *contents, **pH),
+        lambda x, pH, contents: translate(x, *contents, digester_pH=pH),
         source.default_concentrations(),
         pH,
         contents,

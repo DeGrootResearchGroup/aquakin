@@ -558,12 +558,12 @@ def test_a_translators_pattern_is_that_of_its_derivatives(nets, make):
 
 class _PlainNumberPH:
     """A user's translator that reads the pH as a plain number and does not ask the
-    plant for one, so it is given none."""
+    plant for one, so it is given ``None``: by keyword, since it has no default."""
 
     def __init__(self, model):
         self.source_model = self.target_model = model
 
-    def translate(self, C_source, digester_pH=None):
+    def translate(self, C_source, digester_pH):
         pH = 7.0 if digester_pH is None else float(digester_pH)
         return C_source.at[0].add(10.0**-pH * C_source[1] if pH < 7.5 else 0.0)
 
