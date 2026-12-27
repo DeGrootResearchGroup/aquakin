@@ -614,6 +614,10 @@ class ColoredJacobianManager:
             structural = self._structural_plant_pattern(coupling_mask=plain_probe)
             aug_extra = np.zeros((n + 1, n + 1), dtype=bool)
             aug_extra[:n, :n] = plain_probe | structural
+            # Any state's rate may change with time, at a time no probe near ``t0``
+            # sees (a feed that ramps days later, a schedule). Left out, the time
+            # column is summed into the states' columns that share its colour.
+            aug_extra[:n, n] = True
 
             # rtol/atol only set the (unused) chord tolerances on the returned
             # object; the seed matrix / coloring / pattern is all we use. A scalar
