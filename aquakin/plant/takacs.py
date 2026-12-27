@@ -353,7 +353,6 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
     particulate_species: list[str] = field(default_factory=lambda: list(ASM1_SETTLING_SPECIES))
     settling_params: dict[str, float] = field(default_factory=lambda: dict(_BSM1_TAKACS_DEFAULTS))
     tss_factors: dict[str, float] = field(default_factory=lambda: dict(_DEFAULT_TSS_FACTORS))
-    tss_factors_per_model_unit: bool = field(default=False, metadata={"written_when_set": True})
     composition_mode: str = "per_species"
     soluble_holdup: bool = False
     interface_flux: str = "godunov"
@@ -362,6 +361,8 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
     underflow_port: str = "underflow"
     size_parameters: bool = field(default=False, metadata={"written_when_set": True})
     constants: dict[str, float] = field(default_factory=dict, metadata={"written_when_set": True})
+    # Last, so that a call by position written before it existed means the same.
+    tss_factors_per_model_unit: bool = field(default=False, metadata={"written_when_set": True})
 
     size_settings = ("area", "height")
 

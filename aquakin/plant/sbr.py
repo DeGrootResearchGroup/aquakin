@@ -366,10 +366,6 @@ class SBRUnit(
     conditions: dict = field(default_factory=dict)
     do_sat: float = 8.0
     oxygen_species: str = "SO"
-    # Added after plants with an SBR were first saved: written when set.
-    aeration: SBRAeration | None = field(  # pyright: ignore[reportIncompatibleVariableOverride]  the SBR's own setting; AerationUnit reads the spec it builds from it through _aeration_spec
-        default=None, metadata={"written_when_set": True}
-    )
     initial_concentrations: jnp.ndarray | None = None
     cycle_origin: float = 0.0
     input_port: str = "feed"
@@ -381,6 +377,11 @@ class SBRUnit(
     overflow_port: str = "overflow"
     waste_flow: float | None = None
     waste_port: str = "waste"
+    # Added after plants with an SBR were first saved: written when set, and last, so
+    # that a call by position written before it existed means the same.
+    aeration: SBRAeration | None = field(  # pyright: ignore[reportIncompatibleVariableOverride]  the SBR's own setting; AerationUnit reads the spec it builds from it through _aeration_spec
+        default=None, metadata={"written_when_set": True}
+    )
 
     parameter_settings = ("feed_flow", "decant_flow", "waste_flow", "do_sat")
     # The tank's volume is its state, so the SBR has no fixed size to make a parameter.
