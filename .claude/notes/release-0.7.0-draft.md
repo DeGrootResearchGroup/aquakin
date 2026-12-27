@@ -557,39 +557,73 @@ and #2103.
 Their fixes need no entry of their own, except where 0.6.0 had the fault too
 (the pH part of #2037) or a new warning is added (#2057).
 
-Limits that 0.6.0 has too, to state prominently in the notes unless they are cured
-first:
+## Known limits, for the release notes
 
-- #2070: organisms can grow back from round-off.
-- #2148: the default solver can hold a used-up substrate at zero after its supply
-  returns. It takes a user's own model with a half-saturation far below `atol`, or
-  loosened tolerances. No shipped model gave a wrong result at the default settings
-  (107 cases of `asm3_2step_n2o`, `asmn_n2o`, `adm1` hydrogen and metal phosphate;
-  worst difference 9e-5). The owner agreed on 27 December to cure it after 0.7.0.
-- #2102: the default gradient of a solve by an initial concentration can be wrong,
-  with no message, when that start is exactly zero and the species then grows and is
-  otherwise absent (-129.9 where 403.43 is right). A start far below the tolerance
-  can give a wrong gradient too. The solution itself is right. Tightening `rtol` does
-  not cure the zero start. Workaround: a small start that is not far below the
-  tolerance (0.001 g/m3 was right), or a limit on the step (`dtmax`). 0.6.0 does it
-  too (run: 132.37 at 0 and at 1e-12, where 403.43 is right; `main` is right at
-  1e-12). A small cure is being looked for.
-- #2095: the sludge production of BSM1 and BSM2 leaves out the change in the solids
-  held in the plant, so the OCI is 5.6% off in rain. The owner decides.
-- A solve steps over short pulses written with `mod()`, such as
-  `step(on*P - mod(t, P))`, without a message. The remedy is a `dtmax` below the
-  pulse's length. `examples/pna_intermittent_aeration.py` shows 5% nitrogen removal
-  because of it, where 89% is right, so the last sentence of
-  `+pna-intermittent-aeration.added.md` (short pulses wash out the ammonia
-  oxidizers) must be checked again and the entry above with it.
+Each says who meets it, how to notice it and what to do. Take one out when its cure
+merges. The first six are in 0.6.0 too.
 
-A limit that is new since 0.6.0 (its decant never ran out of clear water, the fault
-of #1593; read in the source, not run):
-
-- #2150: an SBR with `InterfaceSettling` can stop with a `StepCollapseError` when a
-  decant uses up the clear water and the solve runs at a very tight tolerance
-  (`rtol=1e-10`). Loosen `rtol` (1e-9 or the default 1e-6 worked in all three cases
-  that stop), or set `persistent_newton=True`. A small `dtmax` does not help.
+- **#2070, organisms can grow back from round-off.** *To be cured in 0.7.0.*
+  - Who: a long plant run in which an organism is in neither the feed nor the start,
+    but would grow if it were. Seen with `order=5` and `forward_fast=True`.
+  - Notice: that organism's concentration is no longer zero.
+  - Do: compare with `rtol=1e-9`. No workaround is certain.
+- **#2148, a used-up substrate can stay at zero for a while after its supply
+  returns.** *The owner agreed on 27 December to cure it after 0.7.0.*
+  - Who: a user's own model with a half-saturation far below `atol`, or loosened
+    tolerances. No shipped model gave a wrong result at the default settings (107
+    cases of `asm3_2step_n2o`, `asmn_n2o`, `adm1` hydrogen and metal phosphate; worst
+    difference 9e-5).
+  - Notice: no message. The substrate stays at zero although more is supplied than is
+    taken up.
+  - Do: keep the default tolerances, tighten `rtol` and `atol` to compare, and set
+    `clip_negative_states: true` in the model.
+- **#2102, the gradient by an initial concentration can be wrong.** *A small cure is
+  being looked for.*
+  - Who: a fit or a sensitivity of a start that is exactly zero, for a species that
+    then grows and is otherwise absent; or, in a model that divides by a store, of a
+    start far below the tolerance. The solution itself is right.
+  - Notice: no message, and a tighter `rtol` gives the same wrong value at zero. A
+    finite difference from a small positive start disagrees. (Growth at 0.5/d for 12 d
+    from zero: 132.37 on 0.6.0 and on `main`, where 403.43 is right. #2102 has a case
+    with -129.9.)
+  - Do: start from a small amount that is not far below the tolerance (0.001 g/m3 was
+    right), or limit the step with `dtmax`.
+- **#2124, `asm2d_tud` can miss the growth of nearly empty PAO stores.** *Open with the
+  owner; a documented limit is recommended.* Here the solution itself is wrong.
+  - Who: a batch with PAOs whose `XPP` and `XPHA` both start at tiny values that are
+    not zero (1e-12 g/m3). No plant or tank tried got there by itself, and `asm2d` and
+    `asm3_biop` do not do it.
+  - Notice: no message. The acetate is hardly taken up and both stores stay empty
+    (acetate 1.47 g/m3, where 0.19 is right).
+  - Do: start the stores at a real value (1e-6 g/m3 was enough), or give a smaller
+    `atol` (`rtol=1e-8, atol=1e-20` was right).
+- **#2095, the sludge production of BSM1 and BSM2 leaves out the change in the solids
+  held in the plant.** *The owner decides.*
+  - Who: anyone who compares an OCI with a published one for a week that is not at
+    steady state. `evaluate_bsm1` gives 5.6% too much in rain and 1.3% too little in a
+    storm, and 0.1% in dry weather. BSM2 is not measured.
+  - Notice: the OCI and the sludge production differ from the published values, and the
+    EQI does not.
+  - Do: add the change in the solids held, divided by the days evaluated.
+- **A solve steps over short pulses written with `mod()`**, such as
+  `step(on*P - mod(t, P))`.
+  - Who: a schedule in a rate, a condition or a controller written that way, with
+    pulses that are short beside the solver's step.
+  - Notice: no message. The result is as if the pulses were not there, and changes
+    when `dtmax` is set.
+  - Do: set `dtmax` below the length of a pulse.
+  - For us: `examples/pna_intermittent_aeration.py` shows 5% nitrogen removal because
+    of it, where 89% is right. Check the last sentence of
+    `+pna-intermittent-aeration.added.md` (short pulses wash out the ammonia
+    oxidizers) again, and the entry above with it.
+- **#2150, an SBR can stop with an error at a very tight tolerance.** New since 0.6.0,
+  whose decant never ran out of clear water, the fault of #1593 (read in the source,
+  not run).
+  - Who: an SBR with `InterfaceSettling` whose decant uses up the clear water, solved
+    at `rtol=1e-10`.
+  - Notice: a `StepCollapseError`.
+  - Do: use `rtol=1e-9` or looser (the default is 1e-6), or
+    `persistent_newton=True`. A small `dtmax` does not help.
 
 ## The owner's steps
 
