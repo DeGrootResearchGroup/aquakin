@@ -345,9 +345,30 @@ def _selection_utility(F, B0, strict, criterion, sub, nui, sign):
     if regularized:
         most = np.max(np.diagonal(F, axis1=-2, axis2=-1), axis=1)  # (n_d, p)
         ridge = _RIDGE * np.where(most > 0.0, most, 1.0)[:, :, None] * np.eye(F.shape[2])
+        if criterion == "A":
+            return _information_then_trace(F, B0, ridge, strict, sub, nui), B0 + ridge, regularized
         select = _utility_fn(criterion, sub, nui, rtol=0.0, sign=sign)
         return select, B0 + ridge, regularized
     return strict, B0, regularized
+
+
+def _information_then_trace(F, B0, ridge, strict, sub, nui):
+    """The selection utility for A on the ridge: D while a design does not
+    determine the scored quantities, and A itself, above any of those, once it does.
+
+    On the ridge the trace of the inverse of a design that determines nothing yet is
+    ruled by the ridge's own inverse, which says how many quantities are missing and in
+    which direction, but hides what the design does tell. The determinant is a product,
+    so there the ridge only sets a common factor."""
+    by_information = _utility_fn("D", sub, nui, rtol=0.0, sign=1.0)
+    # Above any log-determinant; the criterion of the whole pool sets A's own scale.
+    above = 1e3 + 1e6 * abs(float(strict((B0 + F.sum(axis=1))[None])[0]))
+
+    def utility(Ms):
+        by_trace = strict(Ms - ridge)
+        return np.where(np.isfinite(by_trace), above + by_trace, by_information(Ms))
+
+    return utility
 
 
 @dataclass

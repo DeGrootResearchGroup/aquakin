@@ -559,3 +559,20 @@ def test_exhaustive_is_the_best_design_when_the_information_differs_in_size(crit
             assert res.value <= -best * (1.0 + 1e-9)
         else:
             assert sign * res.value == pytest.approx(best, rel=1e-9)
+
+
+def test_greedy_under_a_starts_from_what_the_designs_tell():
+    """Until a design determines the parameters, the trace of the inverse on the
+    ridge is ruled by the ridge: greedy under A then picked its first candidates by
+    the direction still missing, and ended with as little as 0.004 of the best design's
+    efficiency on such pools. Against listing every design of three samples."""
+    rng = np.random.default_rng(7)
+    efficiency = []
+    for _ in range(6):
+        J = rng.standard_normal((7, 3)) * 10.0 ** rng.uniform(-1.0, 1.0, (7, 1))
+        F = np.einsum("ci,cj->cij", J, J)
+        kw = dict(budget=3, criterion="A", max_repeats=1)
+        best = design_from_candidates(F, **kw)
+        assert best.method == "exhaustive"
+        efficiency.append(best.value / design_from_candidates(F, method="greedy", **kw).value)
+    assert np.mean(efficiency) > 0.9 and min(efficiency) > 0.75
