@@ -923,6 +923,25 @@ merges. Those in 0.6.0 too say so, or are the first six.
   - Do: use `run_to_steady_state()`, which follows the plant from its start, or give the
     feed 0.1 g/m3 of nitrifiers.
 
+## Limits to add only if their pull request misses the release
+
+Texts by AB, who ran both faults and both ways round them (27 December).
+
+- **#1980, an edited value can have no effect in the editor's Model tab.** New since 0.6.0,
+  which had no parameter sets.
+  - Who: anyone who edits a parameter that the flowsheet's published parameter set gives.
+    A new BSM1 project uses such a set, for 19 constants.
+  - Notice: the save dialog says which edited values will not be used.
+  - Do: add the value to the model's entry in `flowsheet.yaml`, for example
+    `parameters: {muH: 5.0}` under `models: asm1_bsm1:`. It goes on top of the set.
+- **#2200, a changed unit in the Model tab can leave a flowsheet that does not load.** New
+  since 0.6.0.
+  - Who: anyone who gives a parameter of the set a unit of another size (`g_COD/m3` to
+    `kg_COD/m3`, or `1/d` to `1/h`).
+  - Notice: an error on loading that names the parameter and says that its value is outside
+    its bounds.
+  - Do: put the old unit back in the project's `models/<name>.yaml`.
+
 ## First for the next version
 
 1. #2203, from an outside contributor (fixes #2201): reviewed and right; it waits only for
