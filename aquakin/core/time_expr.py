@@ -663,12 +663,16 @@ def _pieces(ratios, inputs_at: Callable) -> tuple:
 #: Where in a piece between two jumps, and in how many periods, a ``step``
 #: argument is sampled to tell whether it repeats (:func:`_repeats`).
 _PIECE_PROBES = (0.2, 0.35, 0.8)
+#: The same, from end to end of a piece, for a bend near an end: an argument with one
+#: keeps the switches found on its lines, and is counted as not located.
+_FINE_PIECE_PROBES = np.linspace(0.001, 0.999, 101)
 _PERIOD_PROBES = (0, 1, 5)
 
 
-def _repeats(arg: Callable, ratios, inputs_at: Callable) -> bool:
+def _repeats(arg: Callable, ratios, inputs_at: Callable, probes) -> bool:
     """Whether a ``step`` argument holding the calls of ``ratios`` is the same
-    straight pieces in every period, at the constants' compiled values."""
+    straight pieces in every period, at the constants' compiled values, sampled at
+    the fractions ``probes`` of each piece."""
     if not all(_affine_in_t(ratio, inputs_at) for ratio in ratios):
         return False
     periods = [_jump_place(ratio, inputs_at)[1] for ratio in ratios]
@@ -677,7 +681,7 @@ def _repeats(arg: Callable, ratios, inputs_at: Callable) -> bool:
     if not shared:
         return False
     start, width, period = (np.asarray(x) for x in _pieces(ratios, inputs_at))
-    part = np.asarray(_PIECE_PROBES)
+    part = np.asarray(probes)
     share = (part - part[0]) / (part[-1] - part[0])
     # Two calls that jump together leave a piece of no length but for rounding.
     real = width / period > _AFFINE_RTOL  # pragma: no mutate - as above
@@ -715,11 +719,13 @@ def clock_switches(parser: ClosureParser, inputs_at: Callable) -> ClockSwitches:
         steps = list(zip(*both, strict=True))  # pragma: no mutate - the parser fills both at once
         plain = [arg for arg, ratios in steps if not ratios]
         once = affine_steps(plain, inputs_at)
-        repeating = tuple((a, r) for a, r in steps if r and _repeats(a, r, inputs_at))
+        repeating = tuple(
+            (a, r) for a, r in steps if r and _repeats(a, r, inputs_at, _PIECE_PROBES)
+        )
         known = {
             *(id(arg) for arg in once if _stays_on_line(arg, inputs_at)),
             *(id(ratio) for ratio in jumps if _stays_on_line(ratio, inputs_at, whole=True)),
-            *(id(arg) for arg, _ in repeating),
+            *(id(a) for a, r in repeating if _repeats(a, r, inputs_at, _FINE_PIECE_PROBES)),
         }
         unlocated = sum(
             id(arg) not in known and _moves(arg, inputs_at)

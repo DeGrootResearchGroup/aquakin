@@ -534,6 +534,16 @@ def test_a_small_bend_or_drift_is_not_taken_for_a_straight_piece():
         assert compile_time_expression(text).unlocated_switches == 1, text
 
 
+@pytest.mark.parametrize("at", [0.03, 0.1, 0.9, 0.97])
+def test_a_pulse_near_an_end_of_its_period_keeps_its_found_edge_and_says_so(at):
+    """The bend of ``abs`` lies past the places where the line is drawn, so the edge
+    on that line is found, and the one beyond the bend is not."""
+    f = compile_time_expression(f"step(0.01 - abs(mod(t, 1) - {at}))")
+    edge = at + 0.01 if at < 0.5 else at - 0.01
+    np.testing.assert_allclose(_occurrences(f, 0.999), [0, edge], atol=1e-9)
+    assert f.unlocated_switches == 1
+
+
 def test_a_period_of_zero_hides_no_other_switch():
     f = compile_time_expression("step(1 - mod(t, P))*floor(t/4)", constants={"P": 2.0})
     rows = np.asarray(f.repeating_switches({"P": 0.0}))
