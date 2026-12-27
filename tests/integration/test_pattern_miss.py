@@ -6,6 +6,8 @@ The pattern is made to miss what a pump carries once it starts, as it did before
 the couplings came from the plant's wiring (#2050).
 """
 
+from functools import partial
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -226,17 +228,21 @@ def test_a_loss_that_is_not_finite_does_not_blame_the_pattern(simple_model, bad)
     plant, where = _tiny_plant(simple_model, "recycle")
     y0, entry = plant.initial_state(), plant._state_layout[where][0]
     params, times = plant.default_parameters(), jnp.array([START + 1.0])
+    seeds = jnp.array([1.0, bad])
 
-    def loss(weight):
-        sol = plant.solve((0.0, START + 1.0), times, params=params, y0=y0 * weight, rtol=1e-6, integrator=COLOURED)
+    def loss(integrator, weight):
+        sol = plant.solve((0.0, START + 1.0), times, params=params, y0=y0 * weight, rtol=1e-6, integrator=integrator)
         return sol.state[-1, entry]
 
-    gradient = jax.vmap(lambda seed: jax.vjp(loss, 1.0)[1](seed)[0])
+    def gradient(integrator):
+        return np.asarray(jax.vmap(lambda seed: jax.vjp(partial(loss, integrator), 1.0)[1](seed)[0])(seeds))
+
     with collect_warnings() as raised:
-        ours = np.asarray(gradient(jnp.array([1.0, bad])))
+        ours = gradient(COLOURED)
         jax.effects_barrier()
     assert not _pattern_warnings(raised)
-    assert np.isfinite(ours[0]) and not np.isfinite(ours[1])
+    assert not np.isfinite(ours[1])
+    np.testing.assert_allclose(ours[0], gradient(DENSE)[0], rtol=1e-9)
 
 
 @pytest.mark.parametrize("redone, blamed", [(1.0, 1), (np.nan, 0)])

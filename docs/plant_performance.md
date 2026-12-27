@@ -384,8 +384,9 @@ step-path drift; gradient finite and matching the dense path to ~1e-8). It
   gradient on one core, before → after: BSM1 (half a day) 2.90 → 2.80 GB, 1.99 →
   1.95 s; BSM2 (0.3 days) 5.49 → 5.48 GB, 2.60 → 2.39 s; A2O (0.3 days) 4.46 →
   4.31 GB, 3.44 → 3.52 s, and at order 5 5.68 → 4.87 GB. The first call takes 94 s
-  for 102 on BSM1, 382 s for 364 on BSM2 and 153 s for 164 on A2O. The gradients are
-  the same to round-off.
+  for 102 on BSM1, 382 s for 364 on BSM2 and 153 s for 164 on A2O. Without `jit` a
+  55-state plant takes 19 s for 17 and 1.23 GB for 0.96. The gradients are the same
+  to round-off.
 - **`colored_jacobian="auto"` is the default — it measures whether the backward
   coloring pays and turns it on only then.** The GO/NO-GO reduces to "is the
   colored `df/dy` build cheaper than dense?" (the backward rebuilds it ~7×/step —
