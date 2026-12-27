@@ -62,6 +62,23 @@ def test_a_run_in_time_is_one_picture_with_its_numbers(run):
     assert base64.b64decode(image.data) == to_png(expected)
 
 
+@pytest.mark.parametrize("spike", [2500, 2501, 2502])
+def test_a_long_runs_figures_are_those_of_every_saved_row(run, spike):
+    """A year at 15 min is far more rows than a chart draws: the maximum, the
+    last value and the count above the limit are the file's, wherever the
+    excursion falls, and the line drawn reaches the maximum."""
+    n = 5001
+    snh = np.full(n, 10.0)
+    snh[spike], snh[-1] = 207.1, 11.0
+    t = np.arange(n) / 96
+    st.write_trajectory(run / "results" / "streams.csv", t, {"tank.SNH": snh, "tank.Q": 0 * t + 2000})
+    picture = mcp_charts.chart(str(run), streams=["tank"], channels=["SNH"], limit=10.5)
+    assert "max 207.1 g_N/m³, last 11.00 g_N/m³" in picture.summary
+    assert "limit 10.50: SNH above it at 2 of 5001 points" in picture.summary
+    compared = mcp_charts.compare([str(run)], "tank", "SNH", limit=10.5)
+    assert "short above it at 2 of 5001 points" in compared.summary
+
+
 def test_an_analysis_draws_its_own_charts_at_most_six(run, monkeypatch):
     """Without streams, the study's own charts; past six, the rest are named,
     and ``which`` picks them."""

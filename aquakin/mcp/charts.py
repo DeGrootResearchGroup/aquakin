@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from aquakin.core.charts import ChartSpec, Reference, summarize, to_svg
+from aquakin.mcp.projects import out_of_date
 
 __all__ = ["MAX_CHARTS", "Picture", "chart", "compare"]
 
@@ -55,6 +56,11 @@ def _with_limit(spec: ChartSpec, limit) -> ChartSpec:
     if limit is None:
         return spec
     return replace(spec, references=[Reference(float(limit), "limit")])
+
+
+def _standing(paths) -> list[str]:
+    """A note for each study whose results are out of date."""
+    return [note for path in paths if (note := out_of_date(path)) is not None]
 
 
 def _picture(specs: list[ChartSpec], notes: list[str]) -> Picture:
@@ -149,10 +155,10 @@ def chart(
         The summary as text, then each chart as an image.
     """
     specs, notes = _specs(path, streams, channels, t, limit, which)
+    notes += _standing([path])
     if not specs:
-        return Picture(
-            "This study's results are tables, with no charts: read them with study_results."
-        )
+        nothing = "This study's results are tables, with no charts: read them with study_results."
+        return Picture("\n\n".join([nothing, *notes]))
     return _picture(specs, notes)
 
 
@@ -191,4 +197,4 @@ def compare(
     from aquakin.study.charts import study_comparison
 
     spec = study_comparison(paths, stream, channel, None if t is None else tuple(t))
-    return _picture([_with_limit(spec, limit)], [])
+    return _picture([_with_limit(spec, limit)], _standing(paths))
