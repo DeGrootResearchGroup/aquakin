@@ -60,9 +60,8 @@ performance: `docs/plant_performance.md`; accuracy measurements:
 
 ## Parameter-slice cache
 
-- **`_params_for_unit` stores only concrete slices.** A concrete parameter
-  vector closed over by `jax.jit` still yields traced slices; storing one on the
-  plant leaks it into another trace.
+- **`_params_for_unit` stores only concrete slices.** A concrete vector closed over by
+  `jax.jit` still yields traced ones; storing one on the plant leaks it into another trace.
 
 ## Compiled-solve caches and structure changes
 
