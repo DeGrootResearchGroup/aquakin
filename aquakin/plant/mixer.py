@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -315,6 +316,12 @@ class SetpointSplitter(_SplitterBase, NamedConstantsUnit):
     def _setpoint_values(self) -> dict[str, float | str]:
         """The per-port setpoint flows, keyed by output port."""
         return dict(self.output_port_flows)
+
+    def settings_at(self, values: Mapping[str, float]) -> dict[str, object]:
+        """The pumps' flows put in ``output_port_flows``, with the unit's own settings."""
+        flows = {p: q for p, q in values.items() if p in self.output_port_flows}
+        changed = {"output_port_flows": {**self.output_port_flows, **flows}} if flows else {}
+        return {**super().settings_at(values), **changed}
 
     @property
     def output_ports(self) -> list[str]:
