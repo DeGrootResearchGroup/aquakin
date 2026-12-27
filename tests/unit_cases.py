@@ -4,10 +4,9 @@
 A **case** is a function of a :class:`~tests.unit_systems.UnitSystem` that writes
 the problem in it, calls the library, and returns the answers in fixed units
 (days, g/m3, K), by name. The invariance tests run each case on two systems and
-compare. A case names the public calculations it covers; :data:`ELSEWHERE`,
-:data:`REASONS` and :data:`OPEN` say of the other public names which test covers
-them, why none is needed, or which open issue they wait for. A name in none of
-these fails ``test_every_public_calculation_has_a_case_or_a_reason``.
+compare. A case names the public calculations it covers; :data:`ELSEWHERE`
+and :data:`REASONS` say of the other public names which test covers them, or why
+none is needed. A name in none of these fails ``test_every_public_calculation_has_a_case_or_a_reason``.
 """
 
 from __future__ import annotations
@@ -42,6 +41,7 @@ from aquakin.plant import (
     SensorSet,
     StreamSeries,
     plant_fisher_information,
+    plant_profile_likelihood,
     plant_rank_sensor_sets,
     storage_report,
     stream_chart,
@@ -153,11 +153,11 @@ def registries() -> dict[str, tuple[list, dict, list]]:
 
     cases = list(CASES.values())
     return {
-        "clock": (cases, ELSEWHERE, [*names(REASONS, NO_TIME), *OPEN]),
+        "clock": (cases, ELSEWHERE, names(REASONS, NO_TIME)),
         "amounts": ([c for c in cases if c.amounts], AMOUNTS_ELSEWHERE,
-                    [*names(REASONS, AMOUNTS_REASONS), *AMOUNTS_OPEN]),
+                    names(REASONS, AMOUNTS_REASONS)),
         "temperature": ([c for c in cases if c.celsius], TEMPERATURE_ELSEWHERE,
-                        [*names(REASONS, TEMPERATURE_REASONS), *TEMPERATURE_OPEN]),
+                        names(REASONS, TEMPERATURE_REASONS)),
     }
 
 
@@ -444,6 +444,15 @@ def posterior_draws_of_a_saved_fit(s, folder=None):
     return {**_fitted(s, loaded), "draws": s.per_day_of(draws)}
 
 
+@case("CalibrationResult.predictive_band", group="fits", fast=("hour_call", "celsius_cod"))
+def band_of_a_fit(s):
+    """The band of the fit's draws, from another start, at the times the fit was given."""
+    band = _fit(s).predictive_band(
+        _batch(s), jnp.asarray(s.state([20.0, 6.0, 8.0])), s.times(DAYS), n_draw=20, seed=1)
+    return {"t": band.t / s.per_day, "n_valid": band.n_valid,
+            **{k: s.read(getattr(band, k)) for k in ("median", "lo", "hi")}}
+
+
 @case("identifiability", "design_criterion", group="fits", fast=("hour_call", "celsius_cod"))
 def identifiability_of_a_fit(s):
     r = aquakin.identifiability(_fit(s))
@@ -631,6 +640,23 @@ def _window(s):
     return dict(t_span=(0.0, float(s.plant_times(DAYS[-1]))), t_eval=jnp.asarray(s.plant_times(DAYS)))
 
 
+@cache
+def _measured_in_the_tank(started: bool) -> np.ndarray:
+    """S and NH in the tank at the true rates, with a fixed error, in g/m3: from
+    :data:`START`, or from the state a study starts in."""
+    y0 = _start_state(DAY) if started else None
+    sol = _tank(DAY).solve(**_window(DAY), params=_plant_params(DAY), y0=y0, **_SOLVE)
+    clean = np.stack([np.asarray(sol.C_named("tank", n)) for n in OBSERVED], axis=1)
+    return clean + np.random.default_rng(3).normal(size=clean.shape) * SIGMA
+
+
+def _finite(std) -> list:
+    """Standard deviations, which are NaN for a rate a fit left on its bound: two
+    systems would agree on it whatever they made of the units."""
+    assert np.all(np.isfinite(std)), std
+    return std
+
+
 def _outlet(sol):
     return sol.C_named("tank", "S")
 
@@ -685,12 +711,26 @@ def plant_adjoint_trajectory(s):
 @case("Plant.calibrate", "calibrate_plant", plant=True)
 def plant_fit(s):
     f = _tank(s).calibrate(
-        _data(s), s.plant_times(DAYS), _names(s), observables=TANK, loss="nll", sigma=_sigma(s),
+        s.state(_measured_in_the_tank(True)), s.plant_times(DAYS), _names(s), observables=TANK, loss="nll", sigma=_sigma(s),
         laplace=True, t_span=_window(s)["t_span"], params=_plant_params(s, 1.5, 0.3),
-        y0=_start_state(s), optimizer=aquakin.OptimizerConfig(tol=1e-10), **s.in_unit)
+        y0=_start_state(s), optimizer=aquakin.OptimizerConfig(method="gauss_newton", tol=1e-13),
+        integrator=aquakin.IntegratorConfig(**_SOLVE), **s.in_unit)
     return {"rates": [s.per_day_of(f.params_named[n]) for n in _names(s)],
-            "std": [s.per_day_of(f.params_named_std[n]) for n in _names(s)],
+            "std": _finite([s.per_day_of(f.params_named_std[n]) for n in _names(s)]),
             "loss": f.loss - _nll_shift(s)}
+
+
+@case("plant_profile_likelihood", plant=True)
+def plant_profile(s):
+    p = plant_profile_likelihood(
+        _tank(s), s.state(_measured_in_the_tank(True)), s.plant_times(DAYS), _names(s),
+        profile_param=_names(s)[0], grid=np.asarray([s.rate(v) for v in (1.0, 2.0, 3.0)]),
+        observables=TANK, sigma=_sigma(s),
+        t_span=_window(s)["t_span"], params=_plant_params(s), y0=_start_state(s),
+        optimizer=aquakin.OptimizerConfig(method="gauss_newton", tol=1e-13),
+        integrator=aquakin.IntegratorConfig(**_SOLVE), **s.in_unit)
+    return {"loss": np.asarray(p.loss) - _nll_shift(s), "mle": s.per_day_of(p.mle),
+            "ci": [s.per_day_of(c) for c in p.ci]}
 
 
 @case("plant_fisher_information", "plant_rank_sensor_sets", plant=True, group="one_tank")
@@ -974,8 +1014,8 @@ def _study(s, name, /, **settings) -> Path:
     folder.mkdir()
     data = settings.pop("table", None)
     if data is not None:
-        head, t = data
-        rows = np.column_stack([t, _measured()])
+        head, t, measured = data
+        rows = np.column_stack([t, measured])
         np.savetxt(folder / "data.csv", rows, delimiter=",", header=head, comments="")
     if s.call_unit is not None and settings["kind"] != "simulate":
         settings["time_unit"] = s.call_unit
@@ -1002,7 +1042,7 @@ def _read_yaml(file: Path) -> dict:
 def study_calibrate(s):
     out = _study(s, "fit", kind="calibrate", free=_names(s), observables=_CHANNELS, data="data.csv",
                  sigma=list(SIGMA), laplace=True, use_priors=False, parameters=_start(s),
-                 table=(_HEADS.format("effluent."), s.plant_times(DAYS)))
+                 table=(_HEADS.format("effluent."), s.plant_times(DAYS), _measured()))
     f = _read_yaml(out / "fit.yaml")
     return {"rates": [s.per_day_of(f["fitted"][n]) for n in _names(s)],
             "std": [s.per_day_of(f["std"][n]) for n in _names(s)], "loss": f["loss"] - _nll_shift(s)}
@@ -1068,7 +1108,7 @@ def study_profile(s):
     out = _study(s, "profile", kind="profile", free=_names(s), observables=_CHANNELS, data="data.csv",
                  sigma=list(SIGMA), use_priors=False, parameters=_start(s), profile=_names(s)[0],
                  grid=[float(s.rate(v)) for v in (1.5, 1.8, 2.1)],
-                 table=(_HEADS.format("effluent."), s.plant_times(DAYS)))
+                 table=(_HEADS.format("effluent."), s.plant_times(DAYS), _measured_in_the_tank(False)))
     curve = np.loadtxt(out / "profile.csv", delimiter=",", skiprows=1)
     return {"mle": s.per_day_of(_read_yaml(out / "profile.yaml")["mle"]), "loss": curve[:, 1] - _nll_shift(s)}
 
@@ -1191,12 +1231,6 @@ NO_TIME = {
         check_model_units oxygen_saturation t10_from_baffling ct_log_removal uv_log_inactivation""",
 }
 
-#: What fails today, or cannot run yet, by the issue that says why.
-OPEN = {
-    "CalibrationResult.predictive_band": 1971,
-    "plant_profile_likelihood": 1992,
-}
-
 # --- the public names, for the amount units ----------------------------------------
 
 _SCALE = "integration/test_unit_scale_invariance.py::"
@@ -1241,12 +1275,6 @@ AMOUNTS_REASONS = {
         write_influent_table""",
 }
 
-#: Wait for these issues.
-AMOUNTS_OPEN = {
-    "CalibrationResult.predictive_band": 1971,
-    "plant_profile_likelihood": 1992,
-}
-
 # --- the public names, for the temperature scale -----------------------------------
 
 _TEMPERATURE = "integration/test_temperature_scale_invariance.py::"
@@ -1274,11 +1302,6 @@ TEMPERATURE_REASONS = {
         write_influent_table""",
     "its two readings of temperature, the kLa delivered and the digester's heating, are "
     "in the cases": """evaluate_bsm2""",
-}
-
-TEMPERATURE_OPEN = {
-    "CalibrationResult.predictive_band": 1971,
-    "plant_profile_likelihood": 1992,
 }
 
 #: The ``(case, system)`` pairs that fail on an open bug, left out until it is fixed.
