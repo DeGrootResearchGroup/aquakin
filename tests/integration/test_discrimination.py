@@ -20,6 +20,7 @@ default ``rtol=1e-6``.
 from dataclasses import replace
 from types import SimpleNamespace
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -35,7 +36,12 @@ from aquakin.integrate.discrimination import (
     _resolve_pair,
     _setups,
 )
-from aquakin.integrate.experiment_design import _start_design
+from aquakin.integrate.experiment_design import (
+    _gaps_from_times,
+    _slsqp_design,
+    _start_design,
+    _times_from_gaps,
+)
 from tests.conftest import FIXTURES
 from tests.finite_difference import central_fd
 
@@ -554,3 +560,37 @@ def test_design_controls_are_checked(models):
         aquakin.optimize_discrimination(
             *models, _exp([1.0]), design=DesignConfig(time_bounds=(2.0, 5.0))
         )
+
+
+def test_a_search_that_stops_on_the_way_is_run_again():
+    """SLSQP can stop on the way with "Inequality constraints incompatible", or say that it
+    converged; rounding decides from which starts. So the search is run from 200 starts,
+    on the closed form of the Hunter-Reiner criterion, as the search sees it."""
+    span, gap = 3000.0, 0.01
+
+    def criterion(x):
+        t = _times_from_gaps(x, span, gap)
+        return jnp.sum((jnp.exp(-0.3 * t) - 1.0 / (1.0 + 0.38 * t)) ** 2) / (2.0 * SIGMA**2)
+
+    class Program:
+        values = staticmethod(jax.jit(jax.vmap(criterion)))
+
+        def __init__(self):
+            self._search = jax.jit(jax.value_and_grad(criterion))
+
+        def __call__(self, x):
+            return self._search(jnp.asarray(x))
+
+    program, found = Program(), []
+    layout, window = SimpleNamespace(time_slices=((0, 2),)), SimpleNamespace(span=span, gap=gap)
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        first = span - gap - 10.0 ** rng.uniform(-2.0, 1.0)
+        times = np.array([first, rng.uniform(first + gap, span)])
+        x, res = _slsqp_design(
+            program, _gaps_from_times(times, span, gap), False, -1.0, layout, window, 100, 1e-6
+        )
+        found.append((float(program(x)[0]), res.success))
+    values, success = np.array(found).T
+    assert success.all()
+    assert values.min() == pytest.approx(values.max(), rel=2e-3)

@@ -46,6 +46,7 @@ aquakin needs Python 3.12 and JAX 0.12.1 or later.
 | `BatchReactor(..., rtol=, atol=, integrator=, diff=)`, and every other reactor | `settings=aquakin.SolverSettings(rtol=, atol=, integrator=, diff=)` |
 | `priors={"k": (1.0, 0.2)}` | `priors=aquakin.PriorConfig(extra={"k": (1.0, 0.2)})` |
 | `use_priors=False` in a fit | `priors=None` |
+| `use_priors=True` | `priors=aquakin.PriorConfig()` |
 | `profile_likelihood(..., warm_start=, polish=, anchor=)` | `sweep=aquakin.SweepConfig(warm_start=, polish=, anchor=)` |
 | `reactor.solve_sensitivity(..., sens_rtol=, sens_atol=)` | `options=aquakin.SensitivityConfig(rtol=, atol=)` |
 | `plant.solve_sensitivity(..., rtol=, corrector=)` | `settings=aquakin.plant.PlantSensitivitySettings(rtol=, corrector=)` |
@@ -95,11 +96,33 @@ textbook defaults. The effluent ammonia at the constant-influent steady state is
 The benchmark's nitrifiers grow more slowly (`muA` is 0.5 per day, not 0.8), so
 less ammonia is oxidized. Every other BSM1 result moves with it.
 
-- For the earlier numbers, pass `params=model.default_parameters()` to the solve
-  and to the evaluation.
-- A BSM1 flowsheet saved earlier keeps the earlier parameters, even when you run
-  it again. For the benchmark's, start a new project from the `bsm1` template, or
-  copy the `parameters:` of its `asm1` entry into your file.
+For the earlier numbers, pass `model.default_parameters()` to the solve and to the
+evaluation. `run_to_steady_state` also needs its earlier stopping test:
+
+```python
+from aquakin.plant.bsm import build_bsm1
+
+model = aquakin.load_model("asm1")
+plant = build_bsm1(model)
+plant.add_influent("feed", model.influent(
+    {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
+     "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}, Q=18446.0))
+
+ss = plant.run_to_steady_state(model.default_parameters(), criterion="norm")
+effluent = plant.stream(ss.solution, "effluent").final_named(["SNH", "SNO"])
+# {'SNH': 0.468, 'SNO': 11.625}, as 0.6.0 gives
+```
+
+<!-- invisible-code-block: python
+assert round(effluent["SNH"], 3) == 0.468 and round(effluent["SNO"], 3) == 11.625
+-->
+
+That test stopped early: run to the end, the same plant has 0.461 g N/m³ of
+ammonia, which is what the default test now gives.
+
+A BSM1 flowsheet saved earlier keeps the earlier parameters, even when you run
+it again. For the benchmark's, start a new project from the `bsm1` template, or
+copy the `parameters:` of its `asm1` entry into your file.
 
 ### Other models give different numbers
 
@@ -108,6 +131,43 @@ At their defaults: `adm1` (and BSM2's digester, by about 1%), `asm2d_chemp`,
 `uv_h2o2`, `wats_sewer` and the `precipitation_*` models. `asm2d`, `asm3` and the
 models built on them also respond to temperature, so they move away from 20 °C.
 The changelog says what was corrected in each, and against which source.
+
+BSM2's plant-wide figures hardly move: over seven dry days EQI goes from 5446.9 to
+5447.0, OCI from 9198.5 to 9196.9, and methane from 1090.0 to 1090.3 kg/d. The
+methane in the digester's headspace is now 1.6531 kg COD/m³, where the benchmark
+publishes 1.6535 and 0.6.0 gave 1.6635.
+
+An `IFASUnit` or `MBBRUnit` built without `biofilm_initial` starts its film at a
+biofilm's density, about eleven times what an `asm1` film held before. One tank
+with a 0.5 mm film of 8 layers goes from an effluent ammonia of 12.9 to 7.9 g N/m³.
+With 4 layers the same film no longer reaches a steady state (`converged` is
+`False`): use more layers, or give the film's own solids as `biofilm_initial`. For
+the earlier numbers, pass `biofilm_initial=model.default_concentrations()`.
+
+`sludge_metrics(substrate="BOD")` gives an F:M 2.6 times what it was, because it
+now uses raw sewage's BOD factor and not the effluent's.
+
+In `uv_h2o2`, `products` no longer includes what OH makes of H₂O₂, which is now the
+species `HO2`. At the defaults it falls from 2.4e-6 to 9.9e-8 mol/L after 300 s,
+while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed from
+`products`, read it from `target` instead.
+
+### Fits give different numbers
+
+- **No priors by default.** A noise-free BSM1 fit of `bH`, truly 0.3 per day, went
+  to 0.61 because the model's prior is centred on the textbook value.
+- **Plant fits start at `t = 0`**, not at the first sample, in Python and in studies,
+  as do Fisher information, profiles and sensor ranking. Run a fit or a study again
+  if its data do not start at 0 and it gives no `t_span`: 0.6.0 restarted the plant
+  at the first sample. Noise-free fits were 2.5% to 30% off in two tests, and one
+  study of a single tank fitted 1.5 where 6.0 is right. For data late on the plant's
+  clock, pass `t_span=(t_start, t_obs[-1])` with a `y0` for `t_start`.
+- **Standard deviations with `sigma="estimate"` are larger**: by 22% with 6 data
+  points and 2 parameters, by 3% with 40 and 2. The fitted values do not change.
+  A saved fit keeps the numbers it holds, so fit again for the corrected ones.
+- **Profile intervals with `sigma="estimate"` are wider** for few data. The default
+  `delta` is 3.2 with 6 points and 2 fitted quantities, where it was 1.92. With a
+  given `sigma` it is still 1.92.
 
 ### Change in your code
 
@@ -122,13 +182,32 @@ The changelog says what was corrected in each, and against which source.
 | `KHCO_A` of `asm2d_tud` | Delete it: nitrifiers have no alkalinity switch. |
 | An extra condition the model does not declare | Leave it out: a reactor refuses it. |
 | `except RuntimeError` round an axial reactor's `steady_state` | Check `result.converged`. |
-| `reactor.length = ...` or `.velocity = ...` on a `DispersedFlowReactor`, or `.n_layers`, `.thickness`, `.boundary_layer` or a mask on a `BiofilmReactor` | Build a new reactor: assigning them is refused. |
+| `reactor.length = ...` or `.velocity = ...` on a `DispersedFlowReactor`, or `.n_layers`, `.thickness`, `.boundary_layer` or `.soluble_mask` on a `BiofilmReactor` | Build a new reactor: assigning them is refused. |
 | Plant units you wrote | Declare `state_layout()` and `compartment_volumes()`, by inheriting `DeclaredStateUnit` or `StatelessUnit` from `aquakin.plant.units`. |
 
 ### Change in your files
 
 - **Model files**: give a temperature condition its unit, `units: K` or
   `units: degC`. Rename a species called `Q` or `T`.
+- **Model files with nitrate or a dissolved gas**: say so on the species. aquakin
+  used to know them by their names. Give nitrate and nitrite `nitrogen_form:
+  oxidized`, give N₂, N₂O and NO `nitrogen_form: gas`, and give dissolved hydrogen
+  and methane `dissolved_gas: true` where the file gives them a `composition:`.
+  Otherwise TKN counts the first two groups, and a measured COD the third. A file
+  that `extends:` a shipped model already has them. A warning when the file loads
+  names each species that lacks its line, if it has the name 0.6.0 knew.
+
+  ```yaml
+  - {name: SNO, units: g_N/m3, composition: {N: 1.0}, nitrogen_form: oxidized}
+  - {name: SN2, units: g_N/m3, composition: {N: 1.0}, nitrogen_form: gas}
+  - {name: S_ch4, units: kgCOD/m3, composition: {COD: 1.0}, dissolved_gas: true}
+  ```
+
+- **Data for your own model written in kg**: the channels `COD`, `TKN`, `TN` and
+  `TP` are in g/m³ on every model. If your model declares species in `kgCOD/m3` with
+  a `composition:` of their own, the channels are 1000 times what they were for
+  those species, so convert the data you fit to. `adm1`, and a model that
+  `extends:` it, were in g/m³ already: leave their data as it is.
 - **Flowsheets that link ASM1 and ADM1**, BSM2 among them, open as they are unless
   you changed `fnaa`, `fnxc`, `fnbac`, `fxni` or `fsni_adm`, or your ASM1 has
   another biomass nitrogen content than BSM2's. The error then names the model
@@ -142,3 +221,21 @@ The changelog says what was corrected in each, and against which source.
   settle, close part-way through a decant. Add it to the file to set it yourself.
 - **Studies**: those on a shipped model read as out of date, because the model
   files changed. Run them again. Their saved results can still be read.
+- **Frozen studies** from 0.6.0 or earlier open and show everything they saved, but
+  most cannot be run again, because their models leave out declarations that are
+  needed. What is worked out from the plant is refused too: a stream the run did
+  not save, and the mass balance. (Those on `adm1`, `ozone_bromate` or `uv_h2o2`
+  alone still work in full.) There are two ways on. To follow the current model,
+  unfreeze the study and run it: `aquakin study unfreeze --discard-results`, which
+  deletes its results, so copy the study first to keep them. To run it as it was,
+  install 0.6.0 in an environment of its own:
+
+  ```bash
+  python -m venv aquakin-0.6.0
+  aquakin-0.6.0/bin/pip install aquakin==0.6.0
+  aquakin-0.6.0/bin/aquakin study run --replace studies/my_study
+  ```
+
+  On Windows, write `Scripts` for `bin`. Do not add the unit to the study's
+  `snapshot/` yourself: the study would run, but its models lack other
+  declarations too, and its TSS and TKN could be wrong.

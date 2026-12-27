@@ -130,7 +130,7 @@ def install(recorder):
         x, rate, conv, iterations = out
         if guess.ndim == 1:
             eye = jnp.eye(guess.shape[0], dtype=guess.dtype)
-            T = eye - jsla.lu_solve(lu, jax.jacfwd(residual)(x))
+            T = eye - jsla.lu_solve(lu.lu, jax.jacfwd(residual)(x))
             jax.debug.callback(recorder, iterations, conv, T, jnp.broadcast_to(scale, x.shape))
 
     observe_calls("_stage_solve", probed)

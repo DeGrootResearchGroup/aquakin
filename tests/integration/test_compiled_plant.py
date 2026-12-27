@@ -23,12 +23,14 @@ from aquakin.plant import (
     ActivatedSludgeTank,
     Aeration,
     CSTRUnit,
+    DosingUnit,
     HeatBalanceTemperature,
     HydraulicDelayUnit,
     IdealClarifier,
     InterfaceSettling,
     MixerUnit,
     Plant,
+    Reagent,
     SetpointSplitter,
     TankZone,
 )
@@ -798,6 +800,42 @@ def test_a_value_an_init_of_its_own_worked_out_is_said_when_edited(simple_model)
     plant = _with_a_tank(_Lagoon(simple_model, 50.0))
     plant.units["a"].volume = 200.0
     with pytest.warns(UserWarning, match=r"unit 'a' \(_Lagoon\): .*'half', which it keeps from before"):
+        plant.compile()
+
+
+class _Labelled(CSTRUnit):
+    def __init__(self, model, label, **settings):
+        super().__init__("a", model, 100.0, ["inlet"], conditions={"T": 293.15}, **settings)
+        self.label = label
+
+
+class _LabelledDosing(DosingUnit):
+    def __init__(self, model, label):
+        super().__init__("a", Reagent.from_species(model, SS=4e5), flow=2.0)
+        self.label = label
+
+
+@pytest.mark.parametrize("clock", ["d", "h"])
+@pytest.mark.parametrize("held_by", ["a setting", "the unit"])
+def test_a_default_the_plant_fills_in_is_not_an_edit(asm1, clock, held_by):
+    """The per-day defaults are filled in on the plant's clock between adding the unit and
+    compiling. An edit of the setting that holds them is still seen."""
+    if held_by == "a setting":
+        unit = _Labelled(asm1, "north", aeration=Aeration(kla=50.0))
+    else:
+        unit = _LabelledDosing(asm1, "north")
+    plant = Plant("p", time_unit=clock)
+    plant.add_unit(unit)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        plant.compile()
+    if held_by == "a setting":
+        assert unit.aeration.kla_max is not None  # it was filled in
+        unit.aeration = Aeration(kla=60.0)
+    else:
+        assert unit.flow_max is not None
+        unit.flow = 5.0
+    with pytest.warns(UserWarning, match=r"unit 'a' .*a setting was changed, but 'label'"):
         plant.compile()
 
 
