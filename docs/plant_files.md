@@ -360,9 +360,9 @@ reads. A study of a batch reactor gives its own in its `reactor:` block.
 Changing them makes a study's results stale.
 
 A study follows the flowsheet: once a setting, a connection, a model or an influent
-table it was run on changes, `check` reports it **stale** and names what changed. A
-newer aquakin is noted but does not make a result stale; read the changelog to decide
-whether to run it again. Running a study that has results replaces them only when asked
+table it was run on changes, `check` reports it **stale** and says which of them changed,
+not which setting inside it. A newer aquakin is noted but does not make a result stale;
+read the changelog to decide whether to run it again. Running a study that has results replaces them only when asked
 (`--replace`); `aquakin study copy` keeps a copy first. The new results take the old
 ones' place only when the run succeeds: a run that fails or is cancelled leaves the
 earlier results as they were, and `check` notes the attempt. A run also keeps what it
