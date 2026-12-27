@@ -269,16 +269,6 @@ class _NitrogenReader:
         return _NitrogenContents(**values)
 
 
-def _drawn(wanted, available):
-    """``min(wanted, available)``: how much of one pool another draws.
-
-    Where both are exactly 0 its derivative by either is 0, the one from above: more
-    of the one draws nothing while the other is 0. ``jnp.minimum`` alone gives half
-    of each there.
-    """
-    return jnp.where((wanted == 0.0) & (available == 0.0), 0.0, jnp.minimum(wanted, available))
-
-
 def nitrogen_contents(kind: str, source: tuple, target: tuple) -> _NitrogenContents:
     """
     The nitrogen contents an interface reads from its connected models.
@@ -298,6 +288,16 @@ def nitrogen_contents(kind: str, source: tuple, target: tuple) -> _NitrogenConte
     """
     asm, adm = (source, target) if kind == "asm1_to_adm1" else (target, source)
     return _NitrogenReader(asm[0], adm[0], kind)(asm[1], adm[1])
+
+
+def _drawn(wanted, available):
+    """``min(wanted, available)``: how much of one pool another draws.
+
+    Where both are exactly 0 its derivative by either is 0, the one from above: more
+    of the one draws nothing while the other is 0. ``jnp.minimum`` alone gives half
+    of each there.
+    """
+    return jnp.where((wanted == 0.0) & (available == 0.0), 0.0, jnp.minimum(wanted, available))
 
 
 @dataclass
