@@ -696,6 +696,12 @@ merges. Those in 0.6.0 too say so, or are the first six.
   - Who: a design whose limits or variables are very small numbers in the units used.
   - Notice: compare the reported value with the limit yourself.
   - Do: state the design in units that give numbers near 1.
+- **#2207, the reject water of a digester that is not at 35 °C has the wrong
+  alkalinity.** In 0.6.0 too.
+  - Who: a plant with `ADM1toASM1` straight behind such a digester, for example a
+    thermophilic one: 16 % low at 55 °C in one case. BSM2, at 35 °C, is right.
+  - Notice: no message.
+  - Do: nothing certain; treat the alkalinity of that stream as approximate.
 - **#2201 and #2205, a translator of your own built on `IdentityTranslator` is taken for
   no translator at all in two places.** In 0.6.0 too. *#2203 cures the first.*
   - Who: someone with a class built on `aquakin.plant.translators.IdentityTranslator`.
