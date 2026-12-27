@@ -43,11 +43,10 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   inputs, parameters, signals and time must reach it as arguments, not closed
   over: a closed-over value is a trace-time constant, and a zero start flow
   would then drop the entries it multiplies. **Signal-bus couplings are
-  declared too** (`signal_coupling_pattern`): every state of a unit reading a
-  signal against its producer's state, the producer's sensed units and their
-  own signals; a stateless reader (a pump on a controller) passes them to every
-  unit downstream. A PI output is clipped, so a probe at a saturated state
-  sees no entry; never leave a coupling behind a `clip` to the probe.
+  declared too** (`signal_coupling_pattern`): each state of a unit reading a signal against its
+  producer's state, the producer's sensed units and their own signals; a stateless reader (a pump
+  on a controller) passes them downstream. A PI output is clipped, so a probe at a saturated
+  state sees no entry; never leave a coupling behind a `clip` to the probe.
 - **Couplings between units come from the wiring, never from a probe alone** (`wiring_pattern.py`:
   one stream sweep traced with every value unknown, its recycles followed round). A flow that is
   zero at the probed state hides all it carries, and the backward pass then returned 0 or NaN
@@ -57,12 +56,14 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   default state, perturbed copies (later times too) and the solve's `y0`, or it falls back to
   dense. Do not relax this. Its time column is declared full, never probed: a probe near `t0`
   misses an input that changes later (#2097).
+- **Each coloured backward step is checked too** (`integrate/pattern_miss.py`, #2108): one exact
+  product per stage; a step off by more than `PATTERN_MISMATCH` is redone dense, with a warning.
+  Keep the redo dependent on its loop's state, or XLA hoists it and every step pays.
 
 ## Parameter-slice cache
 
-- **`_params_for_unit` stores only concrete slices.** A concrete parameter
-  vector closed over by `jax.jit` still yields traced slices; storing one on the
-  plant leaks it into another trace.
+- **`_params_for_unit` stores only concrete slices.** A concrete vector closed over by
+  `jax.jit` still yields traced ones; storing one on the plant leaks it into another trace.
 
 ## Compiled-solve caches and structure changes
 
@@ -70,9 +71,8 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   `SolveCache`** (`plant._solve_cache`: the jitted forward and
   `solve_sensitivity` solves, the steady-state IFT sensitivity kernel, the PTC
   steady solves, the continuation and arclength kernels, the located-event
-  segment solves under an `"events"` key).
-  A new compiled artefact of that kind is stored there, so one `invalidate()`
-  drops it.
+  segment solves under an `"events"` key). A new compiled artefact of that kind is
+  stored there, so one `invalidate()` drops it.
 - **A program that traces the cached maps (`RecycleResolver.cached_rhs` / `cached_maps` / `rhs_with_maps`)
   keys on `RecycleResolver.cache_flags()`**, whose verdicts select that code; the dense PTC forward (`_cached_steady_forward`) probes each RHS, so its key omits them.
 - **A condition mutator calls `solve_cache.plant_edited(plant)`** (the compiled programs, the

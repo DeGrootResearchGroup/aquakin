@@ -218,6 +218,8 @@ aquakin/
 │   │   │                            #   stage solve; Plant.solve(colored_jacobian=True);
 │   │   │                            #   colored_implicit_solver from a traced pattern
 │   │   │                            #   (the axial-flow reactors)
+│   │   ├── pattern_miss.py          # the check of each coloured backward step, its
+│   │   │                            #   record and the one warning of a miss
 │   │   ├── banded.py                # BlockTridiagonalLU: lineax block-tridiagonal LU of a
 │   │   │                            #   banded step matrix; linear_solver_for(pattern)
 │   │   ├── forward_solve.py         # forward_solve: lean non-AD adaptive ESDIRK
