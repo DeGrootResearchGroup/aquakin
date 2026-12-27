@@ -168,10 +168,10 @@ The changelog says what was corrected in each, and against which source.
 If you published equations of `asm2d_tud` from `to_latex()`, check its three hydrolysis
 rates: they were printed without the parentheses in `[XS]/([XH] + [XPAO])`.
 
-BSM2's plant-wide figures hardly move: over seven dry days EQI goes from 5446.9 to
-5447.0, OCI from 9198.5 to 9196.9, and methane from 1090.0 to 1090.3 kg/d. The
-methane in the digester's headspace is now 1.6531 kg COD/m³, where the benchmark
-publishes 1.6535 and 0.6.0 gave 1.6635.
+BSM2's EQI and methane hardly move: over seven dry days EQI goes from 5446.9 to
+5447.0, and methane from 1090.0 to 1090.3 kg/d. The methane in the digester's
+headspace is now 1.6531 kg COD/m³, where the benchmark publishes 1.6535 and 0.6.0
+gave 1.6635.
 
 An `IFASUnit` or `MBBRUnit` built without `biofilm_initial` starts its film at a
 biofilm's density, about eleven times what an `asm1` film held before. One tank
