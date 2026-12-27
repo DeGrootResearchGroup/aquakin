@@ -111,14 +111,16 @@ def _alive(pid: int) -> bool:
     also succeeds on a zombie. The read is tried rather than checked for first:
     the process can be reaped at any moment, so the file can vanish before it
     is opened (``FileNotFoundError``) or between the open and the read, which
-    Linux reports as ``ProcessLookupError``. Either way, and on a platform with
-    no ``/proc``, ``kill(pid, 0)`` answers instead.
+    Linux reports as ``ProcessLookupError``. Either way it is gone.
+    ``kill(pid, 0)`` could still succeed for a moment then (#2164), so it answers
+    only on a platform with no ``/proc``.
     """
     try:
         with open(f"/proc/{pid}/status") as fh:
             return "\nState:\tZ" not in fh.read()
     except (FileNotFoundError, ProcessLookupError):
-        pass  # no readable /proc entry: gone, or no /proc here; ask kill(0)
+        if Path("/proc/self").exists():
+            return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -156,6 +158,15 @@ def test_alive_is_false_for_a_process_reaped_while_its_status_is_read(
     monkeypatch.setitem(globals(), "open", racing_open)
     assert not _alive(proc.pid)
     assert proc.returncode is not None  # the race really happened inside the read
+
+
+@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="needs /proc")
+def test_alive_is_false_for_a_reaped_process_that_kill_still_finds(monkeypatch):
+    """The status is gone a moment before ``kill(pid, 0)`` fails (#2164)."""
+    proc = subprocess.Popen([sys.executable, "-c", ""])
+    proc.wait()
+    monkeypatch.setattr(os, "kill", lambda pid, signal: None)
+    assert not _alive(proc.pid)
 
 
 def test_the_project_is_importable_wherever_the_script_is_kept(tmp_path):

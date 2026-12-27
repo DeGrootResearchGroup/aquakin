@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import warnings
 from collections import namedtuple
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import jax
@@ -20,6 +21,7 @@ from aquakin.integrate._transforms import (
     stack_scalars,
 )
 from aquakin.integrate.calibration import noise
+from aquakin.integrate.calibration.config import LaplaceConfig
 from aquakin.integrate.calibration.coords import (
     _joint_names,
     _simplex_fraction_cov,
@@ -33,6 +35,7 @@ from aquakin.integrate.calibration.objective import (
 if TYPE_CHECKING:
     from aquakin.integrate.calibration.objective import _FitConfig, _ObjectiveBundle
     from aquakin.integrate.calibration.problem import _CalibrationProblem, _ReactorForwardModel
+    from aquakin.integrate.calibration.result import CalibrationResult
 
 
 # --- Laplace covariance -----------------------------------------------
@@ -318,7 +321,9 @@ def _all_residuals(problem: _CalibrationProblem, fm, noise):
     return residuals
 
 
-def _residual_jacobian(problem: _CalibrationProblem, fm, cfg: _FitConfig, theta) -> np.ndarray:
+def _residual_jacobian(
+    problem: _CalibrationProblem, fm, cfg: _FitConfig, theta, unseen: np.ndarray | None
+) -> np.ndarray:
     """The Jacobian of the residuals over every fitted coordinate, the data
     residuals in the observations' own units.
 
@@ -326,18 +331,55 @@ def _residual_jacobian(problem: _CalibrationProblem, fm, cfg: _FitConfig, theta)
     differences at the Hessian's own steps, so that a fit which avoided a
     Jacobian through the solve needs none here: only forward solves.
     """
-    residuals = _all_residuals(problem, fm, jnp.ones(problem.n_observed))
     if cfg.laplace_method == "gauss_newton":
+        residuals = _all_residuals(problem, fm, jnp.ones(problem.n_observed))
         jac = jax.jacfwd if _forward_jac(cfg, fm) else jax.jacrev
         return np.asarray(jac(residuals)(theta))
-    solve = jax.jit(residuals)
+    assert unseen is not None, "the finite-difference Hessian comes first"
+    return _fd_residual_jacobian(problem, fm, theta, cfg.laplace_fd_step, unseen)
+
+
+def _fd_residual_jacobian(
+    problem: _CalibrationProblem, fm, theta, fd_step: float, unseen: np.ndarray
+) -> np.ndarray:
+    """:func:`_residual_jacobian` by central differences at :func:`_fd_steps`.
+
+    A quantity that the data do not see still changes the solver's steps, which
+    differences of the solve take for an effect. The columns of the ``unseen`` ones
+    (``NoiseInformation.unseen``, over the leading coordinates) are therefore zero.
+    """
+    solve = jax.jit(_all_residuals(problem, fm, jnp.ones(problem.n_observed)))
     n = int(theta.shape[0])
-    steps = _fd_steps(problem, theta[: problem.n_rate], n, cfg.laplace_fd_step)
+    steps = _fd_steps(problem, theta[: problem.n_rate], n, fd_step)
     columns = []
     for i, h in enumerate(steps):
         e_i = jnp.zeros(n).at[i].set(float(h))
         columns.append((np.asarray(solve(theta + e_i)) - np.asarray(solve(theta - e_i))) / (2 * h))
-    return np.stack(columns, axis=1)
+    J = np.stack(columns, axis=1)
+    J[:, np.flatnonzero(unseen)] = 0.0
+    return J
+
+
+def _profiled_dof(fit: CalibrationResult, name: str) -> tuple[float, float]:
+    """:func:`~aquakin.integrate.calibration.noise.profiled_dof` of the quantity
+    ``name`` of a fit with ``sigma="estimate"`` and a joint finite-difference posterior.
+
+    From the residual Jacobian, not that posterior's Hessian: with one output the
+    Hessian says nothing about the rank once the fit passes through the data.
+    """
+    record, info = fit._fit_record, fit._noise_information
+    assert record is not None and info is not None and info.unseen is not None
+    problem = record.problem
+    names = _joint_names(problem)
+    J = _fd_residual_jacobian(
+        problem, record.forward_model, record.theta_map, LaplaceConfig().fd_step, info.unseen
+    )
+    on_bound = np.array([n in fit.at_bound for n in names])
+    n_observed = np.asarray(problem.n_obs_per_output, dtype=float)
+    rows = noise.residual_outputs(problem, J.shape[0])
+    sigma = np.asarray(fit.sigma_estimate)
+    _, rms = noise.several_outputs(n_observed, J, rows, sigma, on_bound, len(names))
+    return noise.profiled_dof(rms, names.index(name))
 
 
 def _correct_for_estimated_noise(problem, fm, cfg, theta, H, sigma_hat, fixed_all, n_reported):
@@ -362,10 +404,11 @@ def _correct_for_estimated_noise(problem, fm, cfg, theta, H, sigma_hat, fixed_al
         How many leading coordinates the Hessian covers.
     """
     n_observed = np.asarray(problem.n_obs_per_output, dtype=float)
+    unseen = np.diagonal(H) == 0.0 if H is not None else None
     if H is not None and _one_output_alone(problem):
         info = noise.one_output(float(n_observed[0]), H, fixed_all, n_reported)
-        return info.total(), info
-    J = _residual_jacobian(problem, fm, cfg, theta)
+        return info.total(), replace(info, unseen=unseen)
+    J = _residual_jacobian(problem, fm, cfg, theta, unseen)
     rows = noise.residual_outputs(problem, J.shape[0])
     info, before = noise.several_outputs(n_observed, J, rows, sigma_hat, fixed_all, n_reported)
     if cfg.laplace_method == "gauss_newton":
@@ -376,7 +419,7 @@ def _correct_for_estimated_noise(problem, fm, cfg, theta, H, sigma_hat, fixed_al
     with np.errstate(divide="ignore", invalid="ignore"):
         shrink = np.sqrt(before.variances()[1] / info.variances()[1])
     shrink = np.where(info.fixed | np.isnan(shrink), 1.0, shrink)
-    return H * np.outer(shrink, shrink), info
+    return H * np.outer(shrink, shrink), replace(info, unseen=unseen)
 
 
 def _one_output_alone(problem: _CalibrationProblem) -> bool:
