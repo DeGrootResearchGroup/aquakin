@@ -1139,12 +1139,11 @@ def plant_profile_likelihood(
     delta : float, optional
         Likelihood-ratio threshold. Default the 95 % one of this fit, as
         :func:`aquakin.profile_likelihood` takes it: 1.92 with a given
-        ``sigma``, larger with ``sigma="estimate"`` and few data. With several
-        channels or a prior, and ``sigma="estimate"``, finding it costs one more
-        fit. A constant that sets when an expression switches (``t_on`` in
-        ``step(t - t_on)``) cannot be fitted, so there the fitted quantities are
-        counted over every channel, which is approximate; give ``sigma`` where the
-        noise is known.
+        ``sigma``, larger with ``sigma="estimate"`` and few data, where finding
+        it costs one more fit. A constant that sets when an expression switches
+        (``t_on`` in ``step(t - t_on)``) cannot be fitted, so there the fitted
+        quantities are counted over every channel, which is approximate; give
+        ``sigma`` where the noise is known.
     sweep : SweepConfig, optional
         How the grid is swept, as for :func:`aquakin.profile_likelihood`.
     params : jnp.ndarray, optional
