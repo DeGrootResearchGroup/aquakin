@@ -72,7 +72,10 @@ steps. The main causes, and what to do:
   `criterion="norm"` too in `run_to_steady_state`. A BSM1 flowsheet you
   saved earlier keeps the old numbers, rerun or not: start a new project, or
   put `parameter_set: bsm` in its `asm1` entry in place of any `parameters:`, and set `T` to
-  288.15 in every tank's `conditions`.
+  288.15 in every tank's `conditions`. If your influent or tanks have a temperature other
+  than 20 °C, load the model with `aquakin.load_model("asm1", parameter_set="bsm")`: plain
+  `asm1` now warns there, and nitrifies far too little (19.3 g N/m³ at 15 °C, where 0.6.0
+  gave 1.90).
 - **Fits, profiles and reverse-mode sensitivities of a plant with 50 or more
   states** could be wrong, sometimes with `converged=True` and no warning, when the
   feed, a pump or the aeration was constant at first and changed days after the
@@ -548,7 +551,7 @@ steps. The main causes, and what to do:
   case. `ParameterizedTranslator` lets your own translator read its models too. ([#1455](https://github.com/DeGrootResearchGroup/aquakin/issues/1455), [#2103](https://github.com/DeGrootResearchGroup/aquakin/issues/2103))
 - `build_bsm1` and `build_bsm1_closed_loop` give the benchmark's rates on
   `bsm2_asm1_model()` too. The tanks ran at 20 °C, where its 15 °C constants are too fast
-  (tank-5 ammonia 0.41 g N/m³, not 1.73). ([#1856](https://github.com/DeGrootResearchGroup/aquakin/issues/1856))
+  (tank-5 ammonia 0.41 g N/m³ with the benchmark's parameters, not 1.73). ([#1856](https://github.com/DeGrootResearchGroup/aquakin/issues/1856))
 - Digested sludge that passes a mixer, a splitter or a tank before `ADM1toASM1` keeps the
   digester's pH; the reject's alkalinity was some 8% low. BSM2 is
   unchanged. ([#2037](https://github.com/DeGrootResearchGroup/aquakin/issues/2037))
