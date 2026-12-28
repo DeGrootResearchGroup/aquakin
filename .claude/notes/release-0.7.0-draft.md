@@ -1,8 +1,8 @@
 # Draft release notes for 0.7.0
 
-Drafted 2026-12-26 and brought up to `main` 990d4e58 on 28 December: 397 fragments, about
+Drafted 2026-12-26 and brought up to `main` 0ad79b94 on 28 December: 402 fragments, about
 25,500 words, in about 6,600. It is a proposal for the owner to edit: nothing here is
-released, and `CHANGELOG.md` and the fragments are untouched. What merges after 990d4e58
+released, and `CHANGELOG.md` and the fragments are untouched. What merges after 0ad79b94
 is listed under "Using this draft".
 
 **Version: 0.7.0.** It removes public settings and hooks, changes defaults and
@@ -266,6 +266,9 @@ steps. The main causes, and what to do:
 - A digester cooler than its feed needs no heating. It was credited with negative heating,
   so the heating, and the OCI, of a plant with a hot digester ahead of a cooler one is
   higher. BSM2 is unchanged. ([#1994](https://github.com/DeGrootResearchGroup/aquakin/issues/1994))
+- `plant.evaluate(grid_factor=...)` counts the N₂O that the tanks strip in the footprint and
+  its carbon charge; it reported 0. Where none is counted, `ev.carbon.direct_n2o` is `None`
+  and the report says why. For an SBR saved hourly, solve with `balance=True`. ([#2062](https://github.com/DeGrootResearchGroup/aquakin/issues/2062))
 - `plant.evaluate` averages a stream's flow over time. It weighted the flow by
   itself, so 300 ± 150 read 337.5. ([#1916](https://github.com/DeGrootResearchGroup/aquakin/issues/1916))
 - `CostFactors.ghg_price` is charged in the operating cost. It was accepted and
@@ -675,6 +678,16 @@ steps. The main causes, and what to do:
   exclude the fitted value. ([#1908](https://github.com/DeGrootResearchGroup/aquakin/issues/1908))
 - A profile warns when its grid is too coarse for its interval, which could be wrong by
   half its width. ([#2036](https://github.com/DeGrootResearchGroup/aquakin/issues/2036))
+- `calibrate` and `Plant.calibrate` warn, and report `converged=False`, when nothing
+  observed responds to anything fitted, such as a growth rate fitted to an inert species.
+  They returned the starting value as converged. ([#2098](https://github.com/DeGrootResearchGroup/aquakin/issues/2098))
+- `solve_sensitivity` controls the error for a parameter whose value is exactly 0, such as a
+  supply switched off; the answer could be far off with no message. It takes 1.4 to 3 times
+  as long. `PlantSensitivitySettings(param_scale=...)` gives a parameter's typical
+  size. ([#2158](https://github.com/DeGrootResearchGroup/aquakin/issues/2158))
+- `calibrate` with the stable method refuses a biofilm reactor that does not solve a batch
+  and a plug-flow reactor whose conditions change along it. It fitted a plain batch in their
+  place. ([#2064](https://github.com/DeGrootResearchGroup/aquakin/issues/2064))
 - `sample_posterior` samples a rate that the fit left on its bound. ([#2071](https://github.com/DeGrootResearchGroup/aquakin/issues/2071))
 - `optimize_experiment` and `optimize_discrimination` find better designs, and no longer
   stop with an error or, depending on the computer, at a poor design. Designs can differ
@@ -779,10 +792,9 @@ release-prep branch, replace the generated section of `CHANGELOG.md` with the
 one above, set the date, and add the `[0.7.0]` compare link. Then compare
 `changelog.d/` with the fragments listed here for anything merged since.
 
-Merged after 990d4e58, or still to merge, and so not in it yet. Take each entry from the
+Merged after 0ad79b94, or still to merge, and so not in it yet. Take each entry from the
 fragment that is in `main`:
 
-- In the queue on 28 December: #2220 (no entry), #2211 (#2062), #2223 (#2098), then #2214.
 - Last must-have: #1966. ZZ's warnings (#1947, #1949, #1951) if there is time.
 - AK's prices, #2222 (#2160).
 - After #1966: #1980 and #2200.
@@ -843,12 +855,11 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
 
 **A result can be wrong**
 
-- **#2098, a fit to a digester's gas in its effluent stream returns its start and says it
-  converged.** New since 0.6.0, where such a fit worked.
-  - Who: anyone who reads a gas species (`S_gas_ch4`) from `digester.effluent`. It is 0
-    there now, which is right for a liquid; 0.6.0 gave a value.
-  - Notice: no message. The fitted value equals the start (5.6, where 8.0 is right), or
-    the output is 0 throughout.
+- **#2098, a digester's gas read from its effluent stream is 0, so a fit to it learns
+  nothing.** New since 0.6.0, which gave a value there.
+  - Who: anyone who reads a gas species (`S_gas_ch4`) from `digester.effluent`, which is a
+    liquid. A limit on it is always met.
+  - Notice: a fit warns and reports `converged=False`; an output or a limit says nothing.
   - Do: read it from the unit, `("digester", ["S_gas_ch4"])`.
 - **#2077, BSM1's closed loop on the `asmn_n2o` model controls nitric oxide, not nitrate.**
   In 0.6.0 too.
@@ -1030,8 +1041,7 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
 - Not run by MM: #2102's model that divides by a store; #2217 (UU ran it on
   `main`) and #2178 on 0.6.0 (read in the source). The SBR part of #2074 did not reproduce: three SBRs
   with a react phase of 0.2 to 5 d were right.
-- #2098: the owner wants the warning in 0.7.0 if AF clears it (27 December). Then the entry
-  above changes: such a fit warns and reports `converged=False`, but still ends at its start.
+- #2098: #2223 brought the warning for a fit; a limit on such a stream is still always met.
 - #2198 and #2077's new default go to the next version (27 December): the loop's right
   default makes `steady_state()` wash out, and a warning for that also fires on plants that
   really wash out. #2211 holds only #2062.
