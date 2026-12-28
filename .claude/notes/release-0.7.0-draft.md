@@ -1068,6 +1068,10 @@ Texts by AB, who ran both faults and both ways round them (27 December).
 3. #2175, then the order agreed before: #2136, the rest of #1627 step 3, #2137, the rest
    of #1985, #2135.
 
+Branches not to delete (the owner agreed): `keep-one-tss-reading-2019` (62e80d9b) and
+`keep-interface-added-species-2078` (6497c6db). They are AO's prototypes for the owner's
+decisions 1 and 40: no pull request, not for merging.
+
 ## The owner's steps
 
 Only the owner does these. `RELEASING.md` has each in full.
