@@ -253,6 +253,7 @@ aquakin/
 │   │   │   ├── laplace.py           #   Laplace posterior, at-bound checks
 │   │   │   ├── noise.py             #   small-sample correction of an estimated noise:
 │   │   │   │                        #   degrees of freedom per output and parameter
+│   │   │   ├── response.py          #   nothing_responds(): no observation moves with the fit
 │   │   │   ├── driver.py            #   _run_fit / _fit_result: shared with Plant.calibrate
 │   │   │   ├── sampling.py          #   sample_posterior(): random-walk Metropolis on the
 │   │   │   │                        #   fit's density, R-hat / ESS (+ Plant.sample_posterior)
@@ -371,6 +372,8 @@ aquakin/
 │   │   │                            #   what it measures (n first-order lags, noise, a range clip)
 │   │   ├── time_record.py           # TimeRecord: samples (t, value) interpolated in time,
 │   │   │                            #   read from and written to a two-column table
+│   │   ├── n2o.py                   # the N2O aeration strips: direct_n2o_emission, and
+│   │   │                            #   what evaluate's footprint counts
 │   │   ├── noise.py                 # NoiseRecord: a sensor's noise, a TimeRecord
 │   │   ├── recorded_signal.py       # RecordedSignal: replays a SignalRecord (a logged
 │   │   │                            #   control signal) on the signal bus

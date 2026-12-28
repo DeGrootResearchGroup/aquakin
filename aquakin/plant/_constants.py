@@ -21,6 +21,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
+import numpy as np
 from jax.typing import ArrayLike
 
 from aquakin.core.phases import particulate_species
@@ -151,7 +152,6 @@ def lumped_tss_weights(model: CompiledModel, params=None) -> dict[str, float]:
         only ever change together), or if no weights reproduce the TSS
         state's stoichiometry.
     """
-    import numpy as np
 
     from aquakin.utils.units import units_match
 
@@ -735,6 +735,60 @@ def tss_concentration(C: jnp.ndarray, tss_vec: jnp.ndarray) -> jnp.ndarray:
     per-layer hot loop -- the same weighted sum, restricted to the nonzero terms.)
     """
     return jnp.sum(tss_vec * C, axis=-1)
+
+
+#: The largest ``alpha`` or ``beta`` taken for a factor rather than a percentage.
+MOST_TRANSFER_FACTOR = 2.0
+
+
+def check_not_negative(owner: str, **values) -> None:
+    """Refuse a negative physical quantity (a flow, an area, a rate constant).
+
+    Parameters
+    ----------
+    owner : str
+        The unit or setting object, for the message.
+    **values
+        Each quantity by its setting's name: a number or an array of them. One
+        not given (``None``) or written as an expression of time (whose value is
+        clipped where it is read) is passed over.
+
+    Raises
+    ------
+    ValueError
+        Naming the owner and the setting.
+    """
+    for name, value in values.items():
+        if value is None or isinstance(value, str):
+            continue
+        if np.any(np.asarray(value) < 0.0):
+            raise ValueError(f"{owner}: {name} must be >= 0; got {value!r}")
+
+
+def check_fraction(owner: str, most: float = 1.0, **values) -> None:
+    """Refuse a fraction that cannot be one, as a percentage typed for it is not.
+
+    Parameters
+    ----------
+    owner : str
+        The unit or setting object, for the message.
+    most : float
+        The largest value possible: 1, or more for a ratio that can pass 1.
+    **values
+        Each fraction by its setting's name; ``None`` and an expression of time are
+        passed over.
+
+    Raises
+    ------
+    ValueError
+        Naming the owner and the setting, and the fraction a percentage would be.
+    """
+    check_not_negative(owner, **values)
+    for name, value in values.items():
+        if value is None or isinstance(value, str) or float(value) <= most:
+            continue
+        hint = f" (for {value:g} %, give {value / 100:g})" if value <= 100.0 else ""
+        raise ValueError(f"{owner}: {name} is a fraction, at most {most:g}; got {value!r}{hint}")
 
 
 def check_positive(unit: str, name: str, value) -> None:

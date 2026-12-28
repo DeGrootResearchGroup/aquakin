@@ -467,11 +467,12 @@ def test_equal_branches_at_the_point_are_refused(piecewise):
         ("k * [A] ** 2", lambda k, A: k * A**2),
         ("k * (4 * [A] ** 2) ** 0.5", lambda k, A: 2 * k * A),
         ("k * [A] / [A] ** 3", lambda k, A: k / A**2),
-        ("k * 2 ** 0.5 * [A]", lambda k, A: exact(2**0.5) * k * A),
+        ("k * 2 ** 0.5 * [A]", lambda k, A: exact(jnp.asarray(2.0) ** 0.5) * k * A),
     ],
 )
 def test_powers_that_are_rational(one_rate, rate, expected):
-    """Integer powers, exact roots and fixed irrational constants export exactly."""
+    """Integer powers and exact roots export exactly, and a fixed irrational constant
+    as the float JAX computes, which can differ from Python's in the last digit."""
     system = rational_system(one_rate(rate))
     out = system.evaluate({"A": Q(3, 2), "B": Q(1)}, {"k": Q(2, 5)})
     assert out["B"] == expected(Q(2, 5), Q(3, 2))
