@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from aquakin.plant import unlocated_switches
 from aquakin.plant.dynamic_solve import check_inlet_schedules, check_volume_budget
-from aquakin.plant.errors import UnitsError
+from aquakin.plant.errors import UnitsError, WiringError
 from aquakin.plant.results import PlantCheck
 from aquakin.plant.solids_check import solids_warnings
 from aquakin.plant.units_check import PlantUnitsReport, check_plant_units
-from aquakin.plant.wiring import is_tap, wiring_errors
+from aquakin.plant.wiring import connection_model_errors, is_tap, wiring_errors
 
 
 def check(
@@ -40,7 +40,9 @@ def check(
     raise_on_error : bool, optional
         If True, raise ``ValueError`` when any input port is unfed, an inlet
         does not follow its unit's flow schedule or a schedule leaves its tank, or :class:`UnitsError` (a ``ValueError``)
-        when the unit audit finds an error, instead of only reporting it.
+        when the unit audit finds an error, or :class:`WiringError` (one too)
+        when a port is fed twice, an outlet feeds two units or a unit's model was
+        replaced by one a connection cannot read, instead of only reporting it.
         Default False.
     t_span : (float, float), optional
         The span to check the volume budget and the inlet flows over, on the
@@ -80,7 +82,7 @@ def check(
         dangling_outputs=dangling,
         recycles=[f"{u}.{p}" for (u, p) in self._recycle_keys],
         unit_issues=self.check_units().issues,
-        wiring_errors=wiring_errors(self),
+        wiring_errors=wiring_errors(self) + connection_model_errors(self),
         schedule_errors=check_volume_budget(self, t_span),
         inlet_flow_errors=check_inlet_schedules(self, t_span),
         warnings=[*solids_warnings(self), *unlocated_switches.unlocated_switch_warnings(self)],
@@ -91,6 +93,8 @@ def check(
             f"in): {unfed}. Wire them with connect()/add_influent() before "
             f"solving."
         )
+    if raise_on_error and result.wiring_errors:
+        raise WiringError(result.wiring_errors[0])
     if raise_on_error and result.inlet_flow_errors:  # solve checks the inlets first
         raise ValueError(result.inlet_flow_errors[0])
     if raise_on_error and result.schedule_errors:

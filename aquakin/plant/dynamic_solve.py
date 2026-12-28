@@ -82,6 +82,7 @@ from aquakin.plant.units import (
     InletFlowCheckedUnit,
     VolumeScheduledUnit,
 )
+from aquakin.plant.wiring import refuse_miswired
 
 
 def inlet_flow_errors(self, t0: float, t1: float, params) -> list[ValueError]:
@@ -317,7 +318,12 @@ def check_start_finite(self, params, y0, *, state_label: str = "y0") -> None:
     ------
     ValueError
         If either vector holds a non-finite entry.
+    WiringError
+        If a port is fed twice, an outlet used twice, or a model assigned to a
+        unit no longer fits a connection
+        (:func:`~aquakin.plant.wiring.refuse_miswired`).
     """
+    refuse_miswired(self)
     _check_finite_entries(
         state_label,
         y0,

@@ -1,0 +1,469 @@
+"""An interface reads its nitrogen contents from the models the plant runs (#2103).
+
+The docs' way to change a model in a plant is to assign a changed copy to its
+units; the interface was built with the model as it was before.
+"""
+
+import dataclasses
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+import yaml
+
+import aquakin
+from aquakin.plant import CSTRUnit, Plant, translators
+from aquakin.plant.balance import _content_by_model
+from aquakin.plant.digester import ADM1DigesterUnit
+from aquakin.plant.errors import WiringError
+from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
+from aquakin.plant.wiring import translator_mismatch
+from aquakin.schema.loader import load_model_from_file, shipped_model_data
+from aquakin.utils.composition import canonical_content
+
+SLUDGE = {"SI": 30.0, "SS": 50.0, "XI": 1500.0, "XS": 300.0, "XP": 900.0, "XB_H": 2000.0,
+          "XB_A": 200.0, "SNH": 30.0, "SND": 5.0, "XND": 20.0, "SALK": 7.0}  # fmt: skip
+#: g N/g COD of ASM1's biomass, as shipped and in the edited copies.
+SHIPPED, EDITED = 0.086, 0.06
+
+
+def _copy(tmp_path, base, name=None, *, values=None, units=None, reverse=False, drop=()):
+    """``base`` as another file would give it: renamed, with parameters given
+    other values or units, listed in the reverse order, or left out."""
+    data = shipped_model_data(base)
+    parameters = dict(data["parameters"])
+    for key, unit in (units or {}).items():
+        kept = {k: v for k, v in parameters[key].items() if k not in ("bounds", "prior", "transform")}
+        parameters[key] = {**kept, "units": unit}  # those are in the old unit
+    for key, value in (values or {}).items():
+        parameters[key] = {**parameters[key], "value": value}
+    for key in drop:
+        del parameters[key]
+    if reverse:
+        parameters = dict(reversed(parameters.items()))
+    data = {**data, "parameters": parameters, "model": {**data["model"], "name": name or base}}
+    path = tmp_path / f"{name or base}.yaml"
+    path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+    return load_model_from_file(path)
+
+
+def _line(asm1, adm1):
+    """A sludge tank feeding a digester, whose digestate enters a second tank."""
+    plant = Plant("line", time_unit="d")
+    plant.add_unit(CSTRUnit("sludge", asm1, 10.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(
+        ADM1DigesterUnit(
+            name="digester", model=adm1, volume=3400.0, conditions={"T": 308.15},
+            input_port_names=["feed"],
+        )
+    )  # fmt: skip
+    plant.add_unit(CSTRUnit("back", asm1, 10.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="sludge.in")
+    plant.connect("sludge", "digester.feed", translator=ASM1toADM1(asm1, adm1))
+    plant.connect("digester", "back.in", translator=ADM1toASM1(adm1, asm1))
+    return plant
+
+
+def _received(plant, params=None):
+    """What the digester and the second tank are fed, ``(n_species,)`` each,
+    with the sludge tank holding :data:`SLUDGE`."""
+    plant.check()
+    tank = plant.units["sludge"].model.concentrations(SLUDGE, base="zero")
+    y0 = plant.initial_state(overrides={"sludge": tank})
+    params = plant.default_parameters() if params is None else params
+    inputs, _, _ = plant._unit_inputs_and_signals(0.0, plant._split_state(y0), params)
+    return inputs["digester"]["feed"].C, inputs["back"]["in"].C
+
+
+def _assign(plant, asm1=None, adm1=None):
+    for name in ("sludge", "back"):
+        plant.units[name].model = asm1 or plant.units[name].model
+    plant.units["digester"].model = adm1 or plant.units["digester"].model
+    return plant
+
+
+CASES = {
+    "edited copy": {"values": {"i_XB": EDITED}},
+    "renamed": {"name": "mine", "values": {"i_XB": EDITED}},
+    "in another order": {"values": {"i_XB": EDITED}, "reverse": True},
+    "in another unit": {"values": {"i_XB": 1000.0 * EDITED}, "units": {"i_XB": "g_N/kg_COD"}},
+}
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_a_copy_assigned_to_the_units_is_what_the_interface_reads(tmp_path, asm1, adm1, case):
+    """As the plant built with the copy from the start."""
+    copy = _copy(tmp_path, "asm1", **CASES[case])
+    got = _received(_assign(_line(asm1, adm1), asm1=copy))
+    want = _received(_line(copy, adm1))
+    for a, b in zip(got, want, strict=True):
+        assert a == pytest.approx(b, rel=1e-12)
+    protein = adm1.species_index["X_pr"]
+    assert got[0][protein] < 0.9 * _received(_line(asm1, adm1))[0][protein]  # the case bites
+
+
+def test_the_digester_s_copy_is_read_too(tmp_path, asm1, adm1):
+    copy = _copy(tmp_path, "adm1", "digester_model", values={"N_aa": 0.008}, reverse=True)
+    got = _received(_assign(_line(asm1, adm1), adm1=copy))
+    want = _received(_line(asm1, copy))
+    for a, b in zip(got, want, strict=True):
+        assert a == pytest.approx(b, rel=1e-12)
+
+
+def test_a_content_the_copy_does_not_have_keeps_the_interface_s_own(asm1, adm1):
+    """``i_XP`` left out of the units' model (and so of the reactions that read
+    it): the other contents are the copy's, that one the model's the interface
+    was built with."""
+    copy = _without(asm1, "i_XP")
+    own = asm1.default_parameters()
+    run = copy.default_parameters().at[copy.param_index["i_XB"]].set(EDITED)
+    want = own.at[asm1.param_index["i_XB"]].set(EDITED)
+    np.testing.assert_array_equal(translators.parameters_as(asm1, copy, run), want)
+    # So does one the copy gives in a unit that measures something else.
+    molar = dataclasses.replace(asm1, parameter_units={**asm1.parameter_units, "i_XP": "mol/m3"})
+    run = molar.default_parameters().at[molar.param_index["i_XP"]].set(5.0)
+    np.testing.assert_array_equal(translators.parameters_as(asm1, molar, run), own)
+
+
+@pytest.mark.parametrize("case", ["edited copy", "renamed", "in another order"])
+def test_the_balance_counts_the_feed_with_the_copy_s_contents(tmp_path, asm1, case):
+    """A tank whose model is replaced by the copy: the feed's nitrogen by hand
+    (biomass at the copy's content, inerts at 0.06), and a balance that closes."""
+    copy = _copy(tmp_path, "asm1", **CASES[case])
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="tank.in")
+    plant.units["tank"].model = copy
+    solution = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 5), balance=True)
+    nitrogen = plant.mass_balance(solution)["N"]
+    by_hand = 2200.0 * EDITED + 2400.0 * 0.06 + 30.0 + 5.0 + 20.0
+    assert nitrogen.inflow == pytest.approx(170.0 * by_hand, rel=1e-9)
+    assert abs(nitrogen.relative_imbalance) < 1e-8
+
+
+def _piped(tmp_path, asm1, adm1, whose, case, name=None):
+    """Sludge piped straight into the digester, beside a tank on the feed's
+    model name; the feed's model or the tank's is the shipped one listed in
+    another order or with a content in another unit."""
+    changes = {
+        "in another order": {"reverse": True},
+        "in another unit": {"values": {"i_XB": 1000.0 * SHIPPED}, "units": {"i_XB": "g_N/kg_COD"}},
+    }  # fmt: skip
+    copy = _copy(tmp_path, "asm1", name, **changes[case])
+    fed, run = (copy, asm1) if whose == "feed" else (asm1, copy)
+    plant = Plant("piped", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", run, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(
+        ADM1DigesterUnit(
+            name="digester", model=adm1, volume=3400.0, conditions={"T": 308.15},
+            input_port_names=["feed"],
+        )
+    )  # fmt: skip
+    plant.add_influent("water", run.influent(SLUDGE, Q=170.0, T=293.15), to="tank.in")
+    sludge = fed.influent(SLUDGE, Q=170.0, T=293.15)
+    plant.add_influent("sludge", sludge, to="digester.feed", translator=ASM1toADM1(fed, adm1))
+    return plant
+
+
+def test_a_feed_s_model_with_a_name_of_its_own_keeps_its_own_contents(tmp_path, asm1, adm1):
+    """No unit runs a model of that name, so the run holds no parameters for it."""
+    plant = _piped(tmp_path, asm1, adm1, "feed", "in another order", name="mine")
+    plant.check()
+    params = plant.parameter_values({"asm1.i_XB": EDITED})  # the tank's, not the feed's
+    y0 = plant._split_state(plant.initial_state())
+    inputs, _, _ = plant._unit_inputs_and_signals(0.0, y0, params)
+    by_hand = 2200.0 * SHIPPED + 2400.0 * 0.06 + 30.0 + 5.0 + 20.0
+    nitrogen = canonical_content(adm1, "N", electron_acceptor_cod=False)
+    assert float(inputs["digester"]["feed"].C @ nitrogen) == pytest.approx(by_hand, rel=1e-6)
+
+
+@pytest.mark.parametrize("content", [None, EDITED])
+@pytest.mark.parametrize("case", ["in another order", "in another unit"])
+@pytest.mark.parametrize("whose", ["feed", "units"])
+def test_a_feed_s_model_is_read_through_the_units_model_of_its_name(
+    tmp_path, asm1, adm1, whose, case, content
+):
+    """The run's parameters are laid out by the units' model, so a feed's model
+    of that name reads them by name and unit, not by its own positions: the
+    digester gets the nitrogen counted by hand, and the balance counts as much."""
+    plant = _piped(tmp_path, asm1, adm1, whose, case)
+    plant.check()
+    params = plant.default_parameters()
+    biomass = SHIPPED if content is None else content
+    if content is not None:
+        i = plant.parameter_index("asm1.i_XB")
+        scale = 1000.0 if plant.units["tank"].model.parameter_units["i_XB"] == "g_N/kg_COD" else 1.0
+        params = params.at[i].set(scale * content)
+    inputs, _, _ = plant._unit_inputs_and_signals(0.0, plant._split_state(plant.initial_state()), params)
+    by_hand = 2200.0 * biomass + 2400.0 * 0.06 + 30.0 + 5.0 + 20.0
+    nitrogen = canonical_content(adm1, "N", electron_acceptor_cod=False)
+    assert float(inputs["digester"]["feed"].C @ nitrogen) == pytest.approx(by_hand, rel=1e-6)
+    weights = _content_by_model(plant, ("N",), params)["influent", "sludge"]["N"]
+    fed = plant.influents["sludge"].model.concentrations(SLUDGE, base="zero")
+    assert float(fed @ weights) == pytest.approx(by_hand, rel=1e-12)
+
+
+@pytest.mark.parametrize("integrated", [True, False])
+def test_a_feed_with_the_units_model_s_name_and_other_units_balances(asm1, asm1_kg, integrated):
+    """The two models were told apart by name, so one's contents weighed the
+    other's stream, 1000 times off, and the balance said it did not close."""
+    feed_model = dataclasses.replace(asm1_kg, name=asm1.name)
+    solids = {"SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP"}
+    in_kg = {s: v / 1000.0 if s in solids else v for s, v in SLUDGE.items()}
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", feed_model.influent(in_kg, Q=170.0, T=293.15), to="tank.in")
+    solution = plant.solve(
+        t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 101), balance=integrated
+    )
+    balance = plant.mass_balance(solution)
+    cod = sum(SLUDGE[s] for s in solids)
+    nitrogen = 2200.0 * SHIPPED + 2400.0 * 0.06 + 30.0 + 5.0 + 20.0
+    assert balance["COD"].inflow == pytest.approx(170.0 * cod, rel=1e-9)
+    assert balance["N"].inflow == pytest.approx(170.0 * nitrogen, rel=1e-9)
+    for component in ("COD", "N"):
+        assert abs(balance[component].relative_imbalance) < (1e-8 if integrated else 1e-2)
+
+
+def test_a_feed_that_crosses_a_translator_keeps_its_own_model(asm1, asm1_kg):
+    """A feed in g into a tank in kg is weighed in g: only one that enters a
+    unit as it is takes the unit's model."""
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(CSTRUnit("first", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(CSTRUnit("tank", asm1_kg, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("grams", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="first.in")
+    plant.add_influent("scaled", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="tank.in")
+    assert translators.feed_model(plant, "grams") is asm1 and translators.feed_model(plant, "scaled") is asm1
+    plant.units["first"].model = dataclasses.replace(asm1, name="copy")
+    assert translators.feed_model(plant, "grams") is plant.units["first"].model
+    assert translators.feed_model(plant, "scaled") is asm1
+
+
+def test_the_gradient_reaches_the_copy_s_nitrogen_content(tmp_path, asm1, adm1):
+    """d(feed)/d(i_XB) through a renamed, reordered copy, against a difference."""
+    copy = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED}, reverse=True)
+    plant = _assign(_line(asm1, adm1), asm1=copy)
+    plant.check()
+    params = plant.default_parameters()
+    i = plant.parameter_index("mine.i_XB")
+    protein = adm1.species_index["X_pr"]
+
+    def fed(value):
+        return _received(plant, params.at[i].set(value))[0][protein]
+
+    step = 1e-4
+    difference = (fed(EDITED + step) - fed(EDITED - step)) / (2.0 * step)
+    assert float(jax.grad(fed)(EDITED)) == pytest.approx(float(difference), rel=1e-6)
+    assert float(difference) > 1.0
+
+
+# ----- a copy the plant's connections cannot read ----------------------------
+
+
+def _molar(model):
+    return dataclasses.replace(model, parameter_units={**model.parameter_units, "i_XB": "mol/m3"})
+
+
+def _without(model, parameter):
+    kept = [p for p in model.parameters if p != parameter]
+    values = jnp.asarray([model.default_parameters()[model.param_index[p]] for p in kept])
+    index = {p: i for i, p in enumerate(kept)}
+    return dataclasses.replace(
+        model, name="without", parameters=kept, param_index=index, _default_parameters=values
+    )
+
+
+def test_a_copy_in_other_units_is_refused_before_a_solve(asm1, adm1, asm1_kg):
+    """The interface would read kg as g. ``connect`` refuses the same models."""
+    plant = _assign(_line(asm1, adm1), asm1=asm1_kg)
+    report = plant.check()
+    assert not report.ok and len(report.wiring_errors) == 3  # the feed, and each interface
+    assert "influent 'feed' -> sludge.in" in report.wiring_errors[0]
+    for solve in (
+        lambda: plant.solve(t_span=(0.0, 0.1), t_eval=jnp.array([0.1])),
+        lambda: plant.steady_state(),
+    ):
+        with pytest.raises(WiringError, match=r"'SI' leaves in 'g_COD/m³' and is read in 'kgCOD/m3'"):
+            solve()
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [(lambda m: _without(m, "i_XB"), "has no parameter 'i_XB'"), (_molar, "'i_XB' in 'mol/m3'")],
+)
+def test_a_copy_without_a_content_the_interface_reads_is_refused(asm1, adm1, change, message):
+    plant = _assign(_line(asm1, adm1), asm1=change(asm1))
+    problems = plant.check().wiring_errors
+    assert len(problems) == 2 and all(message in p for p in problems)
+    with pytest.raises(WiringError, match=message):
+        plant.solve(t_span=(0.0, 0.1), t_eval=jnp.array([0.1]))
+
+
+def test_units_changed_at_both_ends_of_a_plain_connection_are_accepted(asm1, asm1_kg):
+    """A stream passed on as it is needs only that its two ends agree."""
+    plant = Plant("two", time_unit="d")
+    plant.add_unit(CSTRUnit("first", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(CSTRUnit("second", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="first.in")
+    plant.connect("first", "second")
+    plant.units["first"].model = plant.units["second"].model = asm1_kg
+    (problem,) = plant.check().wiring_errors  # only the feed, still in grams
+    assert "influent 'feed'" in problem and "made again from it" in problem
+    plant.influents["feed"] = asm1_kg.influent(SLUDGE, Q=170.0, T=293.15)
+    assert plant.check().wiring_errors == []  # as the message advises
+
+
+def test_a_copy_with_another_species_is_refused(asm1):
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="tank.in")
+    plant.units["tank"].model = aquakin.load_model("asm3")
+    (problem,) = plant.check().wiring_errors
+    assert "run 'asm1' and 'asm3', which list different species" in problem
+
+
+@pytest.mark.parametrize(
+    ("end", "message"),
+    [
+        ("species", r"translator's source model is 'adm1', but the source .* uses model 'asm1'"),
+        ("units", r"for a source model declaring 'SI' in 'kgCOD/m3', but .* declares it in 'g_COD"),
+    ],
+)
+def test_connect_refuses_a_translator_built_for_other_models(asm1, asm1_kg, adm1, end, message):
+    """The same check, by the same function, when the connection is made."""
+    built = ADM1toASM1(adm1, asm1) if end == "species" else ASM1toADM1(asm1_kg, adm1)
+    plant = Plant("line", time_unit="d")
+    plant.add_unit(CSTRUnit("sludge", asm1, 10.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(
+        ADM1DigesterUnit(name="next", model=adm1, volume=10.0, conditions={"T": 308.15})
+    )
+    with pytest.raises(WiringError, match=message):
+        plant.connect("sludge", "next", translator=built)
+
+
+def test_a_tap_with_no_model_needs_no_match(asm1, adm1):
+    """A connection into a unit without a model has nothing to disagree with."""
+    assert translator_mismatch(ASM1toADM1(asm1, adm1), asm1, None) is None
+    assert translator_mismatch(object(), asm1, adm1) is None
+
+
+def _species_reversed(tmp_path):
+    """The shipped ASM1 with its species listed the other way round."""
+    data = shipped_model_data("asm1")
+    path = tmp_path / "asm1.yaml"
+    data = {**data, "species": list(reversed(data["species"]))}
+    path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+    return load_model_from_file(path)
+
+
+T_EVAL = jnp.array([0.05, 0.1])
+READS = {
+    "check that raises": lambda p, y0: p.check(raise_on_error=True),
+    "one derivative": lambda p, y0: p.derivative(y0),
+    "one set of streams": lambda p, y0: p.outputs_at(0.0, y0),
+    "streams of a compiled plant": lambda p, y0: p.compile().outputs_at(0.0, y0),
+    "one set of signals": lambda p, y0: p.signals_at(0.0, y0),
+}
+SOLVES = {
+    "solve": lambda p, y0: p.solve(t_span=(0.0, 0.1), t_eval=T_EVAL),
+    "steady state": lambda p, y0: p.steady_state(),
+    "compiled": lambda p, y0: p.compile().solve(t_span=(0.0, 0.1), t_eval=T_EVAL),
+    "under jit": lambda p, y0: jax.jit(
+        lambda k: p.solve(t_span=(0.0, 0.1), t_eval=T_EVAL, y0=y0, params=k).state
+    )(p.default_parameters()),
+    "sensitivity": lambda p, y0: p.solve_sensitivity(
+        p.default_parameters(), ["asm1.muH"], t_span=(0.0, 0.1), t_eval=T_EVAL
+    ),
+    "calibration": lambda p, y0: p.calibrate(
+        jnp.ones((2, 1)), T_EVAL, ["asm1.muH"], target="back", observed_channels=["SNH"]
+    ),
+}
+
+
+@pytest.mark.parametrize("read", {**SOLVES, **READS})
+def test_species_in_another_order_are_refused_wherever_numbers_come_out(tmp_path, asm1, adm1, read):
+    """The interface reads species by position: 1904 g N/m3 into the digester
+    where 388 is right, although every name, unit and parameter is the same."""
+    plant = _assign(_line(asm1, adm1), asm1=_species_reversed(tmp_path))
+    problems = plant.check().wiring_errors
+    assert len(problems) == 3 and "in another order" in problems[0]
+    assert "sludge.out -> digester.feed" in problems[1]
+    with pytest.raises(WiringError, match="in another order"):
+        {**SOLVES, **READS}[read](plant, plant.initial_state())
+
+
+def test_a_feed_with_the_units_model_s_name_and_other_units_is_not_refused(asm1, asm1_kg):
+    """It crosses a translator built for its own model, in its own units, though
+    the run's parameters are those of the units' model of that name."""
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    feed = dataclasses.replace(asm1_kg, name=asm1.name).influent(SLUDGE, Q=170.0, T=293.15)
+    plant.add_influent("feed", feed, to="tank.in")
+    assert plant.check().wiring_errors == []
+
+
+def test_a_copy_with_other_parameter_values_is_not_refused(tmp_path, asm1, adm1):
+    copy = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED, "muH": 5.0}, reverse=True)
+    plant = _assign(_line(asm1, adm1), asm1=copy)
+    assert plant.check().wiring_errors == []
+    assert plant.solve(t_span=(0.0, 0.1), t_eval=T_EVAL).state.shape[0] == 2
+
+
+class _Reversing(translators.IdentityTranslator):
+    """A user's translator that starts from the identity and maps the species."""
+
+    def __init__(self, source, target):
+        super().__init__(source)
+        self.target_model = target
+        self.order = jnp.array([source.species_index[s] for s in target.species])
+
+    def translate(self, C_source, digester_pH=None):
+        return C_source[self.order]
+
+
+def _two_tanks(first, second):
+    plant = Plant("two", time_unit="d")
+    plant.add_unit(CSTRUnit("first", first, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(CSTRUnit("second", second, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", first.influent(SLUDGE, Q=170.0, T=293.15), to="first.in")
+    return plant
+
+
+def test_a_translator_built_on_the_identity_is_judged_by_its_own_models(tmp_path, asm1):
+    """It does not pass the stream on as it is, so its two ends may differ."""
+    other = dataclasses.replace(_species_reversed(tmp_path), name="reversed")
+    plant = _two_tanks(asm1, other)
+    plant.connect("first", "second", translator=_Reversing(asm1, other))
+    plant.check(raise_on_error=True)
+    y0 = plant.initial_state(overrides={"first": asm1.concentrations(SLUDGE, base="zero")})
+    inputs, _, _ = plant._unit_inputs_and_signals(
+        0.0, plant._split_state(y0), plant.default_parameters()
+    )
+    received = inputs["second"]["in"].C
+    assert float(received[other.species_index["SNH"]]) == SLUDGE["SNH"]
+    plant.outputs_at(0.0, y0)
+    plant.units["second"].model = asm1  # and one that no longer fits is refused
+    with pytest.raises(WiringError, match="translator's target model is 'reversed'"):
+        plant.outputs_at(0.0, y0)
+
+
+def test_a_feed_through_a_translator_built_on_the_identity_keeps_its_own_model(asm1):
+    copy = dataclasses.replace(asm1, name="copy")
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", copy, 100.0, ["in"], conditions={"T": 293.15}))
+    feed = asm1.influent(SLUDGE, Q=170.0, T=293.15)
+    plant.add_influent("feed", feed, to="tank.in", translator=_Reversing(asm1, copy))
+    assert translators.feed_model(plant, "feed") is asm1
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
+def test_a_translator_that_declares_one_of_its_models_is_checked_on_that_side(asm1, adm1, side):
+    class OneSided:
+        def translate(self, C_source, digester_pH=None):
+            return C_source
+
+    translator = OneSided()
+    setattr(translator, f"{side}_model", adm1)
+    with pytest.raises(WiringError, match=f"translator's {side} model is 'adm1'"):
+        _two_tanks(asm1, asm1).connect("first", "second", translator=translator)
