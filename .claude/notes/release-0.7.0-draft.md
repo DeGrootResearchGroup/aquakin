@@ -866,8 +866,9 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
     BSM1's closed loop with `asmn_n2o`, controlled on `NOx`, from its own start: effluent
     ammonia 42.4 g N/m3, where the plant settles at 1.27.
   - Notice: no message. A group of organisms is at or near 0 in the state found.
-  - Do: where the answer matters, check it with `run_to_steady_state()`, which follows the
-    plant in time; from each plant's own start it found the right state. In the BSM1 loop,
+  - Do: where the answer matters, compare the state with that of `run_to_steady_state()`,
+    which follows the plant in time. Compare the states themselves: on the digester that run
+    found the right state but reported that it had not converged. In the BSM1 loop,
     0.1 g/m3 of nitrifiers in the feed also helps.
 - **#2098, a digester's gas read from its effluent stream is 0, so a fit to it learns
   nothing.** New since 0.6.0, which gave a value there.
@@ -1047,7 +1048,8 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   with a react phase of 0.2 to 5 d were right.
 - #2098: #2223 brought the warning for a fit; a limit on such a stream is still always met.
 - #2198 (SS, who takes the cure): from 8 moved starts of the digester a `solve` over 2,000 d
-  ended healthy each time; `run_to_steady_state()` was run from its own start only.
+  ended healthy each time; `run_to_steady_state()` was run from its own start and from one
+  with `S_cat` at 1e-9 in place of 0, where `steady_state()` gives the failed digester.
 - #2198 and #2077's new default go to the next version (27 December): the loop's right
   default makes `steady_state()` wash out, and a warning for that also fires on plants that
   really wash out. #2211 holds only #2062.
