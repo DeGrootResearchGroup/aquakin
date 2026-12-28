@@ -222,6 +222,9 @@ class _PlantForwardModel:
             cols.append(measured(stream.C, stream.Q, stream.T, measurement, p, sol.state))
         return jnp.concatenate(cols, axis=1)  # (n_t, n_observed)
 
+    #: ``Plant.solve`` differentiates every plant through the stable adjoint.
+    takes_stable_adjoint = True
+
     def forward_capable(self) -> bool:
         # Forward-mode AD through the whole plant solve is not wired for the
         # Gauss-Newton Jacobian yet; the reverse stable adjoint is the finite path.
