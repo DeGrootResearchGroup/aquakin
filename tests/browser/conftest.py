@@ -148,13 +148,23 @@ def relay():
 
 
 @pytest.fixture
-def page(browser, tmp_path, relay):
+def project(request, tmp_path):
+    """A copy of the BSM1 project; a test may change its flowsheet before the
+    editor opens it (``parametrize("project", [edit], indirect=True)``)."""
+    folder = tmp_path / "bsm1"
+    shutil.copytree(PROJECTS / "bsm1", folder)
+    edit = getattr(request, "param", None)
+    if edit is not None:
+        edit(folder / "flowsheet.yaml")
+    return folder
+
+
+@pytest.fixture
+def page(browser, tmp_path, project, relay):
     """The editor on a copy of the BSM1 project, drawn in a fresh page, its
     websocket passed through ``relay``, once the checks it starts with have
     finished (:func:`checks_finished`): a test's own requests then find the
     worker free, and its waits time only them."""
-    project = tmp_path / "bsm1"
-    shutil.copytree(PROJECTS / "bsm1", project)
     env = {**os.environ, "AQUAKIN_UI_CONFIG": str(tmp_path / "ui.json")}
     cmd = [sys.executable, "-m", "aquakin_ui", str(project / "flowsheet.yaml")]
     proc = subprocess.Popen(

@@ -181,6 +181,7 @@ class CompiledPlant:
         self.recycle_max_passes = work.recycle_max_passes
         self._declared_time_unit = work._declared_time_unit
         self._parameter_defaults = _layout.ReadOnlyMapping(work._parameter_defaults)
+        self._misread_defaults = work._misread_defaults
         self._COLORED_MIN_STATES = work._COLORED_MIN_STATES
 
         self.named_streams = plant.named_streams
