@@ -68,6 +68,7 @@ from aquakin.plant.kinetic import (
     StaticReactionTemperature,
     held_temperature_scalars,
 )
+from aquakin.plant.phase_switches import split_at_switches
 from aquakin.plant.settling import SettlingModel
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
@@ -366,10 +367,6 @@ class SBRUnit(
     conditions: dict = field(default_factory=dict)
     do_sat: float = 8.0
     oxygen_species: str = "SO"
-    # Added after plants with an SBR were first saved: written when set.
-    aeration: SBRAeration | None = field(  # pyright: ignore[reportIncompatibleVariableOverride]  the SBR's own setting; AerationUnit reads the spec it builds from it through _aeration_spec
-        default=None, metadata={"written_when_set": True}
-    )
     initial_concentrations: jnp.ndarray | None = None
     cycle_origin: float = 0.0
     input_port: str = "feed"
@@ -381,6 +378,11 @@ class SBRUnit(
     overflow_port: str = "overflow"
     waste_flow: float | None = None
     waste_port: str = "waste"
+    # Added after plants with an SBR were first saved: written when set, and last, so
+    # that a call by position written before it existed means the same.
+    aeration: SBRAeration | None = field(  # pyright: ignore[reportIncompatibleVariableOverride]  the SBR's own setting; AerationUnit reads the spec it builds from it through _aeration_spec
+        default=None, metadata={"written_when_set": True}
+    )
 
     parameter_settings = ("feed_flow", "decant_flow", "waste_flow", "do_sat")
     # The tank's volume is its state, so the SBR has no fixed size to make a parameter.
@@ -1304,8 +1306,15 @@ class StorageReport:
     capacity : float
         ``storage_volume`` (m³).
     overflow_volume, shortfall_volume : float
-        The overflow and the shortfall integrated over the saved times
-        (trapezoids, so accurate to the ``t_eval`` sampling) (m³).
+        The overflow and the shortfall over the solve (m³), from the volumes it
+        integrated and not from the flows at the saved times: the shortfall is
+        the fill demand less what the tank received, and the overflow the inflow
+        less that and the holding volume's gain. So the shortfall does not depend
+        on ``t_eval``, and the overflow only as far as an inflow that varies is
+        integrated over it (trapezoids).
+    notes : tuple of str
+        An overflow the volumes gave although the level was never near full,
+        reported as zero: it is the sampling of a varying inflow.
     """
 
     unit: str
@@ -1318,6 +1327,7 @@ class StorageReport:
     capacity: float
     overflow_volume: float
     shortfall_volume: float
+    notes: tuple[str, ...] = ()
 
     def summary(self) -> str:
         """A short text report: the level range, and any overflow or shortfall."""
@@ -1326,8 +1336,52 @@ class StorageReport:
             f"{self.level.max():.4g} m³ of {self.capacity:.4g} m³",
             f"  overflowed: {self.overflow_volume:.4g} m³",
             f"  ran empty: {self.shortfall_volume:.4g} m³ of fill demand not drawn",
+            *(f"  note: {note}" for note in self.notes),
         ]
         return "\n".join(lines)
+
+
+def _storage_volumes(plant, solution, params, unit: str) -> tuple[float, float, tuple[str, ...]]:
+    """``(overflow, shortfall, notes)`` of :class:`StorageReport`, m³.
+
+    What the tank received is its gain in volume plus what left it. That and the
+    demand are constant within each phase, so with a point either side of every
+    phase switch their trapezoids are exact, however few times were saved.
+    """
+    sbr = plant.units[unit]
+    split = split_at_switches(plant, solution)
+
+    def term(u, t, state, inputs, signals, unit_params):
+        idx = u._phase_index(t)
+        out = u._decant[idx] * u._setting("decant_flow", unit_params)
+        if u._wastes:
+            out = out + u._waste[idx] * u._setting("waste_flow", unit_params)
+        demand = u._feed[idx] * u._setting("feed_flow", unit_params)
+        level = u._split_storage(state)[1]
+        return u._split(state)[1], level, inputs[u.input_port].Q, demand, out
+
+    tank, level, *flows = (
+        np.asarray(a) for a in unit_terms(plant, split, params, [unit], term)[unit]
+    )
+    t = np.asarray(split.t_native)
+    fed, demanded, left = (float(np.trapezoid(q, t)) for q in flows)
+    received = float(tank[-1] - tank[0]) + left
+    overflow = fed - received - float(level[-1] - level[0])
+    shortfall = demanded - received
+    # Each begins within two bands of its end of the volume (storage_flows).
+    margin = 3.0 * STORAGE_BAND * sbr._storage_capacity
+    notes = []
+    if level.max() < sbr._storage_capacity - margin:
+        if abs(overflow) > 1e-3 * fed:
+            notes.append(
+                f"overflow taken as zero: the level was not near full at any saved time or "
+                f"phase switch, so the {overflow:.3g} m³ the volumes give is read as the "
+                "sampling of a varying inflow; save more often to check"
+            )
+        overflow = 0.0
+    if level.min() > margin:
+        shortfall = 0.0
+    return max(overflow, 0.0), max(shortfall, 0.0), tuple(notes)
 
 
 def storage_report(plant, solution, unit: str, params=None) -> StorageReport:
@@ -1381,16 +1435,17 @@ def storage_report(plant, solution, unit: str, params=None) -> StorageReport:
     level, inflow, draw, overflow, shortfall = (
         np.asarray(a) for a in unit_terms(plant, solution, params, [unit], term)[unit]
     )
-    t = np.asarray(solution.t_native)
+    overflow_volume, shortfall_volume, notes = _storage_volumes(plant, solution, params, unit)
     return StorageReport(
         unit=unit,
-        t=t,
+        t=np.asarray(solution.t_native),
         level=level,
         inflow=inflow,
         draw=draw,
         overflow=overflow,
         shortfall=shortfall,
         capacity=sbr._storage_capacity,
-        overflow_volume=float(np.trapezoid(overflow, t)),
-        shortfall_volume=float(np.trapezoid(shortfall, t)),
+        overflow_volume=overflow_volume,
+        shortfall_volume=shortfall_volume,
+        notes=notes,
     )

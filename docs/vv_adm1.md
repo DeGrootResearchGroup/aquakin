@@ -189,8 +189,8 @@ None beyond the fits above.
   feed built from measured primary sludge, with about a third of the COD
   inert, it can assign nearly all the organic nitrogen to the inerts and leave
   almost none for protein. The ammonium and alkalinity then come out too low
-  and the model digester acidifies, to about pH 4 with no methane, without a
-  warning. Baquerizo et al. (2021) use 0.038 for primary sludge. Check that
+  and the model digester acidifies, to about pH 4 with no methane (a
+  dynamic run gives no warning). Baquerizo et al. (2021) use 0.038 for primary sludge. Check that
   the feed's protein is positive and that the predicted ammonium is near the
   measured one.
 - **The kinetic constants are the 35 °C values whatever `T` is.** Only the

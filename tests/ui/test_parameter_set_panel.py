@@ -11,6 +11,7 @@ from trame.app import get_server
 
 import aquakin
 from aquakin_ui.app import Editor
+from tests.helpers import write_benchmark_values_as_own
 
 from .conftest import PROJECTS
 from .inprocess import InProcessWorker
@@ -20,9 +21,11 @@ _names = itertools.count()
 
 @pytest.fixture
 def bsm1(tmp_path):
-    """An editor on a copy of the BSM1 project, its model open in the panel."""
+    """An editor on a BSM1 flowsheet that lists its own values for ``asm1``
+    and names no set, its model open in the panel."""
     path = tmp_path / "flowsheet.yaml"
     path.write_bytes((PROJECTS / "bsm1" / "flowsheet.yaml").read_bytes())
+    write_benchmark_values_as_own(path)
     server = get_server(name=f"aquakin-ui-sets-{next(_names)}", client_type="vue3")
     worker = InProcessWorker()
     ed = Editor(server, worker=worker, path=path)
@@ -173,8 +176,17 @@ def test_without_a_model_open_a_choice_does_nothing(tmp_path):
     assert ed._history == []
 
 
+def test_a_new_bsm1_project_shows_the_benchmarks_set_with_nothing_in_its_place():
+    server = get_server(name=f"aquakin-ui-sets-{next(_names)}", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=PROJECTS / "bsm1" / "flowsheet.yaml")
+    ed.open_model("asm1")
+    assert ed.state.model_set == "bsm"
+    assert ed.state.model_set_info["temperature"] == "at 15 degC"
+    assert ed.state.model_set_replaced == []
+
+
 def test_the_flowsheets_own_value_is_shown_and_dropped_one_at_a_time(bsm1):
-    """BSM1 runs muA at 0.5, not the 0.8 of asm1 that the field holds (#1904)."""
+    """This BSM1 runs muA at 0.5, not the 0.8 of asm1 that the field holds (#1904)."""
     ed, _, _ = bsm1
     own = dict(_ref(ed)["parameters"])
     assert ed.state.model_own_values["muA"] == "0.5"
@@ -186,3 +198,32 @@ def test_the_flowsheets_own_value_is_shown_and_dropped_one_at_a_time(bsm1):
     assert len(ed._history) == 1
     ed.undo()
     assert ed.state.model_own_values["muA"] == "0.5"
+
+
+def test_the_matrix_takes_the_flowsheets_own_values(bsm1):
+    """A flowsheet's own yield sets the coefficients made from it, on top of a
+    set's too; dropped, the model's (or the set's) is used again (#1972)."""
+    ed, worker, _ = bsm1
+    growth = "aerobic_growth_heterotrophs"
+    assert ed.state.model_values[growth]["SS"] == "-1.493"  # -1 / 0.67
+    ed._remember()
+    ed.doc.model_parameters("asm1")["Y_H"] = 0.5
+    ed.publish()
+    assert ed.state.model_values[growth]["SS"] == "-2"
+    asked = worker.count("matrix_values")
+    ed.publish()  # nothing changed: the worker is not asked again
+    assert worker.count("matrix_values") == asked
+
+    ed.choose_parameter_set("petersen_2002_zele")
+    published = next(s for s in aquakin.parameter_sets("asm1") if s.name == "petersen_2002_zele")
+    assert ed.state.model_values[growth]["SS"] == "-2"
+    ed.use_set_values()
+    assert ed.state.model_values[growth]["SS"] == f"{-1 / published.values['Y_H'].value:.4g}"
+    for _ in range(3):
+        ed.undo()
+    assert ed.state.model_values[growth]["SS"] == "-1.493"
+
+    ed.doc.model_parameters("asm1")["no_such"] = 1.0  # as a file written by hand may say
+    ed.publish()
+    assert ed.state.model_values == {}
+    assert "could not work out the matrix's values" in ed.state.message

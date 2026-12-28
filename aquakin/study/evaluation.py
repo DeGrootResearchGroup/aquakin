@@ -29,6 +29,7 @@ from aquakin.study.common import (
     _STRICT,
     COMPLIANCE_FILE,
     EVALUATION_FILE,
+    NO_DISCHARGE,
     RESULTS,
     StudyError,
     _to_float,
@@ -390,7 +391,10 @@ def write_evaluation(out: Path, evaluation) -> list[Path]:
     rows = data.pop("compliance")
     written = [write_yaml(out / EVALUATION_FILE, data)]
     if rows:
-        columns = {name: [_cell(row[name]) for row in rows] for name in rows[0]}
+        columns = {
+            name: [(_passed_cell if name == "passed" else _cell)(row[name]) for row in rows]
+            for name in rows[0]
+        }
         written.append(write_table(out / COMPLIANCE_FILE, columns))
     return written
 
@@ -412,7 +416,9 @@ def evaluation_figures(evaluation) -> tuple[dict, dict]:
         digester, dosing, indices, cost and carbon;
         ``limit_<i>`` (the value a limit judged, numbered as in
         ``compliance.csv``) with ``limit_<i>.passed``, and ``compliant``, both
-        ``"true"`` / ``"false"`` as ``compliance.csv`` writes a pass.
+        ``"true"`` / ``"false"`` as ``compliance.csv`` writes a pass, or
+        ``"no discharge"`` for a limit (and ``compliant`` when every limit is
+        one) on a stream that discharged nothing.
     units : dict of str to str
         The unit of each figure that has one.
     """
@@ -435,14 +441,16 @@ def evaluation_figures(evaluation) -> tuple[dict, dict]:
     for i, row in enumerate(data["compliance"], 1):
         values[f"limit_{i}"] = row["value"]
         units[f"limit_{i}"] = row["unit"]
-        values[f"limit_{i}.passed"] = _cell(row["passed"])
+        values[f"limit_{i}.passed"] = _passed_cell(row["passed"])
     if data["compliance"]:
-        values["compliant"] = _cell(data["compliant"])
+        judged = any(row["passed"] is not None for row in data["compliance"])
+        # Limits only on streams that discharged nothing met nothing.
+        values["compliant"] = _cell(data["compliant"]) if judged else NO_DISCHARGE
     return values, {k: u for k, u in units.items() if u}
 
 
 #: The sections of an evaluation whose numbers :func:`evaluation_figures` lists.
-_FIGURE_SECTIONS = ("energy", "sludge", "digester", "dosing", "indices", "cost", "carbon")
+_FIGURE_SECTIONS = ("energy", "oxygen", "sludge", "digester", "dosing", "indices", "cost", "carbon")
 
 
 def _plain(value: Any) -> Any:
@@ -461,3 +469,9 @@ def _cell(value):
     if isinstance(value, bool):
         return "true" if value else "false"
     return value
+
+
+def _passed_cell(value):
+    """A limit's ``passed`` in ``compliance.csv``: ``true`` / ``false``, or
+    ``no discharge`` when the stream never flowed (neither met nor exceeded)."""
+    return NO_DISCHARGE if value is None else _cell(value)

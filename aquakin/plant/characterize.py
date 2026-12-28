@@ -146,9 +146,10 @@ class InfluentFractions:
     iN_sb: float = 0.04
     iN_xb: float = 0.086
     iN_xp: float = 0.06
-    iN_xi: float = 0.06
     caco3_eq: float = 50.0
     default_alkalinity_mol: float = 7.0  # SALK when alkalinity is not supplied
+    # Last, so that a call by position written before it existed means the same.
+    iN_xi: float = 0.06
 
 
 def fractionate(

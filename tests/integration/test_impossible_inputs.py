@@ -135,7 +135,7 @@ def test_an_outlet_that_dips_below_zero_feeds_another_plant_and_a_deep_dip_says_
     C[1, j] = -0.043
     InfluentSeries(t=jnp.arange(3.0), Q=jnp.ones(3), C=jnp.asarray(C), model=asm1)
     C[1, j] = -1.56
-    with pytest.raises(ValueError, match=r"SNH.*-1\.56.*earlier solve.*clip"):
+    with pytest.raises(ValueError, match=r"SNH.*-1\.56.*by difference.*earlier solve.*clip"):
         InfluentSeries(t=jnp.arange(3.0), Q=jnp.ones(3), C=jnp.asarray(C), model=asm1)
 
 

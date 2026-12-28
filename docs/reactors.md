@@ -144,6 +144,13 @@ The conditions passed here are the pH gradient built above: a
 `SpatialConditions` with `n_points` locations describes a temperature or pH
 that changes down the channel.
 
+To fit rate constants to a profile, note that plug flow under the same conditions all
+along the reactor is a batch in residence time: fit a `BatchReactor` with
+`t_obs = position / velocity` (`aquakin.calibrate` also takes the plug-flow reactor
+itself with `diff=aquakin.DifferentiationConfig(method="stable")`, and reads `t_obs`
+the same way). It refuses one whose conditions change along it: differentiate
+`reactor.solve` in a loss of your own.
+
 ## Dispersed flow and tanks in series (non-ideal 1-D)
 
 Real contactors, columns and channels fall between plug flow and a stirred
@@ -434,7 +441,18 @@ reset:
   on the threshold does not fire the event by leaving it. An event cannot hold
   the state at a limit: a reset that puts it back on the threshold acts once, and
   the state then goes on past it. This trigger is located by a root find, so it
-  is forward-simulation only.
+  is forward-simulation only. The solver looks at the condition at the end of
+  each of its steps:
+  - **A condition that crosses and crosses back within one step is missed.** Once
+    the reactor is quiet a step can be long. Cap it below the shortest crossing
+    you need, with `IntegratorConfig(dtmax=...)`; at the default order, more
+    `t_eval` points do not help.
+  - **Return a difference, not a comparison**: `C[i] - 0.5`, not `C[i] < 0.5`. A
+    condition that gives true or false fires at the end of the step it changes in,
+    and not where it changes.
+  - **With `order=5`**, a crossing is located less accurately than `rtol` asks,
+    because steps are longer and are interpolated at a lower order. Keep the
+    default order of 3, or set `dtmax`, where the time of a crossing matters.
 
 Set `terminal=True` to stop the solve when the event fires, and `apply=...` to
 reset the state. Event times (`at_times`, the `t` passed to `cond_fn` and
@@ -502,7 +520,13 @@ aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
   `False` off. What the default `"auto"` does depends on the solve:
   - a plant of at least 50 states (BSM1 and BSM2, not a plant of a few tanks):
     it uses colouring in the solve, which gives the dense trajectory to
-    round-off about twice as fast, and in the reverse-mode gradient;
+    round-off about twice as fast, and in the reverse-mode gradient. There each
+    step is checked, and a step whose sparse Jacobian lacks an entry is done
+    again with the dense one, which corrects the gradient, and a `RuntimeWarning`
+    asks you to report the plant. Only a missed entry in a column whose other
+    terms are about 1e11 times larger (two states that exchange at 1e11 per day)
+    can stay unseen in some steps, and the gradient is then wrong even after the
+    warning;
   - a `DispersedFlowReactor` or `TanksInSeries` of at least 50 states (25 cells
     of a two-species model): it uses colouring in `solve` and factorizes the step's banded matrix block by
     block, so a long line of cells solves several times faster (about four

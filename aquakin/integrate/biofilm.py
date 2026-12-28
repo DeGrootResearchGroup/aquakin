@@ -72,13 +72,13 @@ from aquakin.integrate._common import (
     to_native_time,
     validate_t_eval,
 )
-from aquakin.integrate._config import ScaleCheckedConditions, SolverSettings
+from aquakin.integrate._config import FixedWhenBuilt, ScaleCheckedConditions, SolverSettings
+from aquakin.integrate._moved import names_moved_settings
 from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
     check_solve_result,
     init_atol,
     jitted_span_solve,
-    names_moved_settings,
     warn_if_dtmax_not_rescaled,
 )
 from aquakin.integrate.finite_volume import (
@@ -281,7 +281,9 @@ def _default_soluble_mask(model: CompiledModel) -> np.ndarray:
     return np.asarray([s not in particulate for s in model.species], dtype=bool)
 
 
-class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedConditions):
+class BiofilmReactor(
+    FixedWhenBuilt, GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedConditions
+):
     """Stateless 1-D layered biofilm reactor (diffusion--reaction over depth).
 
     Parameters
@@ -431,6 +433,8 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
     rule is always "freeze only what is genuinely non-depleting".)
     """
 
+    _fixed = ("n_layers", "thickness", "boundary_layer", "soluble_mask")
+
     @names_moved_settings
     def __init__(
         self,
@@ -491,9 +495,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
         fixed_defaulted = fixed_mask is None
         if fixed_mask is None:
             fixed_mask = ~self.soluble_mask
-        self.fixed_mask = jnp.asarray(fixed_mask, dtype=bool)
-        if self.fixed_mask.shape != (n,):
-            raise ValueError(f"fixed_mask must have shape ({n},); got {self.fixed_mask.shape}")
+        self.fixed_mask = fixed_mask
         # Footgun guard: the default freezes every particulate, which is wrong for
         # a REACTIVE particulate (one that some reaction produces/consumes) -- a
         # frozen reactive particulate becomes a non-depleting source/sink and
@@ -621,8 +623,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
         # a CSTR mass balance (dilution_rate = Q/V, 1/d). The steady bulk is then
         # the predicted effluent. ``feed=None`` or dilution_rate=0 -> off.
         self.dilution_rate = float(dilution_rate)
-        self._dilution = self.dilution_rate / days
-        self._has_feed = feed is not None and self.dilution_rate != 0.0
+        self._has_feed = feed is not None
         if feed is None:
             self._feed = jnp.zeros((n,))
         else:
@@ -643,6 +644,33 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
             raise ValueError(f"params has shape {params.shape}, expected ({self.model.n_params},)")
         return params
 
+    @property
+    def fixed_mask(self) -> jnp.ndarray:
+        """The species held fixed, shape ``(n_species,)``; one assigned is used by
+        the next solve."""
+        return self._fixed_mask
+
+    @fixed_mask.setter
+    def fixed_mask(self, value) -> None:
+        mask, n = jnp.asarray(value, dtype=bool), self.model.n_species
+        if mask.shape != (n,):
+            raise ValueError(f"fixed_mask must have shape ({n},); got {mask.shape}")
+        self._fixed_mask = mask
+        # Stands for this mask in the key of the compiled solves, since the mask
+        # itself cannot be read in a reactor built inside a trace. No two
+        # assignments share one, also on a copy that shares its original's solves.
+        self._fixed_mask_token = object()
+
+    def _settings_read_at_solve(self) -> tuple:
+        """The settings a compiled solve holds that can be assigned."""
+        return (
+            self._fixed_mask_token,
+            float(self.area_per_volume),
+            float(self.packing_fraction),
+            float(self.dilution_rate),
+            bool(self.clamp_bulk),
+        )
+
     def _place_names(self) -> list[str]:
         """The compartments, bulk first, as a message names them."""
         return ["the bulk liquid", *(f"biofilm layer {k + 1}" for k in range(self.n_layers))]
@@ -656,9 +684,10 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
 
         def cached(build):
             # The probe is compiled for this reactor's geometry, as its solves are.
-            if "absent_minerals" not in self._jit_cache:
-                self._jit_cache["absent_minerals"] = build()
-            return self._jit_cache["absent_minerals"]
+            key = ("absent_minerals", self._settings_read_at_solve())
+            if key not in self._jit_cache:
+                self._jit_cache[key] = build()
+            return self._jit_cache[key]
 
         check_profile(
             what,
@@ -758,7 +787,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
         if settings is None:
             jitted = self._build_jitted_solve()
         else:
-            cache_key = (sig, settings)
+            cache_key = (sig, settings, self._settings_read_at_solve())
             jitted = self._jit_cache.get(cache_key)
             if jitted is None:
                 jitted = self._build_jitted_solve()
@@ -840,7 +869,14 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
             return f_flat
 
         ts, y_traj, S_traj = self._forward_sensitivity_solve(
-            make_f_flat, y0, params, active.fields, request, span=span, t_eval=t_eval
+            make_f_flat,
+            y0,
+            params,
+            active.fields,
+            request,
+            span=span,
+            t_eval=t_eval,
+            rhs_key=self._settings_read_at_solve(),
         )
         # The state's layout is (n_comp, n_species) flattened; S keeps only the
         # bulk (measurable) row, aligned with sol.C.
@@ -883,7 +919,8 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
         k_att, attach_mask = self._k_att, self._attach_mask
         has_det, k_det, detach_mask = self._has_det, self._k_det, self._detach_mask
         clamp_bulk = self.clamp_bulk
-        has_feed, feed, dilution = self._has_feed, self._feed, self._dilution
+        has_feed, feed = self._has_feed and self.dilution_rate != 0.0, self._feed
+        dilution = self.dilution_rate / native_units_per_day(model.time_unit)
 
         stoich = model.compute_stoich(params)
         # Phase split: zeroing a reaction's stoichiometry row removes its
@@ -1108,3 +1145,25 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
             iterations=iterations,
             residual=residual,
         )
+
+
+def solves_a_batch(film: BiofilmReactor) -> bool:
+    """Whether ``film``'s solve from one composition is that of a batch reactor.
+
+    It is when nothing sets a compartment apart: every layer then reacts as the bulk
+    does, no gradient forms and nothing diffuses. A feed, a held bulk, a species held
+    fixed that a reaction changes, reactions of the layers alone, a density cap,
+    attachment and detachment each set one apart.
+    """
+    model = film.model
+    reacts = np.any(np.asarray(model.stoich_matrix) != 0.0, axis=0)
+    reacts[[column for _, column, _ in model.stoich_dynamic]] = True
+    return not (
+        (film._has_feed and film.dilution_rate != 0.0)
+        or film.clamp_bulk
+        or np.any(np.asarray(film.fixed_mask) & reacts)
+        or film._biofilm_mask is not None
+        or film._has_cap
+        or film._has_att
+        or film._has_det
+    )

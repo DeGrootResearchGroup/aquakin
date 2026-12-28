@@ -42,6 +42,7 @@ from aquakin.integrate._common import (
 )
 from aquakin.integrate._config import DTMAX_REACTOR_SETTINGS, on_inlet_clock
 from aquakin.integrate._linalg import _NULL_RTOL, _null_directions, _null_inverse
+from aquakin.integrate._moved import names_moved_use_priors
 from aquakin.integrate._transforms import (
     dphysical_dunconstrained,
     from_unconstrained,
@@ -65,7 +66,7 @@ from aquakin.integrate.calibration.problem import (
     _resolve_transforms,
     check_t_obs,
 )
-from aquakin.integrate.reactor_parameters import parameter_model
+from aquakin.integrate.reactor_parameters import parameter_model, parameter_vector
 
 
 @dataclass(frozen=True)
@@ -323,6 +324,7 @@ def _information_priors(model, free_params, priors: PriorConfig | None) -> dict:
     return _active_priors(model, free_params, priors)
 
 
+@names_moved_use_priors("fisher_information")
 def fisher_information(
     reactor: Reactor,
     experiments: Experiment | list[Experiment],
@@ -613,7 +615,7 @@ class _FisherSetup:
         self.model = model
         self.free_params = list(free_params)
         self.rate_transforms = _resolve_transforms(model, free_params, transforms)
-        self.p0 = jnp.asarray(params) if params is not None else model.default_parameters()
+        self.p0 = parameter_vector(model, params)
         self.free_idx = jnp.asarray([model.param_index[n] for n in free_params], dtype=int)
 
         self.ic_species = list(free_ic.species) if free_ic is not None else []

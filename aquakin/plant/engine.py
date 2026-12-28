@@ -14,28 +14,33 @@ from dataclasses import replace
 
 import jax.numpy as jnp
 
+from aquakin.core.temperature import from_kelvin
 from aquakin.core.tracing import is_traced
 from aquakin.plant.flow_setpoint import (
     influent_stream,
 )
+from aquakin.plant.kinetic import model_temperature_scale
 from aquakin.plant.signal_bus import (
     producer_inputs,
 )
 from aquakin.plant.streams import Stream
-from aquakin.plant.temperature import TEMPERATURE_KEY
+from aquakin.plant.temperature import TEMPERATURE_KEY, with_own_temperature
 from aquakin.plant.translators import (
     apply_translator,
+    end_models,
     translated_scalars,
 )
 from aquakin.plant.unit_sweep import state_derivatives, unit_sweep
 from aquakin.plant.units import (
     DestinationPHTranslator,
+    FixedTemperatureTranslator,
     PHOperating,
     SignalProducer,
     SourcePHTranslator,
     unit_as,
     unit_model,
 )
+from aquakin.plant.wiring import refuse_miswired
 
 
 def _params_for_unit(self, unit_name: str, params_full: jnp.ndarray) -> jnp.ndarray:
@@ -205,6 +210,9 @@ def _resolve_streams(
         influent=streams,
     )
     all_outputs = self._sweep_outputs(t, states, streams, seeded, params_full, signals=signals)
+    all_outputs = self._recycle.close_feed_temperature(
+        all_outputs, t, states, streams, seeded, params_full, signals
+    )
     return all_outputs, streams
 
 
@@ -236,6 +244,7 @@ def outputs_at(
     dict
         ``{(unit_name, port_name): Stream}`` for every unit output.
     """
+    refuse_miswired(self)
     self._build_state_layout()
     self._build_parameter_layout()
     params_full = self.default_parameters() if params is None else self._coerce_params(params)
@@ -280,6 +289,7 @@ def derivative(
         ``dstate/dt``, shape ``(total_state_size,)`` -- the same layout as
         ``state``.
     """
+    refuse_miswired(self)
     self._build_state_layout()
     self._build_parameter_layout()
     params_full = self.default_parameters() if params is None else self._coerce_params(params)
@@ -388,6 +398,7 @@ def signals_at(
     dict
         ``{signal_name: scalar}`` for every published control signal.
     """
+    refuse_miswired(self)
     self._build_state_layout()
     self._build_parameter_layout()
     params_full = self.default_parameters() if params is None else self._coerce_params(params)
@@ -443,10 +454,10 @@ def _sweep_outputs(
             inputs = self._collect_inputs(name, all_outputs, streams, states, params_full)
             params_unit = self._params_for_unit(name, params_full)
             outputs = unit.compute_outputs(t, states[name], inputs, params_unit, signals)
-            override_T = temp_by_unit.get(name)
+            outputs = with_own_temperature(
+                unit, outputs, temp_by_unit.get(name), states[name], inputs, params_unit
+            )
             for port, stream in outputs.items():
-                if override_T is not None:
-                    stream = replace(stream, scalars={**stream.scalars, "T": override_T})
                 all_outputs[(name, port)] = stream
                 streams[(name, port)] = stream
     return all_outputs
@@ -490,7 +501,10 @@ def _collect_inputs(
     has a pH-dependent inorganic-carbon charge balance, which BSM2
     evaluates at the digester pH. It is fed the destination (digester) unit's
     instantaneous, state-derived pH so the feed it produces is
-    BSM2-consistent. This needs ``states``/``params_full``; when they are absent
+    BSM2-consistent. One that declares ``needs_src_pH`` (the ADM->ASM
+    interface) is fed the pH of the unit it draws from, or, behind a unit that
+    has none (a mixer, a splitter, a storage tank), of the stream itself
+    (:func:`_stream_pH`). This needs ``states``/``params_full``; when they are absent
     (e.g. the control-signal sweep) the translator falls back to its fixed
     ``pH_adm``. A translator whose mapping reads its models' parameters (the
     ASM<->ADM nitrogen contents) is given their blocks of ``params_full``.
@@ -511,6 +525,7 @@ def _collect_inputs(
                     f"available for {conn.to_unit}.{conn.to_port}. "
                     f"Recycle edges must be seeded with initial_value."
                 )
+        C = src.C
         digester_pH = None
         if states is not None:
             if (
@@ -524,14 +539,20 @@ def _collect_inputs(
                 and conn.translator.needs_src_pH
                 and conn.from_unit is not None
             ):
-                # ADM->ASM: the digester is the source.
+                # ADM->ASM: the digester is the source, or a unit its effluent passes.
                 digester_pH = self._unit_operating_pH(conn.from_unit, states, params_full)
+                if digester_pH is None:
+                    T = src.scalars.get("T")
+                    if isinstance(conn.translator, FixedTemperatureTranslator):
+                        T = conn.translator.T_op
+                    digester_pH = _stream_pH(self, src.model, C, T, params_full)
         C = apply_translator(
             conn.translator,
-            src.C,
+            C,
             digester_pH,
             params_full,
             self._parameter_layout.model_param_blocks,
+            end_models(self, conn),
         )
         inputs[conn.to_port] = replace(
             src, C=C, scalars=translated_scalars(conn.translator, src.scalars)
@@ -549,3 +570,35 @@ def _unit_operating_pH(self, unit_name, states, params_full):
     if not isinstance(unit, PHOperating):
         return None
     return unit.operating_pH(states[unit_name], self._params_for_unit(unit_name, params_full))
+
+
+def _stream_pH(self, model, C, T, params_full):
+    """The pH of a stream, from its own model's charge balance.
+
+    Parameters
+    ----------
+    self : Plant
+        The plant, whose parameters the balance reads.
+    model : CompiledModel
+        The stream's model.
+    C : jnp.ndarray
+        Its concentrations, in that model's units.
+    T : float or jnp.ndarray or None
+        The temperature it is taken at (K); ``None`` for the model's default.
+    params_full : jnp.ndarray
+        The run's parameter vector.
+
+    Returns
+    -------
+    jnp.ndarray or None
+        ``None`` when the model computes no pH.
+    """
+    derive = model.derived_condition_fn
+    if derive is None or "pH" not in model.derived_fields:
+        return None
+    conditions = dict(model.default_conditions().fields)
+    if "T" in conditions and T is not None:
+        T_model = from_kelvin(jnp.asarray(T, dtype=float), model_temperature_scale(model))
+        conditions["T"] = jnp.reshape(T_model, (1,))
+    start, size = self._parameter_layout.model_param_blocks[model.name]
+    return derive(C, params_full[start : start + size], conditions, 0)["pH"]

@@ -46,6 +46,7 @@ import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.integrate._common import DifferentiationConfig, IntegratorConfig
+from aquakin.integrate._moved import names_moved_use_priors
 from aquakin.integrate.calibrate import (
     CalibrationResult,
     FreeICConfig,
@@ -90,6 +91,7 @@ from aquakin.integrate.seam import (
 from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.flow_setpoint import checked_settings, setting_limits
 from aquakin.plant.measures import channel_name, channel_unit, measure_map, weights_at
+from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.switch_constants import refuse_switch_parameters
 from aquakin.plant.units import DeclaredStateUnit, stream_model
 
@@ -220,6 +222,9 @@ class _PlantForwardModel:
             stream = self.plant.stream(sol, endpoint, p)
             cols.append(measured(stream.C, stream.Q, stream.T, measurement, p, sol.state))
         return jnp.concatenate(cols, axis=1)  # (n_t, n_observed)
+
+    #: ``Plant.solve`` differentiates every plant through the stable adjoint.
+    takes_stable_adjoint = True
 
     def forward_capable(self) -> bool:
         # Forward-mode AD through the whole plant solve is not wired for the
@@ -809,7 +814,9 @@ def _per_dataset_inputs(y0, t_span, sigma, multi: bool, n_datasets: int):
                 "A multi-batch plant fit needs y0 as a list of initial states, one "
                 f"per dataset; got a single value for {n_datasets} datasets."
             )
-        y0_list = [jnp.asarray(v) for v in per_run(y0, n_datasets, "y0", of="datasets")]
+        y0_list = [
+            jnp.asarray(v, dtype=float) for v in per_run(y0, n_datasets, "y0", of="datasets")
+        ]
     else:
         y0_list = [y0]
 
@@ -848,7 +855,7 @@ def _plant_ic_coords(plant: Plant, ic_labels, ic_flat_idx, ic_bounds, ic_fixed_t
     m_ic = len(ic_labels)
     y0_base = None
     if m_ic:
-        y0_base = plant.initial_state() if y0 is None else jnp.asarray(y0)
+        y0_base = plant.initial_state() if y0 is None else jnp.asarray(y0, dtype=float)
     # The pools' starting values (and, for a split, their total) come from it.
     ic_species_idx = jnp.asarray(ic_flat_idx, dtype=int)
     ic_bounds, ic_center_full, ic_fixed_total = _resolve_ic_coords(
@@ -979,7 +986,9 @@ def _resolve_plant_problem(
     # check, so a non-finite start is refused here, before the first solve.
     for y0_r in y0_list:
         check_start_finite(
-            plant, p0_full, plant.initial_state() if y0_r is None else jnp.asarray(y0_r)
+            plant,
+            p0_full,
+            plant.initial_state() if y0_r is None else jnp.asarray(y0_r, dtype=float),
         )
 
     y0_base, ic_species_idx, ic_bounds, ic_center_full, ic_fixed_total = _plant_ic_coords(
@@ -988,12 +997,7 @@ def _resolve_plant_problem(
 
     # Each dataset's ``C0``: its own ``y0`` in a multi-batch fit, the base state
     # in a free-IC fit, otherwise a placeholder the forward model does not read.
-    if multi:
-        C0_list = y0_list
-    elif m_ic:
-        C0_list = [y0_base]
-    else:
-        C0_list = [jnp.zeros(1)]
+    C0_list = y0_list if multi else [y0_base if m_ic else jnp.zeros(1)]
     datasets, digest_parts, obs_parts, obs_seen, n_seen_per_output = _plant_datasets(
         (obs_list, tobs_list, span_list, sigma_list), C0_list, n_observed, loss
     )
@@ -1053,6 +1057,7 @@ def _resolve_plant_problem(
 # --- Public entry point ------------------------------------------------
 
 
+@names_moved_use_priors("Plant.calibrate")
 def calibrate_plant(
     plant: Plant,
     observations,
@@ -1268,13 +1273,16 @@ def calibrate_plant(
         bounds=optimizer.bounds,
         use_model_bounds=optimizer.use_model_bounds,
     )
+    # The solves of a fit read traced parameters; a profile checks its own once.
+    if _sweep_point is None:
+        check_solve_start(plant, problem.p0_full)
 
     fm = _PlantForwardModel(
         plant=plant,
         observables=resolved_observables,
         # The fixed warm-start ``y0`` is only used when ``C0`` is not the state
         # (a plain single fit); multi-batch / free-IC thread the state via ``C0``.
-        y0=None if (use_c0_as_y0 or y0 is None) else jnp.asarray(y0),
+        y0=None if (use_c0_as_y0 or y0 is None) else jnp.asarray(y0, dtype=float),
         integrator=integrator,
         diff=diff,
         time_unit=time_unit,

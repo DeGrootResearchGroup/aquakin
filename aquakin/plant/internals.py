@@ -88,7 +88,14 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/aeration_history.py": frozenset({"_coerce_params", "_params_for_unit"}),
     "plant/biogas.py": frozenset({"_build_parameter_layout", "_params_for_unit"}),
     # The BSM1 builder sets the benchmark's ASM1 set as the plant's defaults.
-    "plant/bsm/bsm1.py": frozenset({"_parameter_defaults"}),
+    "plant/bsm/bsm1.py": frozenset({"_misread_defaults", "_parameter_defaults"}),
+    # The check that those defaults are read at the temperature they hold at.
+    "plant/misread_constants.py": frozenset(
+        {
+            "_misread_defaults",
+            "_params_for_unit",
+        }
+    ),
     # The BSM evaluation reads the activated-sludge model's composition for its
     # effluent averages.
     "plant/bsm/evaluation.py": frozenset({"_params_for_unit"}),
@@ -109,6 +116,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/design.py": frozenset({"_params_for_unit"}),
     # A unit's volume, read from the plant's parameter vector when it is one.
     "plant/sized.py": frozenset({"_coerce_params", "_params_for_unit"}),
+    # The solids a plant holds are read at each unit's own parameters (its volume).
+    "plant/solids_held.py": frozenset({"_params_for_unit"}),
     # The influent readers take an influent's offset and constants from its slots, padding
     # a kinetic-only vector as the solves do.
     "plant/flow_setpoint.py": frozenset(
@@ -128,6 +137,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
         {
             "_coerce_params",
             "_inputs_by_unit",
+            "_named_positions",
             "_params_for_unit",
             "_recycle",
             "_split_state",
@@ -240,6 +250,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_derived_units",
             "_influents_added",
             "_insertion_order",
+            "_misread_defaults",
             "_parameter_defaults",
             "_parse_endpoint",
             "_settle_inputs",
@@ -282,6 +293,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_inputs_by_unit",
             "_insertion_order",
             "_is_concentration_unit",
+            "_misread_defaults",
             "_named_positions",
             "_ordered_models",
             "_parameter_defaults",

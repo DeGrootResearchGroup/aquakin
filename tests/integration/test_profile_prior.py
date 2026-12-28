@@ -163,6 +163,14 @@ def test_the_prior_of_a_pool_is_centred_where_a_fit_centres_it(free_ic, center):
         assert (prior.center, prior.std, prior.log) == (pytest.approx(center), 0.1, True)
 
 
+def test_a_pools_prior_is_on_the_ratio_to_its_centre():
+    """A pool of half, once and twice its centre of 3, with a standard deviation of
+    0.5 on its logarithm: ``(ln 2 / 0.5)^2 / 2`` either side and nothing between."""
+    prior = _pool_prior("A", FreeICConfig(["A"], prior_log_std=0.5), 3.0)
+    side = 0.5 * (np.log(2.0) / 0.5) ** 2
+    np.testing.assert_allclose(prior.penalty([1.5, 3.0, 6.0]), [side, 0.0, side], rtol=1e-12, atol=1e-12)
+
+
 @pytest.mark.parametrize("sigma", [SIGMA, "estimate"])
 def test_the_plant_profile_counts_the_prior_too(simple_model, shared_decay_reactor, sigma):
     """A tank without flow is the batch reactor, so its profile is the same one."""

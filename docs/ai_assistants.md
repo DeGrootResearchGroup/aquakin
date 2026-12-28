@@ -81,7 +81,7 @@ argument `mcp`, speaking over standard input and output.
 | `new_project` | start a project from a template, a benchmark plant (BSM1, or BSM2 with its sludge line) with a steady-state and a dry-weather study, copied into a folder without writing over anything there |
 | `list_studies`, `study_settings`, `study_choices`, `read_study`, `create_study`, `update_study` | list a project's studies and where each stands; describe every kind of study and its settings, and the templates; list the streams, parameters and channels a study may name; read, create and edit a study |
 | `characterize_influent` | turn laboratory measurements (total COD, TKN, ammonia, alkalinity, filtered COD, ...) into a model's influent states, with the fractions used, before a flowsheet influent's `lab:` is written (ASM1 models) |
-| `preview_table` | preview a CSV table before a study reads it: its rows, time range and step, each column's range and missing values, and, given the flowsheet, what each column matches (a data table's `<stream>.<channel>`, or an influent's flow, temperature and species) and the unit it is read in |
+| `preview_table` | preview a CSV table before a study reads it: its rows, time range and step, each column's range and missing values, and, given the flowsheet, what each column matches (a data table's `<stream>.<channel>`, or an influent's flow, temperature and species) and the unit it is converted into. The numbers are the file's, with the unit a column's header states |
 | `estimate_results` | say how large a study's results will be before it runs, with a warning above 200 MB |
 | `run_study`, `study_status`, `cancel_study`, `study_results`, `query_results` | start a run in the background, follow its progress, stop it, and read the results: the summaries and an index of the tables, then the columns, time window or statistics of a series the answer needs |
 | `mass_balance` | check that a simulation conserves COD, N and P: what came in, went out, left as gas and accumulated, from its saved results |
@@ -132,6 +132,11 @@ run in time. For the analysis kinds, the assistant picks charts by name
 design, an evaluation's figures and a scenarios study's comparison are tables,
 which it reads with `study_results`. `compare` draws one channel of one stream
 from several simulation studies on one chart.
+
+The numbers in words are taken from every saved time, however long the run. A
+chart, a comparison and `query_results` say when a study's results are out of
+date (its flowsheet or settings have changed since it ran, or its result files
+were edited).
 
 ## Letting the assistant run Python
 

@@ -101,6 +101,7 @@ class Editor:
         self._drawn_plant_rows: list[dict] | None = None  # the plant settings as last drawn
         self._selection_revision = 0  # makes a kept selection reach the canvas
         self._history: list[tuple] = []  # document snapshots to undo to, oldest first
+        self._kept_edit: tuple | None = None  # the change of model whose kept names are listed
         self._after_unsaved = None  # what the unsaved-changes question goes on to do
         self._init_state(path)
         if path is not None:

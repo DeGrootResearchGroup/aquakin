@@ -15,6 +15,8 @@ import jax
 import numpy as np
 from scipy.linalg import lu_factor, lu_solve
 
+from tests.helpers import model_parameters
+
 
 @dataclass(frozen=True)
 class Steady:
@@ -23,14 +25,6 @@ class Steady:
     q_waste: float
     state: object
     streams: dict
-
-
-def model_parameters(model, values):
-    """``model``'s default parameters with the constants ``values``."""
-    params = model.default_parameters()
-    for name, value in values.items():
-        params = params.at[model.param_index[name]].set(value)
-    return params
 
 
 def oxygen_species(model):

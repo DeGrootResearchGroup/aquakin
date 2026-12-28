@@ -872,6 +872,20 @@ def test_an_integrated_balance_brings_in_none_of_a_feeds_gas_phase(adm1):
     assert inflow == pytest.approx(170.0 * float(C[~gas] @ cod[~gas]), rel=1e-12)
 
 
+def test_an_integrated_balance_counts_what_a_digester_moves_into_its_gas_phase(adm1):
+    """What the reactions of an ADM1 digester leave in its gas-phase states is part
+    of its reaction term, unlike a stream's: the COD balance integrated by the
+    solve then closes to round-off. Without it the balance is off by 0.5 %, which
+    the 1 % of ``closed()`` lets through."""
+    p = Plant("dig", time_unit="d")
+    p.add_unit(_digester(adm1))
+    p.add_influent("feed", adm1.influent(base="defaults", Q=170.0), to="digester.feed")
+    sol = p.solve(t_span=(0.0, 1.0), t_eval=jnp.asarray([0.0, 1.0]), balance=True)
+    cod = p.mass_balance(sol, components=("COD",))["COD"]
+    assert cod.gas > 0.3 * cod.inflow
+    assert cod.relative_imbalance == pytest.approx(0.0, abs=1e-9)
+
+
 def test_a_controlled_last_tank_still_has_its_outflow_in_the_balance():
     """The oxygen controller's sensor reads ``tank.out`` through a connection, which
     takes no water: the outlet is still where the plant's flow leaves, so N closes at

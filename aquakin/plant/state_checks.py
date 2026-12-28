@@ -5,8 +5,8 @@
 each check warns about a state the model is not meant to reach (a store past
 its declared maximum; a digester whose methane producers are not growing; a
 mineral that had no solid to grow on). :func:`check_solve_start` checks what a
-solve or a steady state is given, and :func:`plant_warnings` says the same
-without a solve. None changes a number.
+solve or a steady state is given, and :func:`plant_warnings` says the same of a
+digester's temperature without a solve. None changes a number.
 """
 
 from __future__ import annotations
@@ -29,16 +29,18 @@ from aquakin.plant.design_flow import design_flow_finding
 from aquakin.plant.influent import influent_peaks
 from aquakin.plant.kinetic import model_temperature_scale
 from aquakin.plant.mineral_check import check_plant_minerals
+from aquakin.plant.misread_constants import warn_misread_constants
 from aquakin.plant.units import ProcessRateUnit, StaticReactionTemperatureUnit, unit_model
 
 
 def check_solve_start(plant, params) -> None:
-    """Check what a dynamic solve or a steady state is given, before it
-    runs: the temperature of each digester held at its own ``T``. It reads the
-    parameters only and assembles no stream, so it costs a solve nothing to
-    speak of. Traced parameters have no value to check and are skipped; concrete
-    ones are read outside any trace the solve runs in (a ``jax.jit`` around it),
-    where even a constant would be traced.
+    """Check what a solve or a steady state is given, before it runs: that the rate
+    constants its builder set are read at the temperature they hold at
+    (:mod:`aquakin.plant.misread_constants`), and the temperature of each digester
+    held at its own ``T``. It reads the parameters only and assembles no stream, so
+    it costs a solve nothing to speak of. Traced parameters have no value to check
+    and are skipped; concrete ones are read outside any trace the solve runs in (a
+    ``jax.jit`` around it), where even a constant would be traced.
 
     Parameters
     ----------
@@ -49,6 +51,7 @@ def check_solve_start(plant, params) -> None:
     """
     if is_traced(params):
         return
+    warn_misread_constants(plant, params)
     with jax.ensure_compile_time_eval():
         warn_temperature_blind_digesters(_held_temperatures(plant, params).values())
 

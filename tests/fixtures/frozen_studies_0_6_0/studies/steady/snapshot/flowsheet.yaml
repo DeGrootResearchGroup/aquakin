@@ -1,0 +1,46 @@
+format: 2
+aquakin: 0.6.0
+name: asm1
+options:
+  time_unit: d
+  recycle_passes: 3
+  recycle_tol: 1.0e-08
+  recycle_max_passes: 100
+  temperature_model: algebraic
+models:
+  asm1:
+    source: models/asm1.yaml
+    sha256: 7e6c821830e5c3891d173726709b1cff5255486264fcfe9cd78898afd884a47d
+    copy_of: shipped
+files: {}
+units:
+  feed:
+    kind: influent
+    model: asm1
+    Q: 1000.0
+    T: null
+    composition:
+      SS: 70.0
+      XS: 200.0
+      XB_H: 30.0
+      SNH: 30.0
+      SALK: 7.0
+    lab: null
+    fractions: null
+    series: null
+    time_unit: null
+    units: null
+  tank:
+    kind: cstr
+    model: asm1
+    volume: 1000.0
+    input_port_names:
+    - inlet
+    conditions:
+      T: 288.15
+    aeration: null
+    output_port: out
+    size_parameters: false
+connections:
+- feed.out -> tank.inlet
+streams: {}

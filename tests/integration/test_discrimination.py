@@ -20,6 +20,7 @@ default ``rtol=1e-6``.
 from dataclasses import replace
 from types import SimpleNamespace
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -35,7 +36,12 @@ from aquakin.integrate.discrimination import (
     _resolve_pair,
     _setups,
 )
-from aquakin.integrate.experiment_design import _start_design
+from aquakin.integrate.experiment_design import (
+    _gaps_from_times,
+    _slsqp_design,
+    _start_design,
+    _times_from_gaps,
+)
 from tests.conftest import FIXTURES
 from tests.finite_difference import central_fd
 
@@ -294,6 +300,25 @@ def test_optimized_doses_and_spacing(tight_models, fits):
         assert _closed_form(*fits, t, SIGMA, a0=other) < res.value
 
 
+@pytest.mark.parametrize("criterion", ["buzzi_ferraris", "hunter_reiner"])
+@pytest.mark.parametrize("start", [[0.0, 0.01], [2999.99, 3000.0]], ids=["window's start", "its end"])
+def test_a_start_that_tells_nothing_gives_the_design_of_a_good_one(tight_models, criterion, start):
+    """Where the models still agree, or both have run out, the criterion is close to
+    zero. It then grows by many powers of ten, and a search at the scale of the start
+    stopped short with "Inequality constraints incompatible"."""
+
+    def optimized(times):
+        return aquakin.optimize_discrimination(
+            *tight_models, _exp(times), criterion=criterion,
+            design=aquakin.DesignConfig(time_bounds=(0.0, 3000.0), min_spacing=0.01),
+        )  # fmt: skip
+
+    good, poor = optimized([2.0, 8.0]), optimized(start)
+    assert poor.initial_value < 1e-3 * good.value
+    assert good.success and poor.success, poor.message
+    assert poor.value == pytest.approx(good.value, rel=2e-3)
+
+
 def test_repeat_optimize_compiles_nothing(models, xla_compiles):
     """A second call of the same structure reuses the compiled criterion and
     gradient, from the same or another starting design."""
@@ -535,3 +560,39 @@ def test_design_controls_are_checked(models):
         aquakin.optimize_discrimination(
             *models, _exp([1.0]), design=DesignConfig(time_bounds=(2.0, 5.0))
         )
+
+
+def test_a_search_that_stops_on_the_way_is_run_again():
+    """SLSQP can stop on the way with "Inequality constraints incompatible", or say that it
+    converged; rounding decides from which starts. So the search is run from 200 starts,
+    on the closed form of the Hunter-Reiner criterion, as the search sees it."""
+    span, gap = 3000.0, 0.01
+
+    def criterion(x):
+        t = _times_from_gaps(x, span, gap)
+        return jnp.sum((jnp.exp(-0.3 * t) - 1.0 / (1.0 + 0.38 * t)) ** 2) / (2.0 * SIGMA**2)
+
+    class Program:
+        values = staticmethod(jax.jit(jax.vmap(criterion)))
+
+        def __init__(self):
+            self._search = jax.jit(jax.value_and_grad(criterion))
+
+        def __call__(self, x):
+            return self._search(jnp.asarray(x))
+
+    program, found, iterations = Program(), [], []
+    layout, window = SimpleNamespace(time_slices=((0, 2),)), SimpleNamespace(span=span, gap=gap)
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        first = span - gap - 10.0 ** rng.uniform(-2.0, 1.0)
+        times = np.array([first, rng.uniform(first + gap, span)])
+        x, res = _slsqp_design(
+            program, _gaps_from_times(times, span, gap), False, -1.0, layout, window, 100, 1e-6
+        )
+        found.append((float(program(x)[0]), res.success))
+        iterations.append(res.nit)
+    values, success = np.array(found).T
+    assert success.all()
+    assert min(iterations) > 5  # of every search: the last one starts at the design
+    assert values.min() == pytest.approx(values.max(), rel=2e-3)

@@ -48,8 +48,7 @@ from aquakin.plant import unit_group as _unit_group
 from aquakin.plant import wiring as _wiring
 from aquakin.plant.clock_defaults import fill_plant, tell_clock
 from aquakin.plant.colored import ColoredJacobianManager
-from aquakin.plant.compiled import CompiledPlant, compile_plant
-from aquakin.plant.derived import unit_snapshot
+from aquakin.plant.compiled import AsBuilt, CompiledPlant, as_built, compile_plant
 from aquakin.plant.errors import (
     UnitsError,
     UnknownUnitError,
@@ -126,7 +125,8 @@ from aquakin.plant.units_check import (
     time_unit_errors,
     warn_unit_advisories,
 )
-from aquakin.utils.units import check_time_unit, units_match
+from aquakin.plant.unlocated_switches import warn_unlocated_switches
+from aquakin.utils.units import check_time_unit
 
 
 def _same_species_other_units(source_model, target_model) -> bool:
@@ -256,18 +256,16 @@ class Plant:
         # The copy of each on the plant's clock last put in ``influents``; an entry
         # that is not this copy was replaced (solve_cache.adopt_replaced_influents).
         self._influents_put: dict[str, InfluentSeries] = {}
-        # Canonical entry / exit endpoints, set by the plant builders so callers
-        # never hard-code a "unit.port". A builder whose front/effluent ports move
-        # with its options (e.g. a BSM2 influent bypass relocating the entry to
-        # ``bypass_split.in`` and the effluent to ``effluent_mix.out``) records the
-        # right ones here, so ``plant.add_influent(series)`` and the metric
-        # evaluators read them instead of a guessable literal. ``None`` on a plant
-        # whose builder did not set them.
+        # Canonical entry / exit endpoints ("unit.port"), set by the plant builders
+        # because they can move with a builder's options (a BSM2 influent bypass moves
+        # both); ``add_influent`` and the metric evaluators read them here. ``None`` on
+        # a plant whose builder did not set them.
         self.influent_endpoint: str | None = None
         self.effluent_endpoint: str | None = None
         self.design_flow: float | None = None  # what its pumps were sized for (design_flow.py)
         # "<model>.<param>" -> a builder's default in place of the model's (BSM1's set).
         self._parameter_defaults: dict[str, float] = {}
+        self._misread_defaults: tuple = ()  # misread_constants.Misread of each such default
         # Semantic stream shortcuts: engineering names (``"effluent"``, ``"ras"``,
         # ``"internal_recycle"``, ``"primary_sludge"``, ``"reject"`` ...) -> the
         # internal ``"unit.port"`` they resolve to, registered by the builder
@@ -325,7 +323,7 @@ class Plant:
         self._params_unit_cache: tuple | None = None  # plant/engine.py
         # The plant this one is a solution's copy of (aquakin.plant.solved_plant).
         self._copied_from: Plant | None = None
-        self._units_as_built: dict[str, tuple] = {}  # their snapshots when added, or last compiled
+        self._units_as_built: dict[str, AsBuilt] = {}  # when added, or last compiled
         self._compiled: tuple[PlantInputs, CompiledPlant] | None = None  # plant/compiled.py
 
     # ----- the layouts' entries, by the names the plant's modules read -------
@@ -368,7 +366,7 @@ class Plant:
         self._check_unit_name(unit)
         check_state_layout(unit)
         self.units[unit.name] = unit
-        self._units_as_built[unit.name] = unit_snapshot(unit)
+        self._units_as_built[unit.name] = as_built(unit)
         self._insertion_order.append(unit.name)
         # Seed the evaluation order with the insertion order so it is non-empty
         # before the first solve (helpers that just enumerate units read it);
@@ -714,31 +712,9 @@ class Plant:
         with a different species list, or with a species declared in other
         units, silently scrambles or rescales the stream. A different *instance*
         with the same species and units is accepted."""
-        for side, declared, actual in (
-            ("source", getattr(translator, "source_model", None), source_model),
-            ("target", getattr(translator, "target_model", None), target_model),
-        ):
-            if declared is None or actual is None or declared is actual:
-                continue
-            if list(declared.species) != list(actual.species):
-                raise WiringError(
-                    f"Connection {src_label} -> {dst_label}: the translator's "
-                    f"{side} model is '{declared.name}', but the {side} of this "
-                    f"connection uses model '{actual.name}' with a different "
-                    f"species list. Build the translator with the models it "
-                    f"connects."
-                )
-            for species in actual.species:
-                built = declared.species_units.get(species, "")
-                used = actual.species_units.get(species, "")
-                if units_match(built, used) is False:
-                    raise WiringError(
-                        f"Connection {src_label} -> {dst_label}: the translator "
-                        f"was built for a {side} model declaring '{species}' in "
-                        f"'{built}', but the {side} of this connection declares "
-                        f"it in '{used}'. Build the translator with the models it "
-                        f"connects."
-                    )
+        problem = _wiring.translator_mismatch(translator, source_model, target_model)
+        if problem:
+            raise WiringError(f"Connection {src_label} -> {dst_label}: {problem}")
 
     def _finalize_topology(self) -> None:
         """Compute the RHS evaluation order and the recycle (back-edge) set.
@@ -845,6 +821,7 @@ class Plant:
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
         warn_unit_advisories(self)
+        warn_unlocated_switches(self)
 
     def _settle_inputs(self) -> None:
         """Take in the influents edited since the last read, and fill the per-day

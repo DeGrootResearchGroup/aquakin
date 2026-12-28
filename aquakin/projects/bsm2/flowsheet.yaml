@@ -249,7 +249,6 @@ units:
       XB_A: 0.75
       XP: 0.75
       XND: 0.0
-    tss_factors_per_model_unit: false
     composition_mode: lumped_tss
     soluble_holdup: true
     interface_flux: godunov
@@ -258,6 +257,7 @@ units:
     underflow_port: underflow
     size_parameters: false
     constants: {}
+    tss_factors_per_model_unit: false
   underflow_split:
     kind: setpoint_splitter
     model: asm1_bsm2

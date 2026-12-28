@@ -52,6 +52,35 @@ REFERENCE_SS = {
     "S_cat": 0.0, "S_an": 0.0052101,
 }
 
+# The same two streams on the water line's side of the interfaces, in g/m3 (SALK
+# mol/m3): what enters the ASM1 -> ADM1 interface and what leaves the ADM1 -> ASM1
+# one. They are not from the report above, which gives the ADM1 side. They are
+# the output of the BSM2 Matlab model as the test data of the open-source
+# bsm2-python hold it (tests/adm1_test.py, the first 13 entries of ``y_in`` and of
+# ``y_out2_matlab`` in ``test_adm1``, read on 2026-12-26 from
+# https://github.com/fau-evt/bsm2-python), given there without species names:
+# they are in BSM2's ASM1 order, SI SS XI XS XB_H XB_A XP SO SNO SNH SND XND SALK.
+# BSM2 runs ASM1 with i_XB = 0.08 g N/g COD.
+ASM1_BIOMASS_N = 0.08
+INFLUENT_ASM1 = {
+    "SI": 28.0665048629843, "SS": 48.9525780251450, "XI": 10361.7145189587,
+    "XS": 20375.0163964256, "XB_H": 10210.0695779898, "XB_A": 553.280744847661,
+    "XP": 3204.66026217631, "SO": 0.252251384955929, "SNO": 1.68714307465010,
+    "SNH": 28.9098125063162, "SND": 4.68341082328394, "XND": 906.093288634802,
+    "SALK": 7.15490225533614,
+}
+EFFLUENT_ASM1 = {
+    "SI": 130.867001078133, "SS": 258.578914793426, "XI": 17216.2478731405,
+    "XS": 2611.48424246013, "XB_H": 0.0, "XB_A": 0.0, "XP": 626.065138722631,
+    "SO": 0.0, "SNO": 0.0, "SNH": 1442.78815835554, "SND": 0.543228909106423,
+    "XND": 100.866844640246, "SALK": 97.8458714891164,
+}
+# Neither source prints the digester's pH. This is the pH at which the feed's
+# charge balance gives the published S_IC, so S_IC is no check of the interface
+# at it; the alkalinity of the effluent, at the same pH, is. (The ADM1 of this
+# library puts REFERENCE_SS at pH 7.259.)
+DIGESTER_PH = 7.2631
+
 GAS = ("S_gas_h2", "S_gas_ch4", "S_gas_co2")
 
 

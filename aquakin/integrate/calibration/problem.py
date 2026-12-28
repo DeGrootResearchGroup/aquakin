@@ -16,6 +16,7 @@ from aquakin.integrate._common import native_time_factor, with_dtmax
 from aquakin.integrate._config import on_inlet_clock, stable_adjoint_step_budget
 from aquakin.integrate._solver import _check_finite_entries, state_scaled_atol
 from aquakin.integrate._transforms import from_unconstrained, stack_scalars, to_unconstrained
+from aquakin.integrate.biofilm import BiofilmReactor, solves_a_batch
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.calibration.coords import (
     _resolve_ic_coords,
@@ -33,6 +34,8 @@ from aquakin.integrate.calibration.loss import (
     _sigma_per_dataset,
 )
 from aquakin.integrate.calibration.observation import observation_size, observe
+from aquakin.integrate.dispersed_flow import DispersedFlowReactor, TanksInSeries
+from aquakin.integrate.reactor_parameters import parameter_vector
 
 if TYPE_CHECKING:
     from aquakin.integrate._common import ConditionedReactor
@@ -62,6 +65,9 @@ class _ForwardModel(Protocol):
 
     def forward_capable(self) -> bool: ...
 
+    @property
+    def takes_stable_adjoint(self) -> bool: ...
+
     def with_dtmax(self, dtmax) -> _ForwardModel: ...
 
 
@@ -75,6 +81,25 @@ class _ParameterModel(Protocol):
 
     @property
     def species_index(self) -> Mapping[str, int]: ...
+
+
+def leaves_out_transport(reactor) -> bool:
+    """Whether the stable adjoint, which integrates a reactor's reaction alone, would
+    leave out a part of what ``reactor`` solves: a biofilm (but one that solves a batch)
+    or a flow along the reactor. A class of the caller's own is taken for a batch."""
+    if isinstance(reactor, BiofilmReactor):
+        return not solves_a_batch(reactor)
+    return isinstance(reactor, (DispersedFlowReactor, TanksInSeries))
+
+
+def conditions_read(model) -> set[str]:
+    """The conditions a model's reaction term depends on: those its rates name or correct
+    a constant with, or all of them when it derives one (a pH, a saturation) from the
+    others."""
+    if model.derived_condition_fn is not None:
+        return set(model.conditions_required)
+    read = {group[0] for group in model._temp_groups}
+    return read.union(*(rate.condition_names() for rate in model.rate_asts))
 
 
 @dataclass
@@ -140,6 +165,11 @@ class _ReactorForwardModel:
                 low_memory=self.stable_adjoint_low_memory,
             )
         return self._solved.solve(C0_k, params=p, t_span=tspan, t_eval=tobs).C
+
+    @property
+    def takes_stable_adjoint(self) -> bool:
+        """Whether ``calibrate`` takes ``method="stable"`` for this reactor."""
+        return not leaves_out_transport(self.reactor)
 
     def forward_capable(self) -> bool:
         """Whether the reactor's adjoint supports forward-mode AD (jacfwd)."""
@@ -445,9 +475,7 @@ def _resolve_rate_params(model, free_params, transforms, initial_params):
     resolved_transforms = _resolve_transforms(model, free_params, transforms)
 
     # Initial params (physical space).
-    p0_full = (
-        jnp.asarray(initial_params) if initial_params is not None else model.default_parameters()
-    )
+    p0_full = parameter_vector(model, initial_params)
     free_indices = jnp.asarray([model.param_index[n] for n in free_params], dtype=int)
     _check_start_in_domain(free_params, resolved_transforms, p0_full, model.param_index)
     return resolved_transforms, p0_full, free_indices
@@ -653,7 +681,8 @@ def _resolve_datasets(
     for ds, (C0_i, obs_i, tobs_i, sig_i) in enumerate(
         zip(C0_list, obs_list, tobs_list, sigma_list, strict=True)
     ):
-        C0_i = jnp.asarray(C0_i)
+        # As floats: a fitted pool written into integers would be truncated.
+        C0_i = jnp.asarray(C0_i, dtype=float)
         tobs_i, obs_i = _check_dataset(
             tobs_i, obs_i, n_observed, what=what, where=f"dataset {ds}: "
         )

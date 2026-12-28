@@ -24,8 +24,10 @@ from aquakin import (
     uv_dose,
     uv_log_inactivation,
 )
+from aquakin.plant.cstr import CSTRUnit
 from aquakin.plant.disinfection import uvt_intensity_factor
 from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.mixer import MixerUnit, ThresholdSplitter
 from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream, mixed_scalars
 
@@ -238,3 +240,29 @@ def test_ct_per_log_says_nothing_without_a_clock(asm1):
     unit = ChlorineContactUnit("cc", asm1, volume=100.0, dose=5.0, ct_per_log=15.0)
     assert unit.units_advisories(None) == []
     assert len(unit.units_advisories("d")) == 1
+
+
+def test_a_bypass_counts_when_it_passes_a_uv_unit_of_no_intensity(asm1):
+    """The way the user guide gives to count water that goes round a UV unit:
+    the organisms per day by hand, 100 m3/d untreated and 900 m3/d less 4 log."""
+    plant = Plant("bypass", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", asm1, volume=100.0, input_port_names=["in"],
+                            conditions={"T": 293.15}))
+    plant.add_unit(ThresholdSplitter("capacity", asm1, threshold=900.0,
+                                     threshold_port="over", remainder_port="to_uv"))
+    plant.add_unit(UVUnit("uv", asm1, volume=1.0, intensity=10.0, d10=5.0, max_log=4.0,
+                          inlet_density=1e6))
+    plant.add_unit(UVUnit("untreated", asm1, volume=1.0, intensity=0.0, d10=5.0,
+                          inlet_density=1e6))
+    plant.add_unit(MixerUnit("outfall", ["treated", "bypass"], asm1))
+    plant.add_influent("feed", asm1.influent({"SS": 60.0}, Q=1000.0), to="tank.in")
+    plant.connect("tank.out", "capacity.in")
+    plant.connect("capacity.to_uv", "uv.in")
+    plant.connect("capacity.over", "untreated.in")
+    plant.connect("uv.out", "outfall.treated")
+    plant.connect("untreated.out", "outfall.bypass")
+    sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.array([0.0, 1.0]))
+    outfall = plant.stream(sol, "outfall.out")
+    by_hand = (100.0 * 1e6 + 900.0 * 1e6 * 1e-4) / 1000.0
+    np.testing.assert_allclose(outfall.Q, 1000.0, rtol=1e-12)
+    np.testing.assert_allclose(outfall.org, by_hand, rtol=1e-12)

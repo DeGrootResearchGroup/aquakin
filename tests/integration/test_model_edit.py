@@ -33,7 +33,7 @@ from aquakin.plant.model_edit import (
 )
 from aquakin.plant.spec import SpecError, load_spec_file, write_spec
 from aquakin.plant.species_references import drop_references, species_references
-from tests.helpers import serve_lines
+from tests.helpers import serve_lines, write_benchmark_values_as_own
 
 BSM1 = Path(__file__).parents[2] / "aquakin" / "projects" / "bsm1" / "flowsheet.yaml"
 
@@ -368,7 +368,10 @@ def test_a_shipped_model_is_saved_as_a_project_model_that_extends_it(bsm1_projec
     target = bsm1_project.parent / "models" / "asm1_bsm1.yaml"
     units = [u for u, e in spec["units"].items() if e.get("model") == "asm1"]
     assert planned == {"model": "asm1_bsm1", "model_file": str(target), "units": units,
-                       "warning": None, "references": [], "spec": None}
+                       # The project loads asm1 with the benchmark's set, bA among it.
+                       "warning": "The flowsheet loads the model with the parameter set 'bsm', "
+                       "which gives bA its own value; the edited value will not be used there.",
+                       "references": [], "spec": None}
     assert not target.exists() and bsm1_project.read_bytes() == before
 
     saved = save_model_edits(spec, bsm1_project, model="asm1", edits=edits, name="asm1_bsm1")
@@ -1410,6 +1413,7 @@ def _plant_value(path, name):
 def test_an_edited_value_is_the_one_the_plant_runs(bsm1_project):
     """BSM1's flowsheet has its own muA; an edit of the model's muA replaces it,
     and the flowsheet's other values stay (#1904)."""
+    write_benchmark_values_as_own(bsm1_project)
     spec = load_spec_file(bsm1_project)
     own = dict(spec["models"]["asm1"]["parameters"])
     assert own["muA"] == 0.5
@@ -1438,6 +1442,7 @@ def test_an_edited_value_of_a_reactions_own_parameter_is_the_one_the_plant_runs(
 def test_an_edited_value_replaces_the_flowsheets_own_over_a_parameter_set(bsm1_project):
     """The flowsheet's own values go on top of a set's, so an edit of one takes
     effect; an edit of a value only the set gives does not, and that is said."""
+    write_benchmark_values_as_own(bsm1_project)
     spec = load_spec_file(bsm1_project)
     ref = spec["models"]["asm1"]
     ref["parameter_set"], ref["sha256"] = "bsm", None
@@ -1449,3 +1454,25 @@ def test_an_edited_value_replaces_the_flowsheets_own_over_a_parameter_set(bsm1_p
     assert _plant_value(bsm1_project, "mine.muA") == 0.4
     assert "gives muH its own value" in out["warning"]
     assert _plant_value(bsm1_project, "mine.muH") == 4.0
+
+
+def test_the_matrix_at_a_flowsheets_values_is_the_one_its_plant_runs(tmp_path):
+    """The worker's matrix at a flowsheet's own values, over the model's, over a
+    set's, and for a model file."""
+    child = tmp_path / "mine.yaml"
+    child.write_text("model: {name: mine, extends: asm1}\n")
+    request = {"command": "matrix_values", "model": "asm1", "parameters": {"Y_H": 0.5}}
+    replies = serve_lines(
+        {"id": 1, **request},
+        {"id": 2, **request, "parameter_set": "petersen_2002_zele"},
+        {"id": 3, **request, "path": str(child)},
+        {"id": 4, **request, "parameters": {"no_such": 1.0}},
+    )
+    zele = aquakin.load_model("asm1", parameter_set="petersen_2002_zele")
+    models = (aquakin.load_model("asm1"), zele, aquakin.load_model("asm1"))
+    for reply, model in zip(replies[:3], models, strict=True):
+        stoich = np.asarray(model.compute_stoich(model.parameter_values({"Y_H": 0.5})))
+        for row, coefficients in zip(reply["result"]["reactions"], stoich, strict=True):
+            shown = [float(c["value"] or 0.0) for c in row["cells"]]
+            np.testing.assert_allclose(shown, coefficients, rtol=1e-3)
+    assert not replies[3]["ok"] and "no_such" in replies[3]["error"]

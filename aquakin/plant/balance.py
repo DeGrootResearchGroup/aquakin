@@ -61,6 +61,7 @@ from aquakin.plant.phase_switches import split_at_switches
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.state_layout import layout_inventory
+from aquakin.plant.translators import feed_model, parameters_as
 from aquakin.plant.units import (
     ReagentDosingUnit,
     unit_model,
@@ -253,8 +254,9 @@ def _models_and_params(plant, params):
         net = unit_model(u)
         if net is not None:
             models[net.name] = net
-    for s in plant.influents.values():
-        models[s.model.name] = s.model
+    for name in plant.influents:
+        net = feed_model(plant, name)
+        models.setdefault(net.name, net)  # the units' model of that name is the one run
     net_params = {}
     for uname, u in plant.units.items():
         net = unit_model(u)
@@ -318,7 +320,9 @@ def _content_by_model(plant, comps, params):
 
     Returns ``{model_name: {component: (n_species,) array}}``, keeping only the
     components the model actually carries (a model with no P contributes nothing
-    to the P balance).
+    to the P balance), and the same for each feed under ``("influent", name)``:
+    the units' models have names of their own, but a feed's can share one of
+    theirs and declare other units.
 
     Lab-COD convention for reporting: nitrate / N₂ carry no COD, so a reported
     COD is the organic oxygen demand (an analyst's COD), not a total electron
@@ -327,15 +331,19 @@ def _content_by_model(plant, comps, params):
     model), so a calibrated / BSM-specific i_XB flows through.
     """
     models, net_params = _models_and_params(plant, params)
-    return {
-        name: {
-            q: canonical_content(
-                net, q, electron_acceptor_cod=False, params=net_params.get(net.name)
-            )
-            for q in comps
-        }
-        for name, net in models.items()
-    }
+
+    def contents(net):
+        run = models[net.name]  # the units' of that name, whose parameters the run holds
+        p = net_params.get(net.name)
+        p = None if p is None else parameters_as(net, run, p)
+        return {q: canonical_content(net, q, electron_acceptor_cod=False, params=p) for q in comps}
+
+    found = {name: contents(net) for name, net in models.items()}
+    for name in plant.influents:
+        net = feed_model(plant, name)
+        shared = net is models[net.name]
+        found["influent", name] = found[net.name] if shared else contents(net)
+    return found
 
 
 def _refuse_unknown_components(plant, comps, params) -> None:
@@ -365,8 +373,8 @@ def _inflow_terms(plant, terms, t, comps, in_names, content_by_model):
     ``{influent: {component: g}}``, from the boundary terms at the saved times."""
     inflow = {}
     for name in in_names:
-        net = plant.influents[name].model
-        cvec = content_by_model[net.name]
+        net = feed_model(plant, name)
+        cvec = content_by_model["influent", name]
         Q, C = terms.influents[name]
         inflow[name] = {q: float(np.trapezoid(_flux(Q, C, cvec[q], net), t)) for q in comps}
     return inflow
@@ -431,6 +439,13 @@ def _component_rows(rows, content, comps):
     leaving a unit carries all its components, so stripping and venting are
     counted for the same components."""
     return {q: rows @ content[q] for q in comps}
+
+
+def _oxygen_supplied(rows, content):
+    """The oxygen demand an aeration transfer ``rows`` (``(..., n_species)``, on the
+    aerated oxygen species only) meets, in g: the negative of the COD it carries, in
+    whatever unit the model declares its oxygen. Zero when COD is not balanced."""
+    return -(rows @ content["COD"]) if "COD" in content else np.zeros(rows.shape[:-1])
 
 
 def _accumulation_terms(plant, solution, comps, content_by_model, params):
@@ -527,13 +542,13 @@ def _integrated_flux_terms(plant, flux, comps, in_names, effluent_ports, content
 
     def grams(kind, name, model, liquid=False):
         moved = flux.over_window(kind, name)
-        weights = content[model.name]
+        weights = content["influent", name] if kind == "influent" else content[model.name]
         if liquid:  # a stream at the boundary carries no gas phase, as _flux counts it
             return {q: float(moved @ _liquid_content(weights[q], model)) for q in comps}
         return {q: float(moved @ weights[q]) for q in comps}
 
     influents = {
-        name: grams("influent", name, plant.influents[name].model, liquid=True) for name in in_names
+        name: grams("influent", name, feed_model(plant, name), liquid=True) for name in in_names
     }
     dosing = {
         name: grams("dose", name, plant.units[name].model, liquid=True)
@@ -553,7 +568,8 @@ def _integrated_flux_terms(plant, flux, comps, in_names, effluent_ports, content
             if q in unit.reaction_gas_components:
                 R[q] += reacted[q]
     for name in flux.layout.named("oxygen"):
-        o2_transfer += float(np.sum(flux.over_window("oxygen", name)))
+        content_here = content[plant.units[name].model.name]
+        o2_transfer += float(_oxygen_supplied(flux.over_window("oxygen", name), content_here))
         for q, g in grams("stripped", name, plant.units[name].model).items():
             stripped[q] += g
     for name in flux.layout.named("gas_export"):
@@ -847,7 +863,7 @@ def _reaction_and_aeration_gas(plant, terms, t, content_by_model, comps):
         if name in terms.transfers:
             oxygen, stripped = (np.asarray(x) * vols for x in terms.transfers[name])
             # Aeration O2 source: transfer per volume times the volume.
-            o2_rows += oxygen.sum(axis=1)
+            o2_rows += _oxygen_supplied(oxygen, cvec)
             # Co-stripped gases (N2O, NO, ...) leaving to the air: their
             # component content is a gas loss (transfer is negative), in
             # every component the gas carries (CO2 is carbon).
@@ -861,16 +877,15 @@ def _reaction_and_aeration_gas(plant, terms, t, content_by_model, comps):
 
 
 def _biogas_cod(plant, solution, params):
-    """Digester biogas COD exported over the window (g COD), or ``None`` if the
-    plant has no ADM1 digester. CH₄ at 4 g COD/g (H₂ is negligible)."""
-    from aquakin.plant.biogas import digester_gas, per_day_factor
-    from aquakin.plant.errors import NoDigesterError
+    """The digesters' biogas COD exported over the window (g COD), or ``None``
+    if the plant has no digester. CH₄ at 4 g COD/g (H₂ is negligible)."""
+    from aquakin.plant.biogas import digester_gas, digester_names, per_day_factor
 
-    try:
-        gas = digester_gas(plant, solution, params)
-    except NoDigesterError:
+    names = digester_names(plant)
+    if not names:
         return None
+    ch4 = sum(np.asarray(digester_gas(plant, solution, params, digester=n).ch4) for n in names)
     t = np.asarray(solution.t_native)
     # ch4 is reported per day (kg/d); integrate it per native time unit.
-    ch4_g = np.asarray(gas.ch4) * 1000.0 * _COD_PER_CH4 / per_day_factor(plant)
+    ch4_g = ch4 * 1000.0 * _COD_PER_CH4 / per_day_factor(plant)
     return float(np.trapezoid(ch4_g, t))

@@ -29,6 +29,10 @@ if TYPE_CHECKING:  # pragma: no cover - imports for annotations only
     from aquakin.schema.model_spec import ConditionSpec, ModelSpec, ParameterSpec
 
 
+#: What the error for a temperature condition with no unit says of it.
+UNDECLARED = "is a temperature but declares no units"
+
+
 def condition_scale(condition: ConditionSpec) -> str | None:
     """The temperature scale a condition declares.
 
@@ -113,7 +117,7 @@ def _undeclared_errors(spec: ModelSpec) -> list[str]:
         if not c.units.strip():
             likely = "K" if scale_of_value(float(c.default)) == "kelvin" else "degC"
             errors.append(
-                f"condition '{c.name}' is a temperature but declares no units, so its "
+                f"condition '{c.name}' {UNDECLARED}, so its "
                 f"scale is unknown; write 'units: K' or 'units: degC' (its default "
                 f"{c.default} reads as 'units: {likely}')"
             )
@@ -214,3 +218,28 @@ def omitted_block_scale_advisories(spec: ModelSpec) -> list[str]:
             f"'temperature_units: {implicit}' if it is {implicit})."
         )
     return messages
+
+
+def unread_scale_advisories(spec: ModelSpec) -> list[str]:
+    """Advisory: a ``T`` whose declared unit is not a temperature aquakin reads
+    (``deg C``, ``degF``), which ``arrhenius()`` and a plant then take in kelvin.
+
+    Only warned about; a ``temperature:`` correction or a block that reads such a
+    condition is refused (:func:`temperature_unit_findings`).
+
+    Parameters
+    ----------
+    spec : ModelSpec
+        The model, after its own validation.
+
+    Returns
+    -------
+    list of str
+        One message, or none.
+    """
+    return [
+        f"condition 'T' declares units {c.units!r}, which is not a temperature aquakin reads, "
+        "so arrhenius() and a plant take it in kelvin. Write 'units: K' or 'units: degC'."
+        for c in spec.conditions
+        if c.name == "T" and c.units.strip() and condition_scale(c) is None
+    ]

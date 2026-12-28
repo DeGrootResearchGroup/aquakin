@@ -47,10 +47,10 @@ bsm1_feed = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
 bsm1.add_influent("feed", model.influent(bsm1_feed, Q=18446.0))
 
 # build_bsm1 runs ASM1 with the benchmark's own parameter set, not the model's
-# 20 °C defaults (pass params=model.default_parameters() to a solve for those).
+# 20 °C defaults (pass params=model.default_parameters() to a solve for those). The set
+# holds at 15 °C: for a feed with a temperature, load_model("asm1", parameter_set="bsm").
 
-# Integrate until the plant settles: the solve stops itself once the plant is at
-# steady state (here by the strict test described below), so there is no horizon to guess.
+# Integrate until the plant is at steady state (here by the strict test described below).
 ss = bsm1.run_to_steady_state(tol=1e-7)
 print("converged:", ss.converged, "after", round(ss.time), "days")
 # converged: True after 145 days
@@ -117,8 +117,8 @@ print(bsm2_eval)
 
 `do_control=True` closes the dissolved-oxygen (DO) loop: a PI controller
 senses the DO in reactor 4 and sets the aeration of reactors 3 to 5. The
-benchmark's dynamic load files are read with `load_bsm2_influent(profile,
-asm1_bsm2)`, with `profile` one of `"dry"`, `"rain"` or `"storm"`.
+dynamic loads of `load_bsm2_influent(profile, asm1_bsm2)` (`"dry"`, `"rain"`, `"storm"`)
+are synthesized to resemble the benchmark's; use the IWA file to compare with published figures.
 
 ### The secondary clarifier and the benchmark
 
@@ -199,13 +199,13 @@ species its `Aeration` names, so it works whatever the model calls oxygen).
 ### A²O
 
 `build_a2o` builds an anaerobic–anoxic–oxic (A²O) biological nutrient removal
-plant on ASM2d, which removes phosphorus as well as nitrogen: two anaerobic
-tanks, where the phosphorus-accumulating organisms take up the volatile fatty
-acids, two anoxic and three aerated tanks, and a secondary clarifier, with a
-nitrate recycle from the last aerated tank to the anoxic zone and the RAS to the
-anaerobic zone. It is a representative municipal design rather than a published
-benchmark. It runs on `asm2d` by default, or on a model extending it that keeps
-its species names, such as `asm2d_chemp`. `a2o_influent(model)` is a matching constant influent, and
+plant on ASM2d, which removes phosphorus as well as nitrogen: two anaerobic tanks,
+where the phosphorus-accumulating organisms take up the volatile fatty acids, and two
+anoxic tanks, all of 750 m³, three aerated tanks of 1333 m³ and a clarifier of 1500 m²
+by 4 m (`a2o.units["aer1"].volume = 2000.0` changes one), with a nitrate recycle to the
+anoxic zone and the RAS to the anaerobic zone. It is a representative municipal design, not
+a published benchmark. It runs on `asm2d`, or on a model extending it that keeps its species
+names, such as `asm2d_chemp`. `a2o_influent(model)` is a matching constant influent, and
 `a2o_warm_start(plant)` seeds the tanks with an established phosphorus-removing
 sludge, which a cold start takes a long time to grow:
 
@@ -338,11 +338,11 @@ dyn_sol = dyn.solve(t_span=(7.0, 14.0), t_eval=jnp.linspace(7.0, 14.0, 673),
 
 ev = evaluate_bsm1(dyn, dyn_sol)
 print(f"EQI = {ev.eqi:.0f} kg/d   OCI = {ev.oci:.0f}")
-# EQI = 6617 kg/d   OCI = 16223
+# EQI = 6617 kg/d   OCI = 16133
 ```
 
 % invisible-code-block: python
-%     assert (round(float(ev.eqi)), round(float(ev.oci))) == (6617, 16223)
+%     assert (round(float(ev.eqi)), round(float(ev.oci))) == (6617, 16133)
 
 `print(ev)` gives the full breakdown. `evaluate_bsm2(plant, sol, params)` does
 the same for BSM2 and also reports the sludge-train flows (methane production,
@@ -415,17 +415,17 @@ print(eff.units_named("SNH"), eff_table.shape)
   the closest one.
 - **Tanks.** `C_named`, `C_named_many`, `final_named`, `to_dataframe(unit)`,
   `to_csv(path, unit=...)` and `plot(unit, species)` read a unit whose state is
-  its concentrations: the reactors, the digester and the other well-mixed
-  tanks. They take `units=` to return species in another unit, as a reactor
-  solution does ([Reading results](getting_started.md#reading-results)).
-  `final_named` returns plain floats; inside a function you differentiate, use
-  `C_named(unit, species)[-1]`.
-- **Streams.** `sol.stream(endpoint)`, the same as `plant.stream(sol,
-  endpoint)`, gives a stream's flow `Q` (m³ per plant time unit), its
-  concentrations, and its temperature `T` (`None` when it carries none), with
-  the same by-name readers. This is how to read a unit that is not a tank of
-  concentrations, such as the layered clarifier or a splitter; `C_named` on one
-  raises an error that says so.
+  its concentrations: the reactors, the digester and the other well-mixed tanks.
+  They take `units=`, as a reactor solution does
+  ([Reading results](getting_started.md#reading-results)). `final_named` returns
+  plain floats; to differentiate, use `C_named(unit, species)[-1]`. A table of
+  another unit is headed with its states (`layer1.TSS`) and takes no `units=`.
+- **Streams.** `sol.stream(endpoint)`, or `plant.stream(sol, endpoint)`, gives a
+  stream's flow `Q` (m³ per plant time unit), concentrations and temperature `T`
+  (`None` when it carries none), with the same by-name readers. Its `reading("TKN")`
+  is g/m³ and `load("TKN")` kg/d whatever the model's units (also `TSS`, `COD`,
+  `BOD`, `NOx`, `TN`, `TP`). Read a unit that is not a tank of concentrations, such
+  as the layered clarifier or a splitter, this way: `C_named` on one raises.
 - **Raw states.** `sol.unit_state(unit)` is one unit's state over time, and
   `plant.state_names()[unit]` names its entries (`layer1.TSS`, ... for the
   clarifier).
@@ -515,7 +515,7 @@ fp = aquakin.carbon_footprint(                     # kg CO2e/d, with a breakdown
 
 oc = aquakin.operating_cost(                       # currency/d
     energy_kwh_per_d=bsm2_eval.total_energy(), carbon_kg_cod_per_d=bsm2_eval.carbon_mass,
-    sludge_kg_tss_per_d=bsm2_eval.sludge_production,
+    sludge_kg_tss_per_d=bsm2_eval.sludge_production - bsm2_eval.sludge_storage_change,
     methane_kg_per_d=bsm2_eval.methane_production,
     factors=aquakin.CostFactors(energy_price=0.12), co2e_per_d=fp.total_co2e)
 
@@ -526,7 +526,7 @@ print(aquakin.kpi_comparison({"open loop": bsm2_eval, "DO control": bsm2_do_eval
 
 `carbon_footprint` weights grid-energy CO₂e, direct N₂O (`n2o_emission=`, for
 a model that resolves it) and fugitive biogas methane, crediting recovered
-biogas energy; `operating_cost` prices energy, carbon, sludge and biogas; and
+biogas energy; `operating_cost` prices energy, carbon, the sludge hauled away and biogas; and
 `kpi_comparison` collects any of these report objects into one standardized KPI
 table.
 
@@ -555,8 +555,8 @@ In brief, the conversions are:
 - The thickener and the Takács settler put each solids species on the g/m³
   basis of their built-in constants, so a model with its particulates in
   `kgCOD/m3` thickens and settles as one in `g/m3`. A solids species declared in
-  moles cannot be converted without a molar mass; it is used as if in g/m³, and
-  `check_units()` reports it. Settling parameters you supply, and `do_sat`, are
+  moles cannot be converted without a molar mass; it is used as if in g/m³:
+  `check_units()` reports it and a solve warns. Settling parameters you supply, and `do_sat`, are
   used as given, in the model's units: `check_units()` warns off the g/m³ basis.
 - Two models with the same species in the same order but some in different
   units are joined directly: `plant.connect` and `plant.add_influent` insert a
@@ -565,15 +565,15 @@ In brief, the conversions are:
 - The ASM1↔ADM1 translators (`ASM1toADM1`, `ADM1toASM1`) read the units the two
   models declare, so an ADM1 variant declared in g/m³ works unchanged.
 - A pair of units that cannot be converted (moles against grams, or an
-  unreadable unit) raises `WiringError` when connected.
+  unreadable unit) raises `WiringError` when connected, or when assigned to a unit and solved.
 
 ### Mass balance
 
-`plant.mass_balance(sol)` closes the balance of COD, nitrogen and phosphorus
-over a solved window: what came in, what left in the streams, what left as gas
-(oxygen transferred by aeration, digester biogas, nitrogen gas from
-denitrification, stripped gases) and what accumulated, all on one gram basis
-across models. The imbalance is computed independently, so it is a real check:
+`plant.mass_balance(sol)` closes the balance of COD, nitrogen and phosphorus over a solved
+window, on one gram basis across models: what came in, left in the streams, left as gas and
+accumulated. The COD "gas" is the COD oxidized, with digester biogas, and is **not the oxygen
+transferred**, which also oxidizes ammonia ([`ev.oxygen`](plant_evaluation.md#what-it-reports)).
+The imbalance is computed independently, so it is a real check:
 
 ```python
 mb = dyn.mass_balance(dyn_sol)

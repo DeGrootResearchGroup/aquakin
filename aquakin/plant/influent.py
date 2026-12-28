@@ -178,15 +178,21 @@ def _check_concentrations(t, C, model: CompiledModel) -> None:
     if bad.size:
         i, j = bad[0]
         advice = (
-            " A stream of an earlier solve can be below zero, where its model takes a nutrient up "
-            "without a limit by it (asm1's ammonia): if this is one, clip it first "
-            "(jnp.maximum(C, 0.0))."
+            " A fraction found by difference (asm1's XND, from the TKN) can fall below zero where "
+            "the measurements nearly cancel, and so can a stream of an earlier solve whose model "
+            "takes a nutrient up without a limit by it (asm1's ammonia). If this is one, clip it "
+            "first (jnp.maximum(C, 0.0))."
         )
         raise ValueError(
             f"the concentration of {model.species[j]} must be finite and non-negative; sample "
             f"{i} (t={np.asarray(t, dtype=float)[i]:.6g}) is {values[i, j]:g}."
             f"{advice if np.isfinite(values[i, j]) else ''}"
         )
+
+
+def _sampled(influent, t) -> tuple[jnp.ndarray, jnp.ndarray]:
+    """An influent's flow and concentrations at the times ``t``."""
+    return jax.vmap(lambda at: (lambda s: (s.Q, s.C))(influent.at(at)))(t)
 
 
 def pattern_errors(name: str, influent, t0: float, t1: float) -> list[ValueError]:
@@ -212,7 +218,7 @@ def pattern_errors(name: str, influent, t0: float, t1: float) -> list[ValueError
     # Concrete also when the solve is traced.
     with jax.ensure_compile_time_eval():
         t = jnp.linspace(t0, t1, _PATTERN_SAMPLES)
-        Q, C = jax.vmap(lambda at: (lambda s: (s.Q, s.C))(influent.at(at)))(t)
+        Q, C = _sampled(influent, t)
         times, Q, C = np.asarray(t), np.asarray(Q), np.asarray(C)
         signed = charge_only_species(influent.model)
     columns = [("flow Q", Q)]
@@ -241,8 +247,15 @@ _PATTERN_SAMPLES = 2001
 def _refuse_T_on_other_scale(T, units: dict | None, owner: str) -> None:
     """Refuse an influent temperature on the other scale from the one it is
     declared in: Celsius when ``units["T"]`` says so, else kelvin, the scale the
-    plant holds temperatures in. A traced value is not checked."""
-    celsius = temperature_scale((units or {}).get("T", "")) == "celsius"
+    plant holds temperatures in. A declared unit on neither scale is refused by
+    name, before its number is judged. A traced value is not checked."""
+    declared = (units or {}).get("T", "K")
+    if temperature_scale(declared) is None:
+        raise ValueError(
+            f"{owner} units give T in {declared!r}, which is not a temperature unit aquakin "
+            "reads; give T in 'K' or 'degC'."
+        )
+    celsius = temperature_scale(declared) == "celsius"
     what = f"{owner} T" if celsius else f"{owner} T, without units={{'T': 'degC'}},"
     refuse_temperature_on_other_scale(T, "celsius" if celsius else "kelvin", what=what)
 
@@ -453,16 +466,17 @@ class InfluentSeries:
             raise ValueError(f"t must be 1-D, got shape {self.t.shape}")
         if self.Q.shape != self.t.shape:
             raise ValueError(f"Q shape {self.Q.shape} does not match t shape {self.t.shape}")
-        if self.C.ndim != 2 or self.C.shape[0] != self.t.shape[0]:
-            raise ValueError(f"C shape {self.C.shape} expected ({self.t.shape[0]}, n_species)")
-        if self.C.shape[1] != self.model.n_species:
+        C = self.C
+        if C.ndim != 2 or C.shape[0] != self.t.shape[0]:
+            raise ValueError(f"C shape {C.shape} expected ({self.t.shape[0]}, n_species)")
+        if C.shape[1] != self.model.n_species:
             raise ValueError(
-                f"C has {self.C.shape[1]} species columns but model has {self.model.n_species}"
+                f"C has {C.shape[1]} species columns but model has {self.model.n_species}"
             )
         if self.T is not None and self.T.shape != self.t.shape:
             raise ValueError(f"T shape {self.T.shape} does not match t shape {self.t.shape}")
         _check_samples(self.t, self.Q)
-        _check_concentrations(self.t, self.C, self.model)
+        _check_concentrations(self.t, C, self.model)
         if self.T is not None:
             _refuse_T_on_other_scale(self.T, self.units, "the influent's")
         self._hold_read_only()
@@ -1549,10 +1563,11 @@ class InfluentExpression:
     T: str | float | None = None
     units: dict[str, str] | None = None
     time_unit: str | None = None
-    constants: dict[str, float] | None = None
     #: The clock ``at()`` is called on; set by :meth:`in_time_unit`, else the
     #: expressions' own, so a standalone influent needs no plant to be read.
     clock: str | None = None
+    # Last, so that a call by position written before it existed means the same.
+    constants: dict[str, float] | None = None
     # As on InfluentSeries: the measurements its composition was characterized from.
     _aquakin_lab: LabRecord | None = field(default=None, init=False, repr=False, compare=False)
     # As on InfluentSeries: the time_unit a spec's entry declared.
@@ -1759,6 +1774,21 @@ class InfluentExpression:
         """
         return jnp.concatenate([fn.switch_times(values) for fn in self._expressions])
 
+    def repeating_switches(self, values: Mapping[str, ArrayLike] | None = None) -> jnp.ndarray:
+        """The feed's switches that repeat
+        (:meth:`~aquakin.core.time_expr.TimeExpression.repeating_switches`), as
+        :meth:`switch_times` searches and reads them: rows of a time and a
+        period, shape ``(n, 2)``."""
+        return jnp.concatenate([fn.repeating_switches(values) for fn in self._expressions])
+
+    def unlocated_switches(self) -> list[str]:
+        """The feed's expressions that switch at a time a solve cannot find
+        (:attr:`~aquakin.core.time_expr.ClockSwitches.unlocated`)."""
+        assert self.composition is not None, "__post_init__ makes it a dict"
+        written = [self.Q, *([] if self.T is None else [self.T]), *self.composition.values()]
+        pairs = zip(written, self._expressions, strict=True)
+        return [str(text) for text, fn in pairs if fn.unlocated_switches]
+
     def at(self, t: jnp.ndarray, values: Mapping[str, ArrayLike] | None = None) -> Stream:
         """Return the influent :class:`Stream` at time ``t``.
 
@@ -1928,11 +1958,8 @@ def influent_peaks(influent) -> dict:
     samples of a record, and at ``t = 0`` for a feed given as expressions."""
     # Concrete also when a caller's trace adds the influent.
     with jax.ensure_compile_time_eval():
-        C = (
-            influent.C
-            if isinstance(influent, InfluentSeries)
-            else influent.at(jnp.asarray(0.0)).C[None]
-        )
+        t = influent.t if isinstance(influent, InfluentSeries) else jnp.zeros(1)
+        _, C = _sampled(influent, t)
         if is_traced(C):
             return {}
         return dict(zip(influent.model.species, np.asarray(C).max(axis=0), strict=True))
