@@ -108,6 +108,9 @@ stopped working. BSM1, the other models and fits have their own sections below.
 | `plant.solve(..., params=...)`, then `plant.stream` or `plant.evaluate` without `params` | They use the parameters of the solve. Before, they used the plant's defaults: a wastage flow solved at 30 was reported as 10. |
 | `plant.run_to_steady_state()` | It runs until every state is steady. It used to stop early, while slow states still moved: BSM1 stopped at day 37 and now stops at day 105. `criterion="norm"` gives the earlier test. |
 | A short pulse in a feed after a quiet time | The solve no longer steps over it. A 10-minute pulse at day 20 left no trace in the tank before. |
+| A limit on a maximum, a percentile or the time above a value, for a stream that stops and starts | Only the times it flows count. An SBR's outlet read 2211 g TSS/m³ between decants, so a limit of 30 failed; it discharges 0.1. A bypass over its limit on 2 days in 10 passed, and now fails. A stream that never flowed is neither met nor exceeded: `passed` is `None`. |
+| The sludge age of a BSM2 with its influent bypass open | The bypassed solids no longer count as sludge lost: 26 days in one case, where 0.6.0 gave 12. |
+| A plant that links ASM1 and ADM1 | The interface reads the nitrogen contents of your models. 0.6.0 took 0.08 g N/g COD for biomass, as BSM2 has, whatever your model said. In a small plant with the digestate entering a tank, its ammonia goes from 657 to 665 g N/m³ with `asm1`'s 0.086, and from 656 to 629 with 0.06. BSM2 does not change. |
 | An operating cost from `plant.evaluate` | It counts the carbon you dose and credits the digester's methane. One dosed plant went from 14.4 to 414.4 a day. |
 | An SBR's aeration or mixing energy | It is counted. `plant.evaluate` left it out. |
 | A batch that starts far below its model's default concentrations | It is solved to the accuracy you ask for. At 1e-5 of the defaults, one was 6.4% off. |
@@ -245,6 +248,7 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
 | A condition the model does not declare, on a reactor or a plant unit | Leave it out. |
 | One outlet connected to two units | Divide it with a `RatioSplitter`. Both units used to get the full flow. |
 | An `SBRUnit` whose schedule overfills or empties its tank | Balance the feed and the decant, or change `initial_fraction`. It is refused; 0.6.0 ran an overfull tank. |
+| A unit given another model after you connected it, with other species or units, or the same in another order | Give both ends of each connection the new model, and make its influent again with `model.influent(...)`; or build the plant again. It is refused; 0.6.0 ran it with wrong numbers. New parameter values alone are fine. |
 | Two streams connected to one inlet | Join them in a `MixerUnit`. The first one used to be lost. |
 | A feed temperature in °C | Say so: `units={"T": "degC"}`. |
 | `fit.predictive_band(...)` after a fit in another `time_unit` than the model's | Give `t_eval` in the fit's unit. If your code converts the times, remove that: nothing warns you if you leave it in. |
