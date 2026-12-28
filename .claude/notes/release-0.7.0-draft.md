@@ -1,7 +1,7 @@
 # Draft release notes for 0.7.0
 
-Drafted 2026-12-26 and brought up to `main` f553b318 on 28 December: 405 fragments, about
-25,500 words, in about 6,600. It is a proposal for the owner to edit: nothing here is
+Drafted 2026-12-26 and brought up to `main` f553b318 on 28 December: 404 fragments, about
+25,500 words, in about 7,900. It is a proposal for the owner to edit: nothing here is
 released, and `CHANGELOG.md` and the fragments are untouched. What merges after it
 is listed under "Using this draft".
 
@@ -799,6 +799,15 @@ Merged after #2228 (f553b318), or still to merge, and so not in it yet. Take eac
 fragment that is in `main`:
 
 - ZZ's warnings, #2231 (`1887`, `1888`, `1889`), if it is green and cleared in the morning.
+  Text for *Added*, if it merges:
+  - Three warnings for input that gives a plausible wrong plant; no result changes, and
+    `plant.check()` lists each. A dissolved species above 1 mol/L, such as `asm1`'s `SALK` of
+    7 typed into an ASM2d or ASM3 model (`aquakin.ImplausibleConcentrationWarning`). A main
+    feed more than 5 times smaller or larger than the flow the benchmark builders size their
+    pumps for (`aquakin.plant.DesignFlowWarning`, `plant.design_flow`). A digester more than
+    5 °C from the temperature its kinetics hold at (`aquakin.DigesterTemperatureWarning`). A
+    flowsheet file keeps the flow as `design_flow:`, which 0.6.0 refuses.
+    ([#1887](https://github.com/DeGrootResearchGroup/aquakin/issues/1887), [#1888](https://github.com/DeGrootResearchGroup/aquakin/issues/1888), [#1889](https://github.com/DeGrootResearchGroup/aquakin/issues/1889))
 - #2228 (#1980, #2200) is in `main` and has no entry: both faults came after 0.6.0.
 
 
