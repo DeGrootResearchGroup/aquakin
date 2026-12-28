@@ -78,7 +78,7 @@ steps. The main causes, and what to do:
   start. 0.6.0 has this too. Run such fits again. In 0.6.0, pass
   `integrator=aquakin.IntegratorConfig(colored_jacobian=False)`.
 - **Clarifiers, MBRs and SBRs**: MBRs and SBRs without `particulate_species` now hold
-  back solids (one MBR's permeate went from 189 to 3.7 g TSS/m³, one SBR's decant from
+  back solids (one MBR's permeate went from 263 to 2.6 g TSS/m³, one SBR's decant from
   198 to 0.14). A flowsheet saved with a clarifier on ASM2d or an ASM3 model may count the
   solids twice: **Checks** and `plant.check()` say so, and give the TSS factors to set.
 - **Models with new numbers at their defaults**: `adm1` (and so BSM2, by about 1% in the
@@ -95,15 +95,16 @@ steps. The main causes, and what to do:
   - profiles of a quantity that has a prior, which left that prior out (a study is not
     marked out of date for it);
   - plant fits and plant studies whose data start after `t = 0` and that give no `t_span`:
-    they now start at 0, not at the first sample. Fits were up to 30% off in tests;
+    they now start at 0, not at the first sample. One fit returned 12
+    where 3 is right;
   - fits with `sigma="estimate"`, for their standard errors and intervals, which were too
-    small: by 22% for 6 points and 2 parameters, 3% for 40 and 2. Fitted values do not move.
+    small: they are now larger by 22% for 6 points and 2 parameters, by 3% for 40 and 2. Fitted values do not move.
 
   `predictive_band(t_eval)` reads the times in the fit's own `time_unit`: remove a
   conversion you made yourself.
 - **Sludge production and the OCI** now count the sludge a plant builds up or loses, as the
-  benchmark defines them. A steady state gives the same figures. BSM1's OCI moves by up
-  to 6% over a week of rain. A short run of BSM2 can move much more: seven days from
+  benchmark defines them. A steady state gives the same figures. BSM1's OCI falls by
+  about 5% over a week of rain and rises by 1% over a storm. A short run of BSM2 can move much more: seven days from
   `build_bsm2()`'s own default start cost 12834, not 8467, because the plant is filling up,
   and a dry week from `bsm2_warm_start` 10033, not 9007 (both with `bsm2_parameters`). For a
   fair figure, start from the plant's own steady state, and score whole repeats of the
@@ -163,7 +164,7 @@ steps. The main causes, and what to do:
   the AI assistant show them. ([#1900](https://github.com/DeGrootResearchGroup/aquakin/issues/1900))
 - `Plant.solve(..., balance=True)` integrates everything that crosses the
   plant's boundary on the solver's own steps, and `Plant.mass_balance` reads it.
-  On BSM1's dry-weather day the balance closes to 1e-10 instead of 2 to 8%. ([#1627](https://github.com/DeGrootResearchGroup/aquakin/issues/1627))
+  On BSM1's dry-weather day the balance closes to 1e-10 instead of 4 to 15%. ([#1627](https://github.com/DeGrootResearchGroup/aquakin/issues/1627))
 - The editor's model panel adds and removes species and reactions, and shows a
   model as a Petersen matrix you can edit. A shipped model is saved as a new
   project model that extends it. An edit that would break the flowsheet, a study
@@ -665,7 +666,7 @@ steps. The main causes, and what to do:
   half its width. ([#2036](https://github.com/DeGrootResearchGroup/aquakin/issues/2036))
 - `calibrate` and `Plant.calibrate` warn, and report `converged=False`, when nothing
   observed responds to anything fitted, such as a growth rate fitted to an inert species.
-  They returned the starting value as converged. ([#2098](https://github.com/DeGrootResearchGroup/aquakin/issues/2098))
+  They could return the starting value as converged (`calibrate` with `laplace=False`). ([#2098](https://github.com/DeGrootResearchGroup/aquakin/issues/2098))
 - `solve_sensitivity` controls the error for a parameter whose value is exactly 0, such as a
   supply switched off; the answer could be far off with no message. It takes 1.4 to 3 times
   as long. `PlantSensitivitySettings(param_scale=...)` gives a parameter's typical
@@ -806,7 +807,8 @@ Required before the release (26 December):
   from the shipped warm start it goes from 9004.9 to 10032.8 (+11 %), because the plant
   gains 343 kg of solids a day (AH, 27 December, #2185 at d8466270). EQI and methane
   stay. From the steady state the same week goes from 9090.0 to 9652.8 (+6 %). Both runs
-  were repeated by WW. BSM1's moves by up to 6 % in rain.
+  were repeated by WW. BSM1's, 0.6.0 to main (WW, six cases, each within 0.01 % of the published
+  value): dry -0.1 %, rain -5.4 % open and -5.3 % closed, storm +1.3 %.
   RR, 28 December, got the opposite sign from `bsm2_warm_start` over seven dry days on
   `build_bsm2()`: 9127 to 7522 (-18 %), and 10262 to 8637 with `do_control=True`. WW
   found why: RR ran the plant's default parameters (solids held -536 kg/d), WW and AH
@@ -873,7 +875,7 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   nothing.** New since 0.6.0, which gave a value there.
   - Who: anyone who reads a gas species (`S_gas_ch4`) from `digester.effluent`, which is a
     liquid. A limit on it is always met.
-  - Notice: a fit warns and reports `converged=False`; an output or a limit says nothing.
+  - Notice: a fit warns and reports `converged=False`, or stops with an error; an output or a limit says nothing.
   - Do: read it from the unit, `("digester", ["S_gas_ch4"])`.
 - **#2077, BSM1's closed loop on the `asmn_n2o` model controls nitric oxide, not nitrate.**
   In 0.6.0 too.
