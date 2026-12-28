@@ -123,7 +123,7 @@ from aquakin.plant.units_check import (
     warn_unit_advisories,
 )
 from aquakin.plant.unlocated_switches import warn_unlocated_switches
-from aquakin.utils.units import check_time_unit, units_match
+from aquakin.utils.units import check_time_unit
 
 
 def _same_species_other_units(source_model, target_model) -> bool:
@@ -708,31 +708,9 @@ class Plant:
         with a different species list, or with a species declared in other
         units, silently scrambles or rescales the stream. A different *instance*
         with the same species and units is accepted."""
-        for side, declared, actual in (
-            ("source", getattr(translator, "source_model", None), source_model),
-            ("target", getattr(translator, "target_model", None), target_model),
-        ):
-            if declared is None or actual is None or declared is actual:
-                continue
-            if list(declared.species) != list(actual.species):
-                raise WiringError(
-                    f"Connection {src_label} -> {dst_label}: the translator's "
-                    f"{side} model is '{declared.name}', but the {side} of this "
-                    f"connection uses model '{actual.name}' with a different "
-                    f"species list. Build the translator with the models it "
-                    f"connects."
-                )
-            for species in actual.species:
-                built = declared.species_units.get(species, "")
-                used = actual.species_units.get(species, "")
-                if units_match(built, used) is False:
-                    raise WiringError(
-                        f"Connection {src_label} -> {dst_label}: the translator "
-                        f"was built for a {side} model declaring '{species}' in "
-                        f"'{built}', but the {side} of this connection declares "
-                        f"it in '{used}'. Build the translator with the models it "
-                        f"connects."
-                    )
+        problem = _wiring.translator_mismatch(translator, source_model, target_model)
+        if problem:
+            raise WiringError(f"Connection {src_label} -> {dst_label}: {problem}")
 
     def _finalize_topology(self) -> None:
         """Compute the RHS evaluation order and the recycle (back-edge) set.

@@ -60,6 +60,7 @@ from aquakin.plant.phase_switches import split_at_switches
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.state_layout import layout_inventory
+from aquakin.plant.translators import feed_model, parameters_as
 from aquakin.plant.units import (
     ReagentDosingUnit,
     unit_model,
@@ -252,8 +253,9 @@ def _models_and_params(plant, params):
         net = unit_model(u)
         if net is not None:
             models[net.name] = net
-    for s in plant.influents.values():
-        models[s.model.name] = s.model
+    for name in plant.influents:
+        net = feed_model(plant, name)
+        models.setdefault(net.name, net)  # the units' model of that name is the one run
     net_params = {}
     for uname, u in plant.units.items():
         net = unit_model(u)
@@ -317,7 +319,9 @@ def _content_by_model(plant, comps, params):
 
     Returns ``{model_name: {component: (n_species,) array}}``, keeping only the
     components the model actually carries (a model with no P contributes nothing
-    to the P balance).
+    to the P balance), and the same for each feed under ``("influent", name)``:
+    the units' models have names of their own, but a feed's can share one of
+    theirs and declare other units.
 
     Lab-COD convention for reporting: nitrate / N₂ carry no COD, so a reported
     COD is the organic oxygen demand (an analyst's COD), not a total electron
@@ -326,15 +330,19 @@ def _content_by_model(plant, comps, params):
     model), so a calibrated / BSM-specific i_XB flows through.
     """
     models, net_params = _models_and_params(plant, params)
-    return {
-        name: {
-            q: canonical_content(
-                net, q, electron_acceptor_cod=False, params=net_params.get(net.name)
-            )
-            for q in comps
-        }
-        for name, net in models.items()
-    }
+
+    def contents(net):
+        run = models[net.name]  # the units' of that name, whose parameters the run holds
+        p = net_params.get(net.name)
+        p = None if p is None else parameters_as(net, run, p)
+        return {q: canonical_content(net, q, electron_acceptor_cod=False, params=p) for q in comps}
+
+    found = {name: contents(net) for name, net in models.items()}
+    for name in plant.influents:
+        net = feed_model(plant, name)
+        shared = net is models[net.name]
+        found["influent", name] = found[net.name] if shared else contents(net)
+    return found
 
 
 def _total(by_name: dict, q: str) -> float:
@@ -350,8 +358,8 @@ def _inflow_terms(plant, terms, t, comps, in_names, content_by_model):
     ``{influent: {component: g}}``, from the boundary terms at the saved times."""
     inflow = {}
     for name in in_names:
-        net = plant.influents[name].model
-        cvec = content_by_model[net.name]
+        net = feed_model(plant, name)
+        cvec = content_by_model["influent", name]
         Q, C = terms.influents[name]
         inflow[name] = {q: float(np.trapezoid(_flux(Q, C, cvec[q], net), t)) for q in comps}
     return inflow
@@ -519,13 +527,13 @@ def _integrated_flux_terms(plant, flux, comps, in_names, effluent_ports, content
 
     def grams(kind, name, model, liquid=False):
         moved = flux.over_window(kind, name)
-        weights = content[model.name]
+        weights = content["influent", name] if kind == "influent" else content[model.name]
         if liquid:  # a stream at the boundary carries no gas phase, as _flux counts it
             return {q: float(moved @ _liquid_content(weights[q], model)) for q in comps}
         return {q: float(moved @ weights[q]) for q in comps}
 
     influents = {
-        name: grams("influent", name, plant.influents[name].model, liquid=True) for name in in_names
+        name: grams("influent", name, feed_model(plant, name), liquid=True) for name in in_names
     }
     dosing = {
         name: grams("dose", name, plant.units[name].model, liquid=True)
