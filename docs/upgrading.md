@@ -187,8 +187,8 @@ the digester's headspace is now 1.6531 kg COD/m³, where the benchmark publishes
 
 Those figures are with `params=bsm2_parameters(asm1, adm1)`. A BSM2 solved or scored
 without it runs on `asm1`'s general parameters, as in 0.6.0, and is not the benchmark:
-eight of them differ, such as `muA`, 0.8 per day for 0.5. Only `build_bsm1()` now has
-its benchmark's parameters by default.
+eight of them differ, such as `muA`, 0.8 per day for 0.5. Only `build_bsm1()` and
+`build_bsm1_closed_loop()` now have their benchmark's parameters by default.
 
 An `IFASUnit` or `MBBRUnit` built without `biofilm_initial` starts its film at a
 biofilm's density, about eleven times what an `asm1` film held before. One tank
