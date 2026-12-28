@@ -72,81 +72,67 @@ steps. The main causes, and what to do:
   `criterion="norm"` too in `run_to_steady_state`. A BSM1 flowsheet you
   saved earlier keeps the old numbers, rerun or not: start a new project, or give
   its `asm1` entry the benchmark's `parameters:`.
-- **Models with new numbers at their defaults**: `adm1` (and so BSM2, by about
-  1% in the digester; its EQI and methane move by less than 0.03%), `asm2d_chemp`, `asm2d_tud`, the `asm3_2step` family,
-  `asm3_biop`, `asmn_n2o`, `ozone_bromate`, `uv_h2o2`, `wats_sewer` and every
-  `precipitation_*` model. `asm1`, `asm3` and, above 1 mol/m³ of alkalinity,
-  `asm2d` are unchanged at 20 °C.
-- **Fitted values**: `calibrate`, `profile_likelihood` and new studies no longer
-  apply a model's priors. Pass `priors=aquakin.PriorConfig()` (`use_priors: true`
-  in a study) to keep them.
 - **Fits, profiles and reverse-mode sensitivities of a plant with 50 or more
   states** could be wrong, sometimes with `converged=True` and no warning, when the
   feed, a pump or the aeration was constant at first and changed days after the
-  start. 0.6.0 has
-  this too. Run such fits again. In 0.6.0, pass
+  start. 0.6.0 has this too. Run such fits again. In 0.6.0, pass
   `integrator=aquakin.IntegratorConfig(colored_jacobian=False)`.
-- **Sludge production and the OCI** now count the change in the solids the plant holds, as the
-  benchmark defines them. A steady state gives the same figures. BSM1's OCI moves by up to 6%
-  over a week of rain. BSM2's rose by 6% over a dry week from its steady state (9090 to 9653)
-  and by 11% from the shipped warm start; a week that starts away from the steady state can
-  move much more, up or down (8466 to 12834 in one case). Score a longer period, or start from
-  a steady state.
-- **Load limits and evaluations of a plant whose clock is not days**: loads are now per
-  day. Rewrite a load limit you wrote per hour, and rerun saved evaluations: they open
-  as up to date, with the old verdict.
-- **Verdicts of effluent limits** with a `period`, or on a maximum, a percentile or a time
-  above, can change, most of all for an SBR or a bypass. Run such an evaluation again: a saved
-  one keeps the verdicts it wrote.
-- **Profiles of a quantity that has a prior** left that prior out. Run them again; a
-  study is not marked out of date for it.
-- **`predictive_band(t_eval)`** now reads the times in the fit's own `time_unit`. Remove
-  a conversion you made yourself.
-- **Flowsheets saved with a clarifier on ASM2d or an ASM3 model** may count the solids
-  twice. **Checks** and `plant.check()` say so, and give the TSS factors to set.
-- **MBRs and SBRs without `particulate_species`** now hold back solids: one MBR's
-  permeate went from 189 to 3.7 g TSS/m³, one SBR's decant from 198 to 0.14.
-- **Plant fits and plant studies** (calibrate, profile, Fisher, rank) start at
-  `t = 0`, not at the first sample. Run one again if its data start later and it
-  gives no `t_span`: fits were up to 30% off in tests, and one study of a single
-  tank fitted 1.5 where 6.0 is right.
-- **Uncertainty of fits with `sigma="estimate"`**: standard errors and intervals
-  are larger, by 22% for 6 points and 2 parameters and 3% for 40 and 2. The old
-  ones were too small. Refit to get the corrected ones; fitted values do not move.
-- **Studies of a shipped model read as out of date**, because nearly every model
-  file changed, and need one rerun. Their saved results can still be read, and a
-  study of your own model stays current.
-- **Studies frozen by 0.6.0 or earlier** still show what they saved, but most
-  cannot be run again here. Unfreeze them, or run them with 0.6.0 (see
-  Upgrading).
-- **Fits you save are in a new format** that 0.6.0 refuses to read. Fits saved by
-  0.6.0 still load, with the numbers they hold.
+- **Clarifiers, MBRs and SBRs**: MBRs and SBRs without `particulate_species` now hold
+  back solids (one MBR's permeate went from 189 to 3.7 g TSS/m³, one SBR's decant from
+  198 to 0.14). A flowsheet saved with a clarifier on ASM2d or an ASM3 model may count the
+  solids twice: **Checks** and `plant.check()` say so, and give the TSS factors to set.
+- **Models with new numbers at their defaults**: `adm1` (and so BSM2, by about
+  1% in the digester; its methane moves by less than 0.03% and its EQI by about 0.2% at
+  most in the weeks tried), `asm2d_chemp`, `asm2d_tud`, the `asm3_2step` family,
+  `asm3_biop`, `asmn_n2o`, `ozone_bromate`, `uv_h2o2`, `wats_sewer` and every
+  `precipitation_*` model. `asm1`, `asm3` and, above 1 mol/m³ of alkalinity,
+  `asm2d` are unchanged at 20 °C.
+- **Run these fits again**:
+  - fits and profiles that relied on a model's priors, which `calibrate`,
+    `profile_likelihood` and new studies no longer apply: pass
+    `priors=aquakin.PriorConfig()` (`use_priors: true` in a study) to keep them;
+  - profiles of a quantity that has a prior, which left that prior out (a study is not
+    marked out of date for it);
+  - plant fits and plant studies whose data start after `t = 0` and that give no `t_span`:
+    they now start at 0, not at the first sample. Fits were up to 30% off in tests;
+  - fits with `sigma="estimate"`, for their standard errors and intervals, which were too
+    small: by 22% for 6 points and 2 parameters, 3% for 40 and 2. Fitted values do not move.
+
+  `predictive_band(t_eval)` reads the times in the fit's own `time_unit`: remove a
+  conversion you made yourself.
+- **Sludge production and the OCI** now count the change in the solids the plant holds, as
+  the benchmark defines them. A steady state gives the same figures. BSM1's OCI moves by up
+  to 6% over a week of rain. BSM2's can move much more, up or down, over a week that starts
+  away from its steady state (9127 to 7522 in one case). Score a longer period, or start
+  from a steady state.
+- **Loads and effluent limits**: loads are per day, whatever the plant's clock, so rewrite a
+  load limit you wrote per hour. The verdict of a limit with a `period`, or on a maximum, a
+  percentile or a time above, can change, most of all for an SBR or a bypass. Run such
+  evaluations again: a saved one opens as up to date with its old verdict.
+- **Studies and saved fits**: a study of a shipped model reads as out of date, because nearly
+  every model file changed, and needs one rerun; its saved results can still be read. Most
+  studies frozen by 0.6.0 or earlier show what they saved but cannot be run again here:
+  unfreeze them, or run them with 0.6.0. 0.6.0 cannot read fits saved by 0.7.0; the
+  other way works.
 - **Influent files**: a header's unit is now read or refused. `Q [MLD]` is converted, and
   one that cannot be read (`Q [MGD]`) is refused. Both used to be taken as m³/d, 1000 and
-  3785 times off. Check results from such a file. A flow column that `StreamSeries.to_csv` writes is named
-  `Q [m3/d]`, not `Q`.
-- **Your own model files** must give a temperature condition its `units:`
-  (`K` or `degC`), and `uv_h2o2` now needs a `pH` condition.
-  One with nitrate, N₂, or dissolved hydrogen or methane must declare
-  `nitrogen_form:` or `dissolved_gas:` on it, or its TKN and COD are wrong; loading it
-  warns and gives the line to add. Rate constants in `1/day`, and species in `ng/L`,
-  were misread and now give other numbers.
-  With species in kg and a `composition:` of its own, its COD, TKN, TN and TP
-  channels are now in g/m³, so data in kg must be converted. `adm1` and models that
-  extend it were in g/m³ already. Your own copy of `asm2d` or `asm3` needs `lumped_tss: true`
-  on its suspended-solids species, or its TSS is estimated from the COD.
-- **Values that cannot be right** are refused where they gave a result: an efficiency or a
-  fraction given in per cent (`blower_efficiency=60`), an unphysical or negative setting
-  assigned after building or given in a study, and an influent concentration below zero by
-  more than 1% of its peak. A measured feed can have one where a fraction was found by
-  difference: set it to 0.
-- **A unit given another model after it was connected**: a copy that changes only parameter
-  values works, and an ASM1-ADM1 interface now reads it, so numbers can move. A model with
-  other species, order or units is refused with a `WiringError`: connect the plant again.
-- **Conditions a model does not declare** are refused. Give a reactor or a unit only
-  those its model has: `T` given to a model without temperature used to be accepted.
-- **A setting of the controller a plant makes** (`plant.units["tank_aeration"].setpoint`)
-  can no longer be changed there. Change it on the unit it comes from.
+  3785 times off. Check results from such a file. A flow column that `StreamSeries.to_csv`
+  writes is named `Q [m3/d]`, not `Q`.
+- **Refused now**, where each gave a result:
+  - values that cannot be right: a fraction or an efficiency in per cent
+    (`blower_efficiency=60`), an unphysical setting assigned after building or given in a
+    study, an influent concentration below zero by more than 1% of its peak (set it to 0);
+  - a model with other species, order or units given to a unit already connected
+    (`WiringError`: connect the plant again). A copy with other parameter values works, and
+    an ASM1-ADM1 interface now reads it, so numbers can move;
+  - a condition the model does not declare, such as `T` for a model without temperature;
+  - a change to a controller the plant made (`plant.units["tank_aeration"].setpoint`):
+    change it on the unit it comes from.
+- **Your own model files** must give a temperature condition its `units:` (`K` or `degC`).
+  One with nitrate, N₂, or dissolved hydrogen or methane must declare `nitrogen_form:` or
+  `dissolved_gas:` on it, or its TKN and COD are wrong; loading it warns and gives the line
+  to add. Rates in `1/day`, species in `ng/L` or kg, and copies of `asm2d`, `asm3` or
+  `uv_h2o2` need a look too: see Upgrading.
 - **Your own plant units** must declare `state_layout()` and
   `compartment_volumes()` (see Removed), and be dataclasses or copyable.
 
@@ -255,9 +241,6 @@ steps. The main causes, and what to do:
 - An IFAS or MBBR film built without `biofilm_initial` starts at a biofilm's
   density (10⁴ g COD/m³) rather than suspended-liquor concentrations, which
   understated removal badly. Film density counts only solids that carry COD. ([#1474](https://github.com/DeGrootResearchGroup/aquakin/issues/1474), [#1544](https://github.com/DeGrootResearchGroup/aquakin/issues/1544), [#1643](https://github.com/DeGrootResearchGroup/aquakin/issues/1643))
-- The ASM1-ADM1 interfaces read their nitrogen contents from the connected
-  models' parameters, so nitrogen stays conserved when one is moved. (`ParameterizedTranslator`
-  lets your own translator do the same.)
 - Defaults published per day (the DO loop's tuning and kLa limits, dosing loops,
   a headspace's `kla` and `k_p`, a settler's `remix_rate`) are converted to the
   plant's clock. Plants on a day clock are unchanged. ([#1590](https://github.com/DeGrootResearchGroup/aquakin/issues/1590), [#1796](https://github.com/DeGrootResearchGroup/aquakin/issues/1796))
@@ -283,8 +266,8 @@ steps. The main causes, and what to do:
 - IFAS tanks and headspace digesters can be read by species. ([#1627](https://github.com/DeGrootResearchGroup/aquakin/issues/1627))
 - The sludge production of `plant.evaluate`, `evaluate_bsm1` and `evaluate_bsm2` adds the
   change in the solids held (tanks, settler layers, every unit) to the solids wasted, and the
-  operational cost index moves with it: BSM1's closed-loop OCI in rain is 15984 (it was
-  16878), against the published 15984.5. `ev.sludge` gives both parts. The operating cost in
+  operational cost index moves with it: BSM1's closed-loop OCI in rain is 15984 (16878
+  before, with the same parameters), against the published 15984.5. `ev.sludge` gives both parts. The operating cost in
   money still prices the solids wasted. ([#2095](https://github.com/DeGrootResearchGroup/aquakin/issues/2095))
 - `Plant.evaluate`, load limits, studies and saved statistics give every load per day,
   whatever the plant's clock. The load of a sum of species, or of a species per litre,
@@ -530,8 +513,8 @@ steps. The main causes, and what to do:
 - A lab-characterized influent carries the TKN that was measured (it was 11%
   high), in the units the model declares. ([#1322](https://github.com/DeGrootResearchGroup/aquakin/issues/1322), [#1449](https://github.com/DeGrootResearchGroup/aquakin/issues/1449))
 - `Plant.connect` refuses to feed a port twice or an outlet to two inlets, which
-  lost or duplicated flow. `plant.check()` also reports SBR schedules that
-  overfill or miss their feed. ([#1317](https://github.com/DeGrootResearchGroup/aquakin/issues/1317), [#1334](https://github.com/DeGrootResearchGroup/aquakin/issues/1334), [#1372](https://github.com/DeGrootResearchGroup/aquakin/issues/1372), [#1390](https://github.com/DeGrootResearchGroup/aquakin/issues/1390))
+  lost or duplicated flow, also when `plant.connections` is edited directly. `plant.check()` also reports SBR schedules that
+  overfill or miss their feed. ([#1317](https://github.com/DeGrootResearchGroup/aquakin/issues/1317), [#1334](https://github.com/DeGrootResearchGroup/aquakin/issues/1334), [#1372](https://github.com/DeGrootResearchGroup/aquakin/issues/1372), [#1390](https://github.com/DeGrootResearchGroup/aquakin/issues/1390), [#2192](https://github.com/DeGrootResearchGroup/aquakin/issues/2192))
 - `kla_history` works on a solution that was loaded or built from states. ([#1458](https://github.com/DeGrootResearchGroup/aquakin/issues/1458))
 - A plant made only of stateless units solves, and a slow recycle loop that did
   not converge says so. ([#1616](https://github.com/DeGrootResearchGroup/aquakin/issues/1616), [#1594](https://github.com/DeGrootResearchGroup/aquakin/issues/1594))
@@ -547,13 +530,12 @@ steps. The main causes, and what to do:
   `Plant.calibrate` keeps each fitted setting where its unit can run. ([#2046](https://github.com/DeGrootResearchGroup/aquakin/issues/2046))
 - An ASM1-ADM1 interface and the mass balance read the nitrogen contents of the models the
   plant runs, also after a changed copy was assigned to its units. The interface used fixed
-  contents: the nitrogen into the digester was 4 to 7% off in two such cases. ([#2103](https://github.com/DeGrootResearchGroup/aquakin/issues/2103))
+  ones, so a model with other contents sent 13% too much nitrogen into the digester in one
+  case. `ParameterizedTranslator` lets your own translator read its models too. ([#2103](https://github.com/DeGrootResearchGroup/aquakin/issues/2103))
 - Digested sludge that passes a mixer, a splitter or a tank before `ADM1toASM1` keeps the
-  digester's pH and temperature; the reject's alkalinity was some 8% low. BSM2 is
+  digester's pH; the reject's alkalinity was some 8% low. BSM2 is
   unchanged. ([#2037](https://github.com/DeGrootResearchGroup/aquakin/issues/2037))
-- Two streams into one port, or one outlet into two units, are refused at a solve when
-  `plant.connections` was edited directly; flow was lost or doubled. A settler that reads
-  solids in moles as g/m³ warns at a solve. ([#2192](https://github.com/DeGrootResearchGroup/aquakin/issues/2192), [#2194](https://github.com/DeGrootResearchGroup/aquakin/issues/2194))
+- A settler that reads solids in moles as g/m³ warns at a solve. ([#2194](https://github.com/DeGrootResearchGroup/aquakin/issues/2194))
 - On a plant with several digesters, `plant.evaluate` and the mass balance add up all of
   them; they used the first. `plant.digester_gas` takes `digester="name"`. ([#1991](https://github.com/DeGrootResearchGroup/aquakin/issues/1991))
 - Storage tanks: one stays between its empty level and its volume, with the excess over
@@ -753,11 +735,12 @@ steps. The main causes, and what to do:
 ## Fragments to correct before towncrier runs
 
 The thirteen contradictions found in the first draft were corrected in the
-fragments. One is left:
+fragments. Two are left:
 
 | Fragment | What it says | What is true |
 |---|---|---|
 | `1586.changed` | a study saved earlier without `use_priors` still fits with the priors | Only one that was already run. One never run now fits without them (`1901.changed`) |
+| `2081.fixed` | names `method="exhaustive"` | The function refuses that value (it takes `auto`, `relaxed`, `greedy`, `exchange`); `auto` searches every set of a small pool |
 
 ## Entries merged or dropped
 
@@ -821,6 +804,9 @@ Required before the release (26 December):
   gains 343 kg of solids a day (AH, 27 December, #2185 at d8466270). EQI and methane
   stay. From the steady state the same week goes from 9090.0 to 9652.8 (+6 %). Both runs
   were repeated by WW. BSM1's moves by up to 6 % in rain.
+  RR, 28 December, got the opposite sign from `bsm2_warm_start` over seven dry days on
+  `build_bsm2()`: 9127 to 7522 (-18 %), and 10262 to 8637 with `do_control=True`. The
+  set-ups differ in some way not yet found, so the entry gives only a size and no sign.
 - #2059, loads per day on any clock. Saved results of a plant whose clock is not days
   need a new evaluation.
 - Edits of `fixed_mask` on a `BiofilmReactor` are to work, not be refused, with a
