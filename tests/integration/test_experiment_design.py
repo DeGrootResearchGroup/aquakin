@@ -579,14 +579,14 @@ def test_a_design_with_a_wide_window_converges(
     assert times[0] >= window[0] and times[-1] <= window[1]
 
 
-def _wide_window_design(model, times, ozone=50.0, criterion="D"):
+def _wide_window_design(model, times, ozone=50.0, criterion="D", max_iter=100):
     """The six-sample case of the test above from other ``times``."""
     reactor = aquakin.BatchReactor(model, model.default_conditions())
     C0 = model.concentrations({"O3": ozone, "D": 15.0, "M": 1000.0})
     return aquakin.optimize_experiment(
         reactor, Experiment(C0, times, sigma=1.0, observed_species=["O3"]),
         ["fast.k1", "slow.k2"], criterion=criterion, time_bounds=(0.0, 7200.0),
-        min_spacing=10.0, initial_bounds={"O3": (20.0, 150.0)},
+        min_spacing=10.0, initial_bounds={"O3": (20.0, 150.0)}, max_iter=max_iter,
     )  # fmt: skip
 
 
@@ -617,9 +617,12 @@ def test_rounding_does_not_choose_the_design(ozone_demand_model, seed):
 def test_a_start_after_the_reaction_gives_a_good_design(ozone_demand_model, criterion, reached):
     """All samples at the end of the window, where the ozone is gone. The criterion
     changes by many powers of ten on the way from there; a search and a threshold at the
-    scale of the start stopped at an A of 0.71 and a modified E of 1064, with success."""
+    scale of the start stopped at an A of 0.71 and a modified E of 1064, with success.
+    Rounding chooses the way E's search takes to one of its local optima (28.1 or 31.2
+    here), and it can take over the default 100 iterations: 219 was the most seen."""
     late = 7200.0 - 10.0 * np.arange(8)[::-1]
-    best = _wide_window_design(ozone_demand_model, late, criterion=criterion)
+    max_iter = 400 if criterion == "E" else 100
+    best = _wide_window_design(ozone_demand_model, late, criterion=criterion, max_iter=max_iter)
     assert best.success, best.message
     if criterion in ("A", "modified_E"):  # smaller is better
         assert best.value < reached
