@@ -46,8 +46,9 @@ are evaluated at the **digester pH**, as in BSM2. Inside a plant the
 digester's instantaneous, state-derived pH is fed in via
 ``translate(..., digester_pH=...)``: ``asm2adm`` (whose destination is the
 digester) reads it from the destination unit, ``adm2asm`` (whose source is the
-digester) from the source unit, both wired by ``Plant._collect_inputs`` through
-the ``needs_dest_pH`` / ``needs_src_pH`` flags. The ``pH_adm`` parameter (default
+digester) from the source unit, or from the stream itself behind a unit that has
+no pH of its own (a mixer of two digesters), both wired by ``Plant._collect_inputs``
+through the ``needs_dest_pH`` / ``needs_src_pH`` flags. The ``pH_adm`` parameter (default
 7.0) is only the fallback for a standalone ``translate`` call with no plant to
 supply the pH.
 
@@ -642,9 +643,9 @@ class ADM1toASM1:
     pH_adm: float = 7.0
     T_op: float = 308.15
     # The alkalinity (SALK) charge balance is evaluated at the digester pH. The
-    # source of this map IS the digester, so the plant feeds the source unit's
-    # state-derived pH via ``translate(..., digester_pH=...)``; ``pH_adm`` is the
-    # standalone fallback.
+    # source of this map is the digester, or a unit its effluent passes, so the
+    # plant feeds that unit's pH, or the stream's own at ``T_op``, via
+    # ``translate(..., digester_pH=...)``; ``pH_adm`` is the standalone fallback.
     needs_src_pH: bool = True
 
     # The nitrogen contents of the pools the models share are read from the
