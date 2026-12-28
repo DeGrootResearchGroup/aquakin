@@ -1010,6 +1010,11 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
     at `rtol=1e-10`. With a long react phase (5 d) also at 1e-9; that one is in 0.6.0 too.
   - Notice: a `StepCollapseError`.
   - Do: use `rtol=1e-8` or looser (the default is 1e-6).
+- **#2224, the editor's Save, Open, Simulate and New study can stay grey.** The same code
+  and the same version of the page's library are in 0.6.0.
+  - Who: anyone, rarely, most of all on a slow machine (once in 180 openings in a test).
+  - Notice: the buttons stay disabled although nothing runs. Reloading the page may not help.
+  - Do: open the **Studies** tab and press the refresh button (**Check every study again**).
 - **#2217, the editor can lose an edit typed in the instant a unit's form appears.** The
   same code is in 0.6.0.
   - Who: someone who changes a field in the first 5 to 20 ms after it appears (up to 65 ms on
@@ -1034,6 +1039,8 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   digester fed only acetate jump to a soured state, true and stable, where every solve and
   0.6.0 stay healthy.
 - #2203 cures #2201.
+- #2224 (UU): two messages, busy true and false, can be applied in the wrong order by the
+  websocket library in trame's page. UU tried the way out on a page put in this state by hand.
 - #2142 (RR, the ozone demand example, 24 starts): on JAX 0.12.1 the values were 28.13 ten
   times, 35.24 twice, 43.47 five times, 46.89 four times and 47.30 three times; on 0.12.2
   28.13 ten times, 35.24 five times, 43.47 five times and 46.89 four times. On 0.6.0 13
@@ -1064,7 +1071,7 @@ Texts by AB, who ran both faults and both ways round them (27 December).
 1. #2203, from an outside contributor (fixes #2201): reviewed and right; it waits only for
    the release.
 2. #2081 item 1, #2145, #2075's code, #2098's refusal, #2100 step 2, QQ's
-   `profile-limits`, #2076 (#2193), #2217, #2077's default with #2198.
+   `profile-limits`, #2076 (#2193), #2217, #2224, #2077's default with #2198.
 3. #2175, then the order agreed before: #2136, the rest of #1627 step 3, #2137, the rest
    of #1985, #2135.
 
