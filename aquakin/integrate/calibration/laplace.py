@@ -334,9 +334,46 @@ def _residual_jacobian(
     if cfg.laplace_method == "gauss_newton":
         residuals = _all_residuals(problem, fm, jnp.ones(problem.n_observed))
         jac = jax.jacfwd if _forward_jac(cfg, fm) else jax.jacrev
-        return np.asarray(jac(residuals)(theta))
+        return np.array(jac(residuals)(theta))
     assert unseen is not None, "the finite-difference Hessian comes first"
     return _fd_residual_jacobian(problem, fm, theta, cfg.laplace_fd_step, unseen)
+
+
+#: A quantity is unseen when changing it by its own size changes the observed outputs by
+#: less than this part of them, and by less than the noise. The solver is not that
+#: accurate, and a quantity that cancels in what is measured leaves round-off (about
+#: 1e-17), not an exact zero.
+_NO_EFFECT = 1e-7
+
+
+def _unseen(problem: _CalibrationProblem, theta, sigma_hat, information) -> np.ndarray:
+    """Which coordinates of ``theta`` the data do not see.
+
+    Parameters
+    ----------
+    problem : _CalibrationProblem
+        The fit.
+    theta : jnp.ndarray
+        Every fitted coordinate at the optimum.
+    sigma_hat : np.ndarray
+        The noise level of each output.
+    information : np.ndarray
+        The diagonal of the information (or Hessian) on the leading coordinates.
+
+    Returns
+    -------
+    np.ndarray of bool, shape as ``information``
+    """
+    observed = np.zeros(problem.n_observed)
+    for times, _tspan, _loss, residual in problem.dataset_static:
+        minus_y = np.asarray(residual(jnp.zeros((times.shape[0], problem.n_observed))))
+        observed += np.sum(minus_y.reshape(-1, problem.n_observed) ** 2, axis=0)
+    with np.errstate(divide="ignore"):
+        whole = float(np.sum(observed / np.asarray(sigma_hat, dtype=float) ** 2))
+    size = _fd_steps(problem, theta[: problem.n_rate], int(theta.shape[0]), 1.0)
+    # Data fitted exactly have next to no noise, so there the noise is the smaller limit.
+    effect = np.abs(information) * size[: len(information)] ** 2
+    return effect <= min(_NO_EFFECT**2 * whole, 1.0)
 
 
 def _fd_residual_jacobian(
@@ -404,12 +441,18 @@ def _correct_for_estimated_noise(problem, fm, cfg, theta, H, sigma_hat, fixed_al
         How many leading coordinates the Hessian covers.
     """
     n_observed = np.asarray(problem.n_obs_per_output, dtype=float)
-    unseen = np.diagonal(H) == 0.0 if H is not None else None
+    unseen = None
+    if H is not None:
+        unseen = _unseen(problem, theta, sigma_hat, np.diagonal(H))
+        H = np.where(unseen[:, None] | unseen[None, :], 0.0, H)
     if H is not None and _one_output_alone(problem):
         info = noise.one_output(float(n_observed[0]), H, fixed_all, n_reported)
         return info.total(), replace(info, unseen=unseen)
     J = _residual_jacobian(problem, fm, cfg, theta, unseen)
     rows = noise.residual_outputs(problem, J.shape[0])
+    if unseen is None:
+        scaled = J / np.append(np.asarray(sigma_hat, dtype=float), 1.0)[rows][:, None]
+        J[:, _unseen(problem, theta, sigma_hat, np.sum(scaled**2, axis=0))] = 0.0
     info, before = noise.several_outputs(n_observed, J, rows, sigma_hat, fixed_all, n_reported)
     if cfg.laplace_method == "gauss_newton":
         return info.total(), info

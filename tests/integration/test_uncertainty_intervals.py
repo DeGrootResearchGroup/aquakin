@@ -326,6 +326,27 @@ def test_unseen_parameters_use_up_no_degrees_of_freedom(chain, n, unseen):
     assert prof.ci == pytest.approx(fit.intervals()["k1"], rel=0.03)
 
 
+@pytest.mark.parametrize("method", ["fd", "gauss_newton"])
+def test_parameters_that_cancel_in_what_is_measured_are_unseen(chain, method):
+    """B + C + D depends on k1 alone: k2 and k3 move the parts and not the sum, up to
+    round-off, which was taken for information. The rates are fitted as they are, in
+    their own unit, and not as logarithms."""
+    free, y = ["k1", "k2", "k3"], (1.0 - CHAIN_A)[:, None]
+    options = {
+        **ESTIMATE, "observation_fn": lambda C, p: jnp.sum(C[1:])[None],
+        "transforms": dict.fromkeys(free, "none"),
+    }  # fmt: skip
+    fit = aquakin.calibrate(
+        chain, chain.model.default_concentrations(), y, CHAIN_T, free,
+        laplace=LaplaceConfig(method=method), **options,
+    )  # fmt: skip
+    assert fit.degrees_of_freedom["k1"] == pytest.approx(4.0)
+    assert np.isnan([fit.degrees_of_freedom[k] for k in ("k2", "k3")]).all()
+    if method == "fd":  # the profile's own fit does not take the method
+        prof = _chain_profile(chain, y, free, None, **options)
+        assert prof.delta == pytest.approx(_one_output_threshold(5, 1))
+
+
 def test_an_unseen_parameter_changes_nothing_with_several_outputs(chain):
     """A and B do not depend on k3, but changing it changes the solver's steps, which
     finite differences of the solve would take for an effect."""
@@ -452,6 +473,31 @@ def test_the_minimum_beside_a_steep_wall_is_not_put_below_the_profile(side, recw
     flat, steep = [side * bound for bound in prof.ci[::side]]
     assert flat == pytest.approx(low, abs=0.15) and steep == pytest.approx(high, abs=0.2)
     assert not recwarn.list
+
+
+def test_a_profile_that_leaps_over_the_threshold_says_where():
+    """The upper bound is somewhere in the cell of the wall, which the warning names."""
+    grid, fits, (low, high) = _beside_a_wall(0.3)
+    with pytest.warns(RuntimeWarning, match="too coarse") as caught:
+        prof = _profile_result("k", grid, fits, 1.92)
+    assert np.sum(prof.delta_loss < 1.92) == 7
+    message = str(caught[0].message)
+    assert "rises to 25.8 times the threshold" in message
+    start, end = map(float, re.search(r"between (\S+) and (\S+)\.$", message).groups())
+    assert start < high < end and end - start == pytest.approx(0.5)
+    assert prof.ci[0] == pytest.approx(low, abs=0.1)
+
+    # The mirrored profile leaps at its lower bound.
+    with pytest.warns(RuntimeWarning, match="too coarse") as caught:
+        mirrored = _profile_result("k", -grid[::-1], fits[::-1], 1.92)
+    assert f"between {-end:.6g} and {-start:.6g}" in str(caught[0].message)
+    assert mirrored.ci == pytest.approx((-prof.ci[1], -prof.ci[0]))
+
+    # A grid that ends before the other bound: that side stays open.
+    for part, losses in ((grid[4:], fits[4:]), (-grid[:3:-1], fits[:3:-1])):
+        with pytest.warns(RuntimeWarning, match="rises to 25.8 times"):
+            open_side = _profile_result("k", part, losses, 1.92)
+        assert (open_side.ci[0] is None) != (open_side.ci[1] is None)
 
 
 @pytest.mark.parametrize("offset", [0.0, 0.2, 0.5, 0.8])
