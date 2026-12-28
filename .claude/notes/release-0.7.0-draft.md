@@ -105,8 +105,8 @@ steps. The main causes, and what to do:
   the benchmark defines them. A steady state gives the same figures. BSM1's OCI moves by up
   to 6% over a week of rain. BSM2's can move much more, up or down, over a week that starts
   away from its steady state: over a dry week from `bsm2_warm_start` it rises with
-  `bsm2_parameters` (9007 to 10033) and falls with the plant's defaults (9127 to 7522). Score a
-  longer period, or start from a steady state.
+  `bsm2_parameters` (9007 to 10033) and falls with the plant's defaults (9127 to 7522). Start
+  from the plant's own steady state, and score whole repeats of the influent's pattern.
 - **Loads and effluent limits**: loads are per day, whatever the plant's clock, so rewrite a
   load limit you wrote per hour. The verdict of a limit with a `period`, or on a maximum, a
   percentile or a time above, can change, most of all for an SBR or a bypass. Run such
