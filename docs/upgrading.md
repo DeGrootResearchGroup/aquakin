@@ -169,13 +169,30 @@ too fast (0.41 g N/m³ of ammonia, not 1.73).
 
 `plant.evaluate`, `evaluate_bsm1` and `evaluate_bsm2` add the change in the solids
 the plant holds to the solids wasted, as the benchmark does. A steady state gives
-the same figures; a run in which the plant gains solids gives higher ones, and one
-in which it loses them lower ones. A week of rain or storm moves BSM1's OCI by up to
-6 %, and a dry week from BSM2's steady state moves its OCI by 6 %. A start away from
-the steady state moves it much more: a week of the constant influent from BSM2's
-default start scores 12834, where the solids wasted alone give 8466. Start from a
-steady state, or score a longer period. The operating cost still prices the solids
-wasted, which are what a hauler charges for.
+the same figures. A run in which the plant gains solids gives higher ones, and one in
+which it loses them lower ones. With the benchmark's parameters and protocol, BSM1's
+OCI falls by 5% in the rain week (closed loop: 16878 in 0.6.0, 15984 now), rises by 1%
+in the storm week (17037 to 17253) and hardly moves in the dry one. All three are now
+within 0.01% of the published values.
+
+Over a few days the stored solids can decide which way the OCI goes. This is BSM2's
+over seven dry days:
+
+| Parameters | Start | 0.6.0 | Now |
+|---|---|---|---|
+| `bsm2_parameters(asm1, adm1)` | `bsm2_warm_start` | 9007 | 10033 |
+| | its own steady state | 9090 | 9653 |
+| None given: `asm1`'s general ones | `bsm2_warm_start` | 9127 | 7522 |
+| | its own steady state | 9257 | 9724 |
+
+The index now counts the sludge a plant builds up or loses, so a short run from an
+unsettled start can score far off. Seven days of the constant influent from the default
+start of `build_bsm2()` go from 8467 to 12834, with `bsm2_parameters`.
+
+Start from the plant's own steady state, and score whole repeats of the influent's
+pattern, which is 14 days in that file. Over 14 days the stored solids change this OCI
+by 2%, and by less than 0.1% once the plant has run the pattern twice. The operating cost
+still prices the solids wasted, which are what a hauler charges for.
 
 ### Other models give different numbers
 
