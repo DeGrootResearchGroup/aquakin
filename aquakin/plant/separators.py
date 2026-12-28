@@ -33,6 +33,7 @@ from aquakin.plant._constants import (
     ASM1_TSS_FACTOR,
     ASM1_TSS_SPECIES,
     EPS_Q,
+    check_not_negative,
     species_indices,
     species_mask,
     tss_concentration,
@@ -124,6 +125,11 @@ class IdealThickener(StatelessUnit, FlowParameterized):
                 f"IdealThickener '{self.name}': target_tss_percent must be "
                 f"positive; got {self.target_tss_percent}"
             )
+        check_not_negative(
+            self.name,
+            nominal_underflow_fraction=self.nominal_underflow_fraction,
+            tss_factor=self.tss_factor,
+        )
         _ = self._masks  # built now, so an unknown species is refused here
 
     @property

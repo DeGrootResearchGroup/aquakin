@@ -33,7 +33,7 @@ RECORDED = {
     "aquakin/plant/engine.py": 1,
     "aquakin/plant/flow_setpoint.py": 2,
     "aquakin/plant/identifiability.py": 1,
-    "aquakin/plant/influent.py": 10,
+    "aquakin/plant/influent.py": 7,
     "aquakin/plant/metrics.py": 2,
     "aquakin/plant/performance.py": 1,
     "aquakin/plant/recycle.py": 5,

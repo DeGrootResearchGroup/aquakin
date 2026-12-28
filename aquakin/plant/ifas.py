@@ -50,6 +50,7 @@ from aquakin.integrate.biofilm_growth import (
 )
 from aquakin.integrate.seam import _default_soluble_mask
 from aquakin.plant._constants import (
+    check_not_negative,
     check_positive,
     cod_carrying_species,
     lumped_tss_state,
@@ -326,6 +327,12 @@ class IFASUnit(
 
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
+        check_not_negative(
+            self.name,
+            diffusivity=self.diffusivity,
+            boundary_diffusivity=self.boundary_diffusivity,
+            detachment_rate=self.detachment_rate,
+        )
         self._init_conditions(self.conditions)
         _ = self._core  # built now, so a bad setting is refused here
         # Bulk aeration vectors (the AerationUnit mixin, shared with CSTRUnit).

@@ -93,6 +93,12 @@ header states are applied however its columns are named. A unit aquakin cannot
 read (`Q [MGD]`, `COD [mg/L as COD]`) is refused, and the message gives the
 `units=` entry that says what the column is in.
 
+A concentration below zero by more than 1 % of its peak is refused, and the message
+names the species, the sample and the time. A fraction found by difference, such as
+organic nitrogen from TKN and ammonium, can fall below zero in a sample where the two
+nearly cancel. Set that value to 0 if it is within the error of your measurements, and
+check the sample if it is not.
+
 ## A feed that follows a pattern
 
 A load that follows a *shape* rather than a measured record needs no table file.
