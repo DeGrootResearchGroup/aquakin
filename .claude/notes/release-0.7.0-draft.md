@@ -851,7 +851,8 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   in which the organisms have washed out or the digester has failed. `converged` is `True`
   for either. In 0.6.0 too for the digester below; new since 0.6.0 for the BSM1 loop, which
   then washed out in a long run as well.
-  - Who: two plants are known. A digester (`adm1`) fed acetate alone: from its own start the
+  - Who: two plants are known to do this at or near their usual start, and BSM2 from a start
+    far from it (8 of 40 starts with every value moved by up to 50%; none of 40 at 20%). A digester (`adm1`) fed acetate alone: from its own start the
     answer is right, but with every starting value moved by up to 1% it returned the failed
     digester from 3 of 30 starts, and with up to 20% from 13 of 30 (0.6.0: 2 and 16). And
     BSM1's closed loop with `asmn_n2o`, controlled on `NOx`, from its own start: effluent
@@ -861,6 +862,12 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
     which follows the plant in time. Compare the states themselves: on the digester that run
     found the right state but reported that it had not converged. In the BSM1 loop,
     0.1 g/m3 of nitrifiers in the feed also helps.
+- **#2225, BSM2 without `params=` does not run on the benchmark's parameters.** In 0.6.0 too.
+  - Who: anyone who solves or evaluates `build_bsm2()` without
+    `params=bsm2_parameters(asm1, adm1)`. Eight of `asm1`'s parameters then differ from the
+    benchmark's. (BSM1 has its own set by default from 0.7.0.)
+  - Notice: no message. Over a dry week from the warm start the OCI is 7522, not 10033.
+  - Do: pass `params=bsm2_parameters(asm1, adm1)` to every solve and evaluation.
 - **#2098, a digester's gas read from its effluent stream is 0, so a fit to it learns
   nothing.** New since 0.6.0, which gave a value there.
   - Who: anyone who reads a gas species (`S_gas_ch4`) from `digester.effluent`, which is a
@@ -1080,7 +1087,7 @@ Texts by AB, who ran both faults and both ways round them (27 December).
 1. #2203, from an outside contributor (fixes #2201): reviewed and right; it waits only for
    the release.
 2. #2081 item 1, #2145, #2075's code, #2098's refusal, #2100 step 2, QQ's
-   `profile-limits-2` (c3392ee5, ready, cures two of the profile limits, needs full-ci), #2076 (#2193), #2217, #2224, #2077's default with #2198.
+   `profile-limits-2` (c3392ee5, ready, cures two of the profile limits, needs full-ci), #2076 (#2193), #2217, #2224, #2225 (BSM2's default parameters: the owner chooses), #2077's default with #2198.
 3. #2175, then the order agreed before: #2136, the rest of #1627 step 3, #2137, the rest
    of #1985, #2135.
 
