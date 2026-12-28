@@ -544,22 +544,25 @@ def test_the_gradient_of_the_times_at_the_edges_of_the_window():
 
 
 @pytest.mark.parametrize(
-    ("window", "start", "spacing", "criterion", "least"),
+    ("window", "start", "spacing", "criterion", "least", "max_iter"),
     [
-        ((1.0, 1800.0), (5.0, 900.0, 8), 5.0, "D", 12.88),
-        ((0.0, 7200.0), (60.0, 600.0, 6), 10.0, "D", 12.69),
-        ((1.0, 86400.0), (600.0, 7200.0, 8), 60.0, "D", 12.83),
-        ((1.0, 1800.0), (5.0, 900.0, 8), 5.0, "E", 28.2),
+        ((1.0, 1800.0), (5.0, 900.0, 8), 5.0, "D", 12.88, 100),
+        ((0.0, 7200.0), (60.0, 600.0, 6), 10.0, "D", 12.69, 100),
+        ((1.0, 86400.0), (600.0, 7200.0, 8), 60.0, "D", 12.83, 100),
+        ((1.0, 1800.0), (5.0, 900.0, 8), 5.0, "E", 28.2, 400),
     ],
 )
 def test_a_design_with_a_wide_window_converges(
-    ozone_demand_model, window, start, spacing, criterion, least
+    ozone_demand_model, window, start, spacing, criterion, least, max_iter
 ):
     """Early samples carry the information about the fast reaction, so the search has
     long steps to take; several of these sent times out of order or stopped before
     the optimum. For D, ``least`` is just under the best value found by any of the ways
     of posing the search that were tried; for E, whose criterion is not smooth, it is
-    what a search over the times themselves reached."""
+    what a search over the times themselves reached. It is a floor, not
+    the value to expect: rounding chooses which of E's local optima a search ends at
+    (35.2, 43.5 or 47.3 here), so two JAX versions can end at different designs. The
+    way to one of them can take just over the default 100 iterations."""
     model = ozone_demand_model
     reactor = aquakin.BatchReactor(model, model.default_conditions())
     C0 = model.concentrations({"O3": 50.0, "D": 15.0, "M": 1000.0})
@@ -567,7 +570,7 @@ def test_a_design_with_a_wide_window_converges(
     best = aquakin.optimize_experiment(
         reactor, experiment, ["fast.k1", "slow.k2"], criterion=criterion, time_bounds=window,
         min_spacing=spacing,
-        initial_bounds={"O3": (20.0, 150.0)},
+        initial_bounds={"O3": (20.0, 150.0)}, max_iter=max_iter,
     )  # fmt: skip
     assert best.success, best.message
     assert best.value > least
