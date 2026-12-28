@@ -83,7 +83,8 @@ steps. The main causes, and what to do:
   solids twice: **Checks** and `plant.check()` say so, and give the TSS factors to set.
 - **Models with new numbers at their defaults**: `adm1` (and so BSM2, by about
   1% in the digester; its methane moves by less than 0.03% and its EQI by about 0.2% at
-  most in the weeks tried), `asm2d_chemp`, `asm2d_tud`, the `asm3_2step` family,
+  most in the weeks tried; run without `bsm2_parameters`, its digester has about 4% more
+  ammonia, since the interface reads asm1's own nitrogen content), `asm2d_chemp`, `asm2d_tud`, the `asm3_2step` family,
   `asm3_biop`, `asmn_n2o`, `ozone_bromate`, `uv_h2o2`, `wats_sewer` and every
   `precipitation_*` model. `asm1`, `asm3` and, above 1 mol/m³ of alkalinity,
   `asm2d` are unchanged at 20 °C.
@@ -104,7 +105,7 @@ steps. The main causes, and what to do:
   the benchmark defines them. A steady state gives the same figures. BSM1's OCI moves by up
   to 6% over a week of rain. BSM2's can move much more, up or down, over a week that starts
   away from its steady state: over a dry week from `bsm2_warm_start` it rises with
-  `bsm2_parameters` (to 10033) and falls with the plant's defaults (9127 to 7522). Score a
+  `bsm2_parameters` (9007 to 10033) and falls with the plant's defaults (9127 to 7522). Score a
   longer period, or start from a steady state.
 - **Loads and effluent limits**: loads are per day, whatever the plant's clock, so rewrite a
   load limit you wrote per hour. The verdict of a limit with a `period`, or on a maximum, a
@@ -532,7 +533,7 @@ steps. The main causes, and what to do:
 - An ASM1-ADM1 interface and the mass balance read the nitrogen contents of the models the
   plant runs, also after a changed copy was assigned to its units. The interface used fixed
   ones, so a model with other contents sent 13% too much nitrogen into the digester in one
-  case. `ParameterizedTranslator` lets your own translator read its models too. ([#2103](https://github.com/DeGrootResearchGroup/aquakin/issues/2103))
+  case. `ParameterizedTranslator` lets your own translator read its models too. ([#1455](https://github.com/DeGrootResearchGroup/aquakin/issues/1455), [#2103](https://github.com/DeGrootResearchGroup/aquakin/issues/2103))
 - Digested sludge that passes a mixer, a splitter or a tank before `ADM1toASM1` keeps the
   digester's pH; the reject's alkalinity was some 8% low. BSM2 is
   unchanged. ([#2037](https://github.com/DeGrootResearchGroup/aquakin/issues/2037))
@@ -809,7 +810,8 @@ Required before the release (26 December):
   `build_bsm2()`: 9127 to 7522 (-18 %), and 10262 to 8637 with `do_control=True`. WW
   found why: RR ran the plant's default parameters (solids held -536 kg/d), WW and AH
   `bsm2_parameters` (+343 kg/d). WW's "before" figures are main's OCI without the solids
-  held, not runs of 0.6.0; RR's 9127 is a run of 0.6.0.
+  held, not runs of 0.6.0. Real runs of 0.6.0: 9127 (RR, defaults), 9006.6 (AH,
+  `bsm2_parameters`).
 - #2059, loads per day on any clock. Saved results of a plant whose clock is not days
   need a new evaluation.
 - Edits of `fixed_mask` on a `BiofilmReactor` are to work, not be refused, with a
