@@ -103,8 +103,9 @@ steps. The main causes, and what to do:
 - **Sludge production and the OCI** now count the change in the solids the plant holds, as
   the benchmark defines them. A steady state gives the same figures. BSM1's OCI moves by up
   to 6% over a week of rain. BSM2's can move much more, up or down, over a week that starts
-  away from its steady state (9127 to 7522 in one case). Score a longer period, or start
-  from a steady state.
+  away from its steady state: over a dry week from `bsm2_warm_start` it rises with
+  `bsm2_parameters` (to 10033) and falls with the plant's defaults (9127 to 7522). Score a
+  longer period, or start from a steady state.
 - **Loads and effluent limits**: loads are per day, whatever the plant's clock, so rewrite a
   load limit you wrote per hour. The verdict of a limit with a `period`, or on a maximum, a
   percentile or a time above, can change, most of all for an SBR or a bypass. Run such
@@ -805,8 +806,10 @@ Required before the release (26 December):
   stay. From the steady state the same week goes from 9090.0 to 9652.8 (+6 %). Both runs
   were repeated by WW. BSM1's moves by up to 6 % in rain.
   RR, 28 December, got the opposite sign from `bsm2_warm_start` over seven dry days on
-  `build_bsm2()`: 9127 to 7522 (-18 %), and 10262 to 8637 with `do_control=True`. The
-  set-ups differ in some way not yet found, so the entry gives only a size and no sign.
+  `build_bsm2()`: 9127 to 7522 (-18 %), and 10262 to 8637 with `do_control=True`. WW
+  found why: RR ran the plant's default parameters (solids held -536 kg/d), WW and AH
+  `bsm2_parameters` (+343 kg/d). WW's "before" figures are main's OCI without the solids
+  held, not runs of 0.6.0; RR's 9127 is a run of 0.6.0.
 - #2059, loads per day on any clock. Saved results of a plant whose clock is not days
   need a new evaluation.
 - Edits of `fixed_mask` on a `BiofilmReactor` are to work, not be refused, with a
