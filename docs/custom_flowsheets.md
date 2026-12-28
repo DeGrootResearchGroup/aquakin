@@ -215,8 +215,7 @@ is in [Reading a plant solution](plants.md#reading-a-plant-solution).
 ### Changing it after a solve
 
 Assign a unit's setting or an influent's `Q`, `C` or `T`, or add a unit, at any time: the
-next solve uses it. A solution keeps the plant it was solved on (`sol.plant`, a
-`CompiledPlant` no edit reaches), so it reads the same:
+next solve uses it. A solution keeps the plant it was solved on (`sol.plant`), so it reads the same:
 
 ```python
 before = line.sludge_age(line_sol).SRT
