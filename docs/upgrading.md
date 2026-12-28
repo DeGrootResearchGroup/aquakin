@@ -134,6 +134,11 @@ textbook defaults. The effluent ammonia at the constant-influent steady state is
 The benchmark's nitrifiers grow more slowly (`muA` is 0.5 per day, not 0.8), so
 less ammonia is oxidized. Every other BSM1 result moves with it.
 
+If your influent or tanks have a temperature other than 20 °C, load the model with
+`aquakin.load_model("asm1", parameter_set="bsm")`. The benchmark's constants hold at
+15 °C, and plain `asm1` slows them a second time: at 15 °C it leaves 19.3 g N/m³ of
+ammonia, where 0.6.0 gave 1.90 and the set gives 1.73. It warns when you solve.
+
 For the earlier numbers, pass `model.default_parameters()` to the solve and to the
 evaluation. `run_to_steady_state` also needs its earlier stopping test:
 
