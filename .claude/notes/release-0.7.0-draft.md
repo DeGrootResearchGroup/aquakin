@@ -545,9 +545,9 @@ steps. The main causes, and what to do:
 - A setting that a unit's constructor refuses is refused however it is given: assigned
   later, by name, in a study or in `params`. Such a plant made or lost material.
   `Plant.calibrate` keeps each fitted setting where its unit can run. ([#2046](https://github.com/DeGrootResearchGroup/aquakin/issues/2046))
-- An ASM1-ADM1 interface and the mass balance read the models the plant runs. After a changed
-  copy was assigned to the units they could keep the old contents: 12% too much nitrogen into
-  the digester in one case. ([#2103](https://github.com/DeGrootResearchGroup/aquakin/issues/2103))
+- An ASM1-ADM1 interface and the mass balance read the nitrogen contents of the models the
+  plant runs, also after a changed copy was assigned to its units. The interface used fixed
+  contents: the nitrogen into the digester was 4 to 7% off in two such cases. ([#2103](https://github.com/DeGrootResearchGroup/aquakin/issues/2103))
 - Digested sludge that passes a mixer, a splitter or a tank before `ADM1toASM1` keeps the
   digester's pH and temperature; the reject's alkalinity was some 8% low. BSM2 is
   unchanged. ([#2037](https://github.com/DeGrootResearchGroup/aquakin/issues/2037))
