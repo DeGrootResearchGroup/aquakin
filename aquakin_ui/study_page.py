@@ -640,7 +640,9 @@ def _prices_input() -> None:
         ("named_values", "Setting", "Add a setting"),
     ):
         with html.Div(v_if=f"f.type === '{kind}'"):
-            with html.Div(v_for=f"(r, ri) in {_DRAFT}", key="ri", classes="d-flex ga-2 mb-1"):
+            with html.Div(
+                v_for=f"(r, ri) in {_DRAFT}", key="ri", classes="d-flex align-start ga-2 mb-1"
+            ):
                 v3.VSelect(**_bound("r.name"), items=("f.choices",), label=name, **_COMMON)
                 # An integrator's colored_jacobian is a word, not a number.
                 v3.VSelect(
@@ -656,7 +658,10 @@ def _prices_input() -> None:
                     **_bound("r.value"),
                     label="Value",
                     style="max-width: 160px;",
-                    **_COMMON,
+                    # A price's unit, and what it is when not given.
+                    hint=("f.hints[r.name]",),
+                    persistent_hint=True,
+                    **{**_COMMON, "hide_details": ("!f.hints[r.name]",)},
                 )
                 remove_button(_DRAFT, "ri", _STATE)
             add_button(more, _DRAFT, "{name: '', value: ''}", _STATE)

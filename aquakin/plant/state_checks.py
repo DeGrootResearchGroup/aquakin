@@ -1,10 +1,11 @@
-"""Checks of a state a plant solver returns as its answer.
+"""Checks of what a plant solver is given and of the state it returns.
 
 :func:`check_returned_state` is the one place the plant's steady solvers
 (``steady_state`` and ``run_to_steady_state``) check the state they return:
 each check warns about a state the model is not meant to reach (a store past
 its declared maximum; a digester whose methane producers are not growing; a
 mineral that had no solid to grow on), and none changes a number.
+:func:`check_solve_start` checks what a solve is given.
 """
 
 from __future__ import annotations
@@ -16,7 +17,15 @@ from aquakin.core.populations import warn_past_store_limits
 from aquakin.plant.balance import reaction_point_term, unit_terms_at
 from aquakin.plant.biogas import is_digester
 from aquakin.plant.mineral_check import check_plant_minerals
+from aquakin.plant.misread_constants import warn_misread_constants
 from aquakin.plant.units import ProcessRateUnit, StaticReactionTemperatureUnit, unit_model
+
+
+def check_solve_start(plant, params) -> None:
+    """Check what a solve is given, before it runs: that the rate constants its
+    builder set are read at the temperature they hold at
+    (:mod:`aquakin.plant.misread_constants`). Nothing under tracing."""
+    warn_misread_constants(plant, params)
 
 
 def check_returned_state(
