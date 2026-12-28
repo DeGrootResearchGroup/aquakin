@@ -58,7 +58,10 @@ def main() -> None:
     o3 = sol.C_named("O3")
     bro3 = sol.C_named("BrO3-")
     print("\n  t (s)     [O3] (uM)   [BrO3-] (ug/L)")
+    t_end = sol.events_log[-1][0] if sol.events_log[-1][1] == "bromate limit" else 600.0
     for k in range(0, len(sol.t), 5):
+        if float(sol.t[k]) > t_end:
+            break  # after the stop the solution repeats its last state
         print(f"  {float(sol.t[k]):6.0f}   {float(o3[k])*1e6:9.2f}   "
               f"{float(bro3[k])*128.0*1e6:9.2f}")
 

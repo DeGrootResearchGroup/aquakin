@@ -623,6 +623,22 @@ def test_a_law_s_switch_follows_the_constants_it_is_given():
     )
 
 
+def test_a_law_s_repeating_switches_follow_the_constants_it_is_given():
+    """Rows of a time and a period, at the compiled values or those passed; the
+    controller passes its parameters' and says which law has one not found."""
+    text = "step(on - mod(t, P))"
+    law = compile_law(text, {"on": 0.25, "P": 2.0}, what="c")
+    np.testing.assert_allclose(np.asarray(law.repeating_switches()), [[0, 2], [0.25, 2]])
+    moved = np.asarray(law.repeating_switches({"on": 0.5, "P": 3.0}))
+    np.testing.assert_allclose(moved, [[0, 3], [0.5, 3]])
+    assert law.unlocated_switches == 0
+
+    ctrl = _ctrl(text, constants={"on": 0.25, "P": 2.0})
+    assert ctrl.unlocated_switches() == []
+    hidden = _ctrl("2*step(sin(t))")
+    assert hidden.unlocated_switches() == ["2*step(sin(t))"]
+
+
 @pytest.mark.parametrize(
     "law",
     [

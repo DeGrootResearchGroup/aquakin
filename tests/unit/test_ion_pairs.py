@@ -162,6 +162,36 @@ def _fields(model, *, pH=7.8, T=298.15, I_aq=0.1, C=None):
     return {k: float(jnp.ravel(v)[0]) for k, v in out.items()}
 
 
+# --- the constants, against their sources --------------------------------------
+
+# Pair: (log10 of the formation constant at 25 C, enthalpy in kJ/mol, charge).
+# The calcium pairs are Hauduc et al. (2015), Table D.2 (pK = -log K, and
+# K(T) = K25 exp(-D/R (1/T - 1/298.15)), from the NIST 2001 database); the
+# magnesium pairs are Ohlinger et al. (1998), Table 1, without an enthalpy.
+# Transcribed from the papers.
+_PUBLISHED = {
+    "CaCO3": (3.2, 16.0, 0),
+    "CaHCO3": (1.27, -9.2, 1),
+    "CaOH": (1.3, 8.3, 1),
+    "CaHPO4": (2.66, -18.0, 0),
+    "CaH2PO4": (1.35, -24.0, 1),
+    "CaPO4": (6.46, 12.9704, -1),
+    "MgPO4": (4.80, 0.0, -1),
+    "MgHPO4": (2.91, 0.0, 0),
+    "MgH2PO4": (0.45, 0.0, 1),
+    "MgOH": (2.56, 0.0, 1),
+}
+
+
+def test_each_pair_has_its_published_constant_enthalpy_and_charge():
+    """The second solver below reads the same table as the engine, so only this
+    comparison sees a wrong constant or an enthalpy of the wrong sign."""
+    table = {name: (p.log_K, p.dH / 1000.0, p.charge) for name, p in ION_PAIRS.items()}
+    assert set(table) == set(_PUBLISHED)
+    for name, published in _PUBLISHED.items():
+        assert table[name] == pytest.approx(published, rel=1e-12, abs=0), name
+
+
 # --- one pair: the closed form ------------------------------------------------
 
 

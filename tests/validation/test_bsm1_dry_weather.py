@@ -9,11 +9,9 @@ plant uses the BSM1 kinetic parameters (15 °C) and the benchmark settler's flux
 rule (``settler_interface_flux="takacs"``).
 
 The averages carry five significant figures, and every effluent species agrees
-to within 5e-4, so they are compared at 1e-3. One figure is further off: the
-sludge production, 2440.1 kg SS/d against the published 2435.7 (0.18 %), and
-the OCI through its ``5 × sludge`` term (0.14 %). The aeration and pumping
-energies agree to every published digit, so they are compared at 1e-6 and the
-sludge and OCI at 3e-3.
+to within 5e-4, so they are compared at 1e-3. The aeration and pumping energies
+agree to every published digit, so they are compared at 1e-6, and the sludge
+production and the OCI to within 1e-4, compared at 3e-4.
 
 References
 ----------
@@ -120,5 +118,5 @@ def test_the_indices_are_the_published_ones(scored_week):
     assert evaluation.eqi == pytest.approx(_EQI, rel=1e-3)
     assert evaluation.aeration_energy == pytest.approx(_AERATION_ENERGY, rel=1e-6)
     assert evaluation.pumping_energy == pytest.approx(_PUMPING_ENERGY, rel=1e-6)
-    assert evaluation.sludge_production == pytest.approx(_SLUDGE, rel=3e-3)
-    assert evaluation.oci == pytest.approx(_OCI, rel=3e-3)
+    assert evaluation.sludge_production == pytest.approx(_SLUDGE, rel=3e-4)
+    assert evaluation.oci == pytest.approx(_OCI, rel=3e-4)

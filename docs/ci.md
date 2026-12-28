@@ -738,7 +738,7 @@ updated by hand, and to the weekly checks below.
 
 **Weekly checks (`.github/workflows/weekly.yml`).** Things that go stale
 without any pull request breaking them, checked Mondays at 08:47 UTC and on
-demand. None of the four jobs is a required check:
+demand. None of the four checks is a required check:
 - **`scripts still run`** runs `scripts/run_scripts.py`: one short real run of
   each probe, benchmark and generator under `scripts/`, about twenty minutes in
   all. A run passes when it exits 0; a generator (the BSM influent files) must
@@ -763,11 +763,16 @@ demand. None of the four jobs is a required check:
   than aquakin's floor, so it is not installed and the `test_mcp_*` files are
   left out.
 
+The two dependency checks run in five shards each: the unit tier (with ui), and the
+integration tier split into four by count. In one job they took 132 minutes and more than
+145 on 28 December, and the second was cut off. A job of its own reports each check once
+its shards are done.
+
 The scripts and examples jobs are one reusable workflow,
 `.github/workflows/script-runs.yml` (`workflow_call`, inputs `check` and
 `report`), which the release workflow also calls (**Release gate**, below).
 
-Each job reports to its own issue, labelled `weekly-<check>`
+Each check reports to its own issue, labelled `weekly-<check>`
 (`scripts/weekly_issue.py`): a failure opens it, or comments on it when it is
 open, and the next clean run closes it. A test job's issue step runs whatever
 the earlier steps did, so a failed install is reported too, with the log's last
@@ -818,11 +823,14 @@ event and fails when a job outside its `RUN_IN_QUEUE` list would run there.
 A required check that skips on `merge_group` reports nothing, and the queue
 would wait for it forever.
 
-To turn it on (repository settings, owner only): in the branch protection rule
-for `main` (or a ruleset), enable **Require merge queue** with merge method
-**Squash**, keep the same required checks, and start with build concurrency 1 /
-group size 1. Each queued PR then reruns the fast gate on the combination, about
-30 minutes and the cost of one more fast-gate run per merge.
+It is on (repository settings, owner only: a ruleset for `main` with **Require
+merge queue**), with merge method **Squash**, the same required checks, **build
+concurrency 3**, **group size 1** and a **status check timeout of 120 minutes**.
+Up to three PRs are therefore tested at once, each on `main` plus the PRs ahead
+of it, and merged one at a time. A queue run is one more fast-gate run per merge,
+15 to 30 minutes when runners are free. The timeout allows for the wait: with 60
+jobs running at once, some waited up to 28 minutes for a runner (December 2026),
+and a PR that passes the timeout is removed from the queue.
 
 A green fast gate is the merge gate. The package requires Python 3.12 or later
 (`requires-python >= 3.12`), because the jax/jaxlib floor (0.12.1, the one JAX

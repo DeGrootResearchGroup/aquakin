@@ -30,7 +30,9 @@ from typing import TYPE_CHECKING, cast
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant._constants import EPS_Q, grams_per_m3, model_tss_grams, per_day
+from aquakin.core.units import prettify_units
+from aquakin.integrate._common import native_units_per_day
+from aquakin.plant._constants import EPS_Q, per_day
 from aquakin.plant.aeration_history import (
     DO_SATURATION,
     mixed_reactors,
@@ -41,19 +43,24 @@ from aquakin.plant.biogas import (
     digester_feed,
     digester_feed_temperature,
     digester_gas,
+    digester_names,
     digester_temperature_C,
-    digester_unit_name,
+    upstream_digester,
 )
 from aquakin.plant.calibrate import PlantObservable
 from aquakin.plant.cost import CostFactors, OperatingCost, operating_cost
-from aquakin.plant.design import main_influent, sludge_metrics
+from aquakin.plant.design import activated_sludge_effluent, main_influent, sludge_metrics
 from aquakin.plant.dosing import dosed_cod
-from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.ghg import CarbonFootprint, carbon_footprint
-from aquakin.plant.measures import channel_name, is_measure_expression, measure_map
+from aquakin.plant.measures import (
+    channel_name,
+    channel_unit,
+    is_measure_expression,
+    measure_map,
+)
 from aquakin.plant.metrics import (
-    derived_BOD,
+    BENCHMARK_NITROGEN,
     effluent_quality_index,
     heating_energy,
     mixing_energy,
@@ -62,20 +69,25 @@ from aquakin.plant.metrics import (
     pumping_energy_bsm2,
     time_average,
 )
+from aquakin.plant.n2o import counted_n2o
 from aquakin.plant.oxygen_transferred import oxygen_transferred
 from aquakin.plant.phase_switches import split_if_resolved
+from aquakin.plant.readings import reading_weights
 from aquakin.plant.saved.common import in_window
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import series_columns
 from aquakin.plant.sized import unit_volume
 from aquakin.plant.solids_check import solids_notes
+from aquakin.plant.solids_held import solids_storage_change
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
-from aquakin.plant.units import CycleEventSource, ReagentDosingUnit
+from aquakin.plant.units import CycleEventSource, FixedVolumeUnit, ReagentDosingUnit
+from aquakin.utils.unit_convert import per_cubic_metre
 
 if TYPE_CHECKING:
     from aquakin.plant.aeration_system import AerationSystem
+    from aquakin.plant.boundary_flux import BoundaryFlux
     from aquakin.plant.plant import Plant
     from aquakin.plant.results import PlantSolution
     from aquakin.plant.streams import StreamSeries
@@ -119,7 +131,15 @@ FIGURE_UNITS = {
         "air_flow": "m³/d",
     },
     "oxygen": {"transferred": "kg_O2/d"},
-    "sludge": {"production": "kg_TSS/d", "SRT": "d", "HRT": "d", "FM_COD": "1/d", "MLSS": "g/m³"},
+    "sludge": {
+        "production": "kg_TSS/d",
+        "wasted": "kg_TSS/d",
+        "storage_change": "kg_TSS/d",
+        "SRT": "d",
+        "HRT": "d",
+        "FM_COD": "1/d",
+        "MLSS": "g/m³",
+    },
     "digester": {"methane": "kg_CH4/d", "heating": "kWh/d"},
     "dosing": {"carbon": "kg_COD/d"},
     "indices": {"EQI": "kg/d", "OCI": ""},
@@ -171,8 +191,12 @@ class Limit:
         What is limited: a measurement (``"TN"``, ``"TSS"``, ...), a species
         (``"SNH"``), ``"BOD"``, or a measure expression.
     max : float
-        The limit, in the channel's unit (a load's in kg per the plant's clock;
-        for ``time_above``, the value the channel must stay under).
+        The limit, in the channel's unit (for ``time_above``, the value the
+        channel must stay under). TSS and a species are in the model's own unit;
+        COD, BOD, TKN, NOx, TN and TP are in ``g/m³`` whatever the model's. A
+        load is per day whatever the plant's clock: in kg for a channel in
+        ``g/m³`` or per litre, otherwise in the channel's own mass unit.
+        :attr:`LimitResult.unit` says which.
     basis : str
         ``"mean"``: the flow-weighted mean over each ``period`` (over the whole
         window without one), the worst period counted; the flow ``Q``'s is its
@@ -224,6 +248,12 @@ class Limit:
         if self.basis != "time_above" and self.allowed != 0:
             raise ValueError(f"allowed is for a time_above limit, not a {self.basis} one")
 
+    @property
+    def bound(self) -> float:
+        """What the limit's statistic must not exceed, in the statistic's unit:
+        ``allowed`` (a fraction of the time) for ``time_above``, else ``max``."""
+        return self.allowed if self.basis == "time_above" else self.max
+
 
 @dataclass(frozen=True)
 class LimitResult:
@@ -232,38 +262,46 @@ class LimitResult:
     Attributes
     ----------
     limit : Limit
-    value : float
+    value : float or None
         The statistic the limit states: the worst period's mean or load, the
-        maximum, the percentile, or the fraction of time over the limit.
+        maximum, the percentile, or the fraction of the discharge time over
+        the limit. ``None`` when the stream never flows in the window: it
+        discharged nothing to judge (#2083).
     unit : str
         The unit of ``value`` (``"fraction"`` for ``time_above``).
-    passed : bool
-        Whether ``value`` is within the limit. ``False`` for a concentration
+    passed : bool or None
+        Whether ``value`` is within the limit; ``None``, neither met nor
+        exceeded, when nothing was discharged. ``False`` for a concentration
         whose mean over a period is negative (:func:`negative_mean`): the
         figure is wrong, so it cannot show that the limit is met.
-    margin : float
+    margin : float or None
         How far within it: the limit (``allowed`` for ``time_above``) minus
         ``value``; negative when it is exceeded (positive for a negative
-        concentration, which has not passed).
+        concentration, which has not passed), ``None`` with no discharge.
     worst_start : float or None
         The start of the worst period (the time of the largest value for a
         ``max`` without a period); ``None`` for a percentile or a fraction.
     periods : int
         The number of whole periods counted; 0 when the window is shorter than
         one period and was taken whole, 1 without a period.
-    time_over : float
-        The fraction of the time the channel (the mass flow, for a load) is
-        over ``max``.
+    time_over : float or None
+        The fraction of the discharge time the channel (the mass flow, for a
+        load) is over ``max``; ``None`` with no discharge.
     """
 
     limit: Limit
-    value: float
+    value: float | None
     unit: str
-    passed: bool
-    margin: float
+    passed: bool | None
+    margin: float | None
     worst_start: float | None
     periods: int
-    time_over: float
+    time_over: float | None
+
+    @property
+    def discharged(self) -> bool:
+        """Whether the stream flowed in the window, so the limit was judged."""
+        return self.passed is not None
 
 
 @dataclass(frozen=True)
@@ -290,8 +328,9 @@ class EvaluationSettings:
         methane at its value. With a ``ghg_price`` and a ``grid_factor`` it
         includes the charge on the carbon footprint.
     grid_factor : float, optional
-        Grid carbon intensity (kg CO₂e/kWh); with it the carbon footprint of
-        the energy is reported.
+        Grid carbon intensity (kg CO₂e/kWh); with it the carbon footprint is
+        reported: the energy's, and that of the N₂O the tanks strip where their
+        ``Aeration`` strips it (``direct_n2o`` is ``None`` where none is counted).
     do_saturation : float
         The dissolved-oxygen saturation of the aeration energy (g O₂/m³).
     roles : dict, optional
@@ -304,9 +343,10 @@ class EvaluationSettings:
         correlation.
     digester_feed_T_C : float
         The digester feed's temperature (°C) for its heating, used when the
-        plant's streams carry no temperature. Default 15.
+        plant's streams carry no temperature. Default 15. The second of two
+        digesters in series is then fed at the temperature of the first.
     digester_T_C : float or None
-        The temperature the digester is heated to (°C). Default ``None``: the
+        The temperature every digester is heated to (°C). Default ``None``: each
         digester's own temperature (its ``T`` parameter at the run's
         parameters), else 35 °C, BSM2's, for a digester without one.
     """
@@ -359,14 +399,19 @@ class PlantEvaluation:
         for a plant that aerates no tank; a note names an aerated tank that is
         left out, and the dict is empty when they all are.
     sludge : dict
-        ``production`` (kg TSS/d: the ``disposal_sludge`` stream's when the
-        plant names one, else the ``wastage``'s), ``SRT`` and ``HRT`` (d),
+        ``production`` (kg TSS/d), the sum of ``wasted`` (the solids in the
+        ``disposal_sludge`` stream when the plant names one, else in the
+        ``wastage``) and ``storage_change`` (the mean rate at which the solids
+        held in the plant's units grow; negative when it loses solids, zero at
+        a steady state), as the benchmark defines it; ``SRT`` and ``HRT`` (d),
         ``FM_COD`` (the influent COD load per kg of reactor solids, 1/d; COD
         rather than BOD, which not every model determines) and ``MLSS``
         (g/m³).
     digester : dict
         When the plant has an anaerobic digester: ``methane`` (kg CH₄/d) and
-        ``heating`` (kWh/d of heat to bring its feed to ``digester_T_C``).
+        ``heating`` (kWh/d of heat to bring its feed to ``digester_T_C``), each
+        the sum over its digesters. A digester cooler than its feed needs no
+        heating, and none is credited.
     dosing : dict
         ``carbon`` (kg COD/d): the COD the plant's dosing units add, when it
         has any.
@@ -397,8 +442,10 @@ class PlantEvaluation:
 
     @property
     def compliant(self) -> bool:
-        """Whether every limit was met (``True`` with none)."""
-        return all(r.passed for r in self.compliance)
+        """Whether every limit was met (``True`` with none). A limit on a
+        stream that discharged nothing is neither met nor exceeded, and is
+        not counted (:attr:`LimitResult.discharged`)."""
+        return all(r.passed for r in self.compliance if r.discharged)
 
     def as_dict(self) -> dict:
         """The evaluation as plain data (floats, strings, lists, dicts), with
@@ -517,7 +564,7 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     ValueError
         If the ``window`` holds no saved time, a channel named in
         ``settings.channels`` or a limit cannot be measured on its stream,
-        ``settings.roles`` names an unknown role, or the digester is fed by
+        ``settings.roles`` names an unknown role, or a digester is fed by
         other than one unit's outlet.
     KeyError
         If a limit's stream is not one of the plant's.
@@ -531,7 +578,8 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     settings = EvaluationSettings() if settings is None else settings
     plant = solved_plant(plant, solution)
     params = solution_parameters(plant, solution, params)
-    solution, resolved = split_if_resolved(plant, _windowed(solution, settings.window))
+    windowed = _windowed(solution, settings.window)
+    solution, resolved = split_if_resolved(plant, windowed)
     t = np.asarray(solution.t, dtype=float)
     ev = PlantEvaluation(
         plant_roles(plant, settings.roles), (float(t[0]), float(t[-1])), solution.time_unit
@@ -539,7 +587,7 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     if not resolved:
         ev.notes.append(UNRESOLVED_PHASES)
     lookup = _solution_streams(plant, solution, params)
-    run = _SolvedRun(plant, params, ev, t, lookup, solution.state, solution)
+    run = _SolvedRun(plant, params, ev, t, lookup, solution.state, solution, windowed.boundary_flux)
     _effluent_and_limits(run, settings)
     if plant.time_unit in (None, "d"):
         ev.energy = _energy(run, settings)
@@ -612,16 +660,27 @@ def _effluent_and_limits(run: _Run, settings: EvaluationSettings) -> None:
     else:
         run.ev.notes.append("no effluent: name a stream 'effluent' or set the effluent endpoint")
     run.ev.compliance = [_check(run, limit) for limit in settings.limits]
+    for result in run.ev.compliance:
+        if not result.discharged:
+            run.ev.notes.append(
+                f"limit on {result.limit.stream} {channel_name(result.limit.channel)}: the "
+                "stream did not flow in the window, so nothing was discharged to judge"
+            )
     effluent = run.stream(run.ev.roles["effluent"]) if "effluent" in run.ev.roles else None
     solution = run.solution if isinstance(run, _SolvedRun) else None
     run.ev.notes += solids_notes(run.plant, run.t, effluent, solution)
+    clock = run.plant.time_unit
+    if clock not in (None, "d") and any(limit.basis == "load" for limit in settings.limits):
+        run.ev.notes.append(
+            f"limits: a load limit is read per day, not per the plant's clock ({clock!r})"
+        )
 
 
 def _indices_and_money(run: _Run, settings: EvaluationSettings) -> PlantEvaluation:
     """The indices, when asked for, and the cost and carbon; the evaluation."""
     if settings.indices:
         run.ev.indices = _indices(run)
-    _money_and_carbon(run.ev, settings)
+    _money_and_carbon(run, settings)
     return run.ev
 
 
@@ -723,9 +782,14 @@ class _Run:
 
 @dataclass(frozen=True)
 class _SolvedRun(_Run):
-    """A :class:`_Run` of a solution, which the parts that read unit states need."""
+    """A :class:`_Run` of a solution, which the parts that read unit states need.
+
+    ``flux`` is what the solve integrated on its own steps over the window, ``None``
+    without ``balance=True``.
+    """
 
     solution: PlantSolution
+    flux: BoundaryFlux | None = None
 
 
 def _windowed(solution, window):
@@ -850,15 +914,26 @@ def stream_channels(plant, stream_of, params, stream: str, channels, states=None
         }
     if _BOD in channels:
         unit_params = plant._params_for_unit(source_unit(plant, stream), params)
-        # In g/m³ whatever the model's units (ADM1's kg COD), as the COD
-        # channel is, so the label borrowed from COD below is the value's.
-        bod = derived_BOD(grams_per_m3(s.C, s.model), s.model, params=unit_params)
-        values[_BOD] = np.asarray(bod)
+        values[_BOD] = np.asarray(s.reading("BOD", params=unit_params))
     values = {channel_name(c): values[channel_name(c)] for c in channels}  # as asked
-    units = {c: known.get(c, "") for c in values}
+    units = {
+        channel_name(c): known.get(channel_name(c)) or _sum_unit(s.model, c, clock)
+        for c in channels
+    }
     if _BOD in values:
-        units[_BOD] = known.get("COD", "").replace("_COD", "")
+        units[_BOD] = "g/m³"
     return np.asarray(s.Q, dtype=float), values, units
+
+
+def _sum_unit(model, channel, clock: str | None) -> str:
+    """The unit of a measure or measure expression, that its terms share; ``""``
+    when they share none or it is not known."""
+    if channel == _BOD:
+        return ""
+    try:
+        return prettify_units(channel_unit(model, channel, clock))
+    except (KeyError, ValueError):
+        return ""
 
 
 def source_unit(plant, stream: str) -> str:
@@ -883,7 +958,7 @@ def _available(model, channels, notes) -> list:
     for channel in channels:
         try:
             if channel == _BOD:
-                derived_BOD(jnp.zeros((1, len(model.species))), model)
+                reading_weights(model, "BODu")
             else:
                 measure_map(model, [channel])
             ok = True
@@ -933,13 +1008,17 @@ def _mean_of(channel: str, t, Q, values) -> float:
 
 
 def _load_unit(unit: str, clock: str | None) -> tuple[float, str]:
-    """The scale from ``Q·C`` to a load, and the load's unit: a concentration
-    in ``g…/m³`` gives ``kg…/<clock>``; anything else is left unscaled."""
-    per = f"/{clock}" if clock else ""
-    if unit.endswith("/m³") and unit.startswith("g"):
-        return 1e-3, f"kg{unit.removesuffix('/m³')[1:]}{per}"
+    """The scale from ``Q·C``, with ``Q`` per the plant's ``clock``, to a load per
+    day, and the load's unit: a concentration in ``g…/m³``, or per another volume
+    such as ``mg/L``, gives ``kg…/d``; one that is no concentration is left
+    unscaled, without a unit."""
+    factor, unit = per_cubic_metre(unit)
     if unit.endswith("/m³"):
-        return 1.0, f"{unit.removesuffix('/m³')}{per}"
+        a_day = factor * native_units_per_day(clock)
+        per = "/d" if clock else ""
+        if unit.startswith("g"):
+            return 1e-3 * a_day, f"kg{unit.removesuffix('/m³')[1:]}{per}"
+        return a_day, f"{unit.removesuffix('/m³')}{per}"
     return 1.0, ""
 
 
@@ -951,7 +1030,7 @@ def _role_flow(run: _Run, role: str):
 
 
 def _energy(run: _SolvedRun, settings: EvaluationSettings) -> dict:
-    """Aeration, pumping and mixing energy (kWh/d), and a digester's heating."""
+    """Aeration, pumping and mixing energy (kWh/d)."""
     plant, notes = run.plant, run.ev.notes
     reactors = mixed_reactors(plant)
     if not reactors:
@@ -1000,20 +1079,41 @@ def _oxygen(run: _SolvedRun) -> dict:
 
 
 def _digester(run: _SolvedRun, settings: EvaluationSettings) -> dict:
-    """The digester's methane production (kg CH₄/d) and the heat (kWh/d) that
-    brings its feed to its temperature, when there is one."""
-    feed = digester_feed(run.plant)
-    if feed is None:
+    """The methane production (kg CH₄/d) of the plant's digesters and the heat
+    (kWh/d) that brings each one's feed to its temperature, when it has any."""
+    names = digester_names(run.plant)
+    if not names:
         return {}
+    return {
+        "methane": sum(
+            digester_gas(run.plant, run.solution, run.params, digester=name).methane_production()
+            for name in names
+        ),
+        "heating": sum(_digester_heating(run, settings, name) for name in names),
+    }
+
+
+def _digester_heating(run: _SolvedRun, settings: EvaluationSettings, name: str) -> float:
+    """The heat (kWh/d) that brings one digester's feed to its temperature."""
     plant, solution, params = run.plant, run.solution, run.params
-    methane = digester_gas(plant, solution, params).methane_production()
-    Q = plant.stream(solution, feed, params).Q
-    T = digester_feed_temperature(plant, solution, params, settings.digester_feed_T_C)
-    T_target = settings.digester_T_C
-    if T_target is None:
-        T_target = digester_temperature_C(plant, params)
-    heating = heating_energy(solution.t, Q, T, T_target_C=T_target)
-    return {"methane": methane, "heating": heating}
+
+    def temperature(digester):
+        if settings.digester_T_C is not None:
+            return settings.digester_T_C
+        return digester_temperature_C(plant, params, digester)
+
+    feed = plant.stream(solution, digester_feed(plant, name), params)
+    first = upstream_digester(plant, name) if feed.T is None else None
+    if first is not None:
+        default = temperature(first)
+        run.ev.notes.append(
+            f"digester heating: no stream temperature for the feed of {name!r}; taken as the "
+            f"{default:g} °C of the digester {first!r}, whose effluent it is"
+        )
+    else:
+        default = settings.digester_feed_T_C
+    T = digester_feed_temperature(plant, solution, params, default, name)
+    return heating_energy(solution.t, feed.Q, T, T_target_C=temperature(name))
 
 
 def _dosing(run: _SolvedRun) -> dict:
@@ -1029,12 +1129,11 @@ def _dosing(run: _SolvedRun) -> dict:
 
 
 def _digester_volume(plant, params) -> float:
-    """The anaerobic digester's volume at ``params``, which is always mixed (0
-    without one)."""
-    try:
-        return float(unit_volume(plant, digester_unit_name(plant), params))
-    except NoDigesterError:
-        return 0.0
+    """The volume of the plant's anaerobic digesters at ``params``, which are
+    always mixed (0 without one). An SBR digester has no fixed volume: it is
+    mixed in the phases it stirs, as one of the plant's reactors."""
+    fixed = [n for n in digester_names(plant) if isinstance(plant.units[n], FixedVolumeUnit)]
+    return float(sum(unit_volume(plant, name, params) for name in fixed))
 
 
 def _influent_flow(run: _SolvedRun) -> float:
@@ -1054,7 +1153,14 @@ def _sludge(run: _SolvedRun) -> dict:
     if source is None:
         run.ev.notes.append("sludge: name the streams 'wastage' and 'effluent' to report it")
         return {}
-    return {"production": _solids_flow(run, source), **_sludge_age(run)}
+    wasted = _solids_flow(run, source)
+    change = solids_storage_change(run.plant, run.solution, run.params)
+    return {
+        "production": wasted + change,
+        "wasted": wasted,
+        "storage_change": change,
+        **_sludge_age(run),
+    }
 
 
 def _sludge_age(run: _SolvedRun) -> dict:
@@ -1075,11 +1181,16 @@ def _sludge_age(run: _SolvedRun) -> dict:
             f"'feed' to report the HRT and F:M against it"
         )
         return {}
+    try:
+        effluent = activated_sludge_effluent(plant, roles["effluent"])
+    except ValueError as exc:
+        notes.append(f"sludge: {exc}")
+        return {}
     m = sludge_metrics(
         plant,
         run.solution,
         run.params,
-        effluent_port=roles["effluent"],
+        effluent_port=effluent,
         waste_port=roles["wastage"],
         substrate="COD",
     )
@@ -1089,9 +1200,8 @@ def _sludge_age(run: _SolvedRun) -> dict:
 def _solids_flow(run: _Run, role: str) -> float:
     """The mean TSS mass flow (kg/d) in a role's stream."""
     s = run.stream(run.ev.roles[role])
-    tss = model_tss_grams(s.C, s.model)  # g/m3, as sludge_metrics reads it
     flow = per_day(s.Q, run.plant.time_unit)  # m3/d
-    return float(time_average(tss * flow * 1e-3, run.t))
+    return float(time_average(s.reading("TSS") * flow * 1e-3, run.t))
 
 
 def _indices(run: _Run) -> dict:
@@ -1100,7 +1210,7 @@ def _indices(run: _Run) -> dict:
     notes = run.ev.notes
     if "effluent" in run.ev.roles:
         stream = run.stream(run.ev.roles["effluent"])
-        if {"SNH", "SNO"} <= set(stream.model.species_index):
+        if set(stream.model.species_index) >= BENCHMARK_NITROGEN:
             unit = source_unit(run.plant, run.ev.roles["effluent"])
             unit_params = run.plant._params_for_unit(unit, run.params)
             out["EQI"] = effluent_quality_index(
@@ -1137,16 +1247,33 @@ def _oci(ev: PlantEvaluation) -> float:
     )
 
 
-def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None:
+def _direct_n2o(run: _SolvedRun) -> tuple[float | None, str]:
+    """The N₂O the plant's tanks strip (kg N₂O-N/d), ``None`` when none is
+    counted, and then why."""
+    aerated = run.ev.energy["aerated_tanks"]
+    emission, reason, notes = counted_n2o(run.plant, run.solution, run.params, aerated, run.flux)
+    run.ev.notes.extend(notes)
+    return emission, reason
+
+
+def _money_and_carbon(run: _Run, settings: EvaluationSettings) -> None:
     """The operating cost (the energy, the dosed carbon and the sludge, less
-    the digester's methane) and the energy's carbon footprint, when asked for."""
+    the digester's methane) and the carbon footprint of the energy and of the N₂O
+    stripped, when asked for."""
+    ev = run.ev
     wanted = settings.cost_factors is not None or settings.grid_factor is not None
     if wanted and not ev.energy:
         ev.notes.append("cost and carbon: they need the energy")
         return
-    sludge = ev.sludge.get("production", 0.0)
     if settings.grid_factor is not None:
-        ev.carbon = carbon_footprint(ev.energy["total"], grid_factor=settings.grid_factor)
+        # The energy was reported, so this run has every unit's state.
+        n2o, reason = _direct_n2o(cast(_SolvedRun, run))
+        ev.carbon = replace(
+            carbon_footprint(
+                ev.energy["total"], grid_factor=settings.grid_factor, n2o_emission=n2o
+            ),
+            n2o_reason=reason,
+        )
     if settings.cost_factors is not None:
         if settings.cost_factors.ghg_price and ev.carbon is None:
             ev.notes.append(
@@ -1156,7 +1283,8 @@ def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None
         ev.cost = operating_cost(
             energy_kwh_per_d=ev.energy["total"],
             carbon_kg_cod_per_d=ev.dosing.get("carbon", 0.0),
-            sludge_kg_tss_per_d=sludge,
+            # A hauler charges for what leaves, not for what the plant stores.
+            sludge_kg_tss_per_d=ev.sludge.get("wasted", 0.0),
             methane_kg_per_d=ev.digester.get("methane", 0.0),
             factors=settings.cost_factors,
             co2e_per_d=None if ev.carbon is None else ev.carbon.total_co2e,
@@ -1168,11 +1296,20 @@ def _check(run: _Run, limit: Limit) -> LimitResult:
     t, Q, values, unit, scale = _limit_series(
         run.plant, run.stream, run.t, run.params, limit, run.states
     )
-    low = negative_mean(limit_periods(t, Q, values, limit, load_scale=scale), limit)
+    periods = limit_periods(t, Q, values, limit, load_scale=scale)
+    named = f"limit on {limit.stream} {channel_name(limit.channel)}"
+    low = negative_mean(periods, limit)
     if low is not None:
         run.ev.notes.append(
-            f"limit on {limit.stream} {channel_name(limit.channel)}: not counted as met, because "
-            f"its mean is {f'{low:.4g} {unit}'.rstrip()} and a concentration cannot be negative"
+            f"{named}: not counted as met, because its mean is "
+            f"{f'{low:.4g} {unit}'.rstrip()} and a concentration cannot be negative"
+        )
+    sparse = sparse_periods(t, periods)
+    if sparse:
+        run.ev.notes.append(
+            f"{named}: {sparse} of its {len(periods.bounds)} periods hold fewer than two saved "
+            "times, so their means are drawn between saves outside them; save the solution "
+            "at least twice a period"
         )
     return check_limit(t, Q, values, limit, unit, load_scale=scale)
 
@@ -1239,21 +1376,27 @@ class LimitPeriods:
     series : numpy.ndarray
         The channel, or for a load limit the mass flow ``Q·C`` in the load's
         unit, ``(n_t,)``.
-    windows : list of numpy.ndarray
-        The indices of each whole period from the first time (one window of
-        every time without a period, or when the times are shorter than one).
+    bounds : numpy.ndarray
+        Each whole period's start and end from the first time, ``(n, 2)``
+        (one row from the first time to the last without a period, or when
+        the times are shorter than one).
     whole : bool
         Whether the times were taken whole because they are shorter than one
         period.
     means : numpy.ndarray
-        Each window's mean: flow-weighted for a concentration, plain for a load
-        and for the flow.
+        Each period's mean over the whole period, its edges included:
+        flow-weighted for a concentration, plain for a load and for the flow.
+    flowing : numpy.ndarray
+        Whether the stream flows in each period (its mean flow is above the
+        division guard): a concentration's mean over a period without flow
+        means nothing, and :func:`check_limit` leaves it out.
     """
 
     series: np.ndarray
-    windows: list
+    bounds: np.ndarray
     whole: bool
     means: np.ndarray
+    flowing: np.ndarray
 
 
 def limit_periods(t, Q, values, limit: Limit, *, load_scale=1.0) -> LimitPeriods:
@@ -1274,8 +1417,12 @@ def limit_periods(t, Q, values, limit: Limit, *, load_scale=1.0) -> LimitPeriods
     series = np.asarray(values, dtype=float)
     if limit.basis == "load":
         series = Q * series * load_scale
-    windows, whole = _periods(t, limit.period)
-    return LimitPeriods(series, windows, whole, _window_means(t, Q, series, windows, limit))
+    bounds, whole = _periods(t, limit.period)
+    by_period = limit.period is not None and not whole
+    weighted = limit.basis != "load" and channel_name(limit.channel) != FLOW
+    means = _period_means(t, Q, series, bounds, flow_weighted=weighted, by_period=by_period)
+    flow = _period_means(t, Q, Q, bounds, flow_weighted=False, by_period=by_period)
+    return LimitPeriods(series, bounds, whole, means, flow > EPS_Q)
 
 
 #: How far below zero a concentration's mean may be, as a fraction of its limit
@@ -1304,8 +1451,36 @@ def negative_mean(periods: LimitPeriods, limit: Limit) -> float | None:
     channel = limit.channel
     if not isinstance(channel, str) or is_measure_expression(channel) or channel in ("Q", "T"):
         return None
-    low = float(np.min(periods.means))
+    low = float(np.min(periods.means[periods.flowing], initial=np.inf))
     return low if low < -max(_NEGATIVE_TOLERANCE * abs(limit.max), 1e-6) else None
+
+
+def sparse_periods(t, periods: LimitPeriods) -> int:
+    """How many of a limit's periods hold fewer than two saved times.
+
+    A period's mean is taken over the whole period, the series drawn straight
+    between saves (:func:`limit_periods`). With fewer than two saves in it,
+    edges included, that mean is mostly the line between saves outside it, not
+    what the solution did inside (#2000).
+
+    Parameters
+    ----------
+    t : array-like
+        The saved times, ``(n_t,)``.
+    periods : LimitPeriods
+        The limit's periods (:func:`limit_periods`).
+
+    Returns
+    -------
+    int
+        The number of such periods.
+    """
+    t = np.asarray(t, dtype=float)
+    starts, ends = periods.bounds[:, 0], periods.bounds[:, 1]
+    # A save on an edge counts, whatever the rounding of the edge.
+    slack = 1e-9 * (ends - starts)
+    inside = np.searchsorted(t, ends + slack, side="right") - np.searchsorted(t, starts - slack)
+    return int(np.count_nonzero(inside < 2))
 
 
 def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -> LimitResult:
@@ -1331,24 +1506,42 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
     """
     t = np.asarray(t, dtype=float)
     periods = limit_periods(t, Q, values, limit, load_scale=load_scale)
-    series, windows, whole = periods.series, periods.windows, periods.whole
+    series, bounds, whole = periods.series, periods.bounds, periods.whole
+    # Only what is discharged is judged (#2083): a sample at no flow (an SBR's
+    # outlet between decants, a closed bypass) reads a stream that is not
+    # leaving, and a period without flow has no mean concentration (and a load
+    # of 0, never the worst). A stream that never flows discharged nothing:
+    # its limit is neither met nor exceeded.
+    discharging = np.asarray(Q, dtype=float) > EPS_Q
+    if not discharging.any():
+        return LimitResult(
+            limit=limit,
+            value=None,
+            unit="fraction" if limit.basis == "time_above" else unit,
+            passed=None,
+            margin=None,
+            worst_start=None,
+            periods=0 if whole else len(bounds),
+            time_over=None,
+        )
+    counted = np.flatnonzero(periods.flowing)
     if limit.basis == "time_above":
-        value, worst, unit = _fraction_over(t, series, limit.max), None, "fraction"
+        value, worst, unit = _fraction_over(t, series, limit.max, discharging), None, "fraction"
     elif limit.basis == "percentile":
         q = cast(float, limit.q)  # Limit refuses a percentile without q
         # Period means each stand for one equal period; samples for their spacing.
         if limit.period is None:
-            value = _time_percentile(t, series, q)
+            value = _time_percentile(t, series, q, discharging)
         else:
-            value = float(np.percentile(periods.means, q))
+            value = float(np.percentile(periods.means[counted], q))
         worst = None
     elif limit.basis == "max" and limit.period is None:
-        i = int(np.argmax(series))
+        i = int(np.argmax(np.where(discharging, series, -np.inf)))
         value, worst = float(series[i]), float(t[i])
     else:
-        i = int(np.argmax(periods.means))
-        value, worst = float(periods.means[i]), float(t[windows[i]][0])
-    bound = limit.allowed if limit.basis == "time_above" else limit.max
+        i = int(counted[np.argmax(periods.means[counted])])
+        value, worst = float(periods.means[i]), float(bounds[i, 0])
+    bound = limit.bound
     return LimitResult(
         limit=limit,
         value=value,
@@ -1356,39 +1549,66 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
         passed=value <= bound and negative_mean(periods, limit) is None,
         margin=bound - value,
         worst_start=worst,
-        periods=0 if whole else len(windows),
-        time_over=_fraction_over(t, series, limit.max),
+        periods=0 if whole else len(bounds),
+        time_over=_fraction_over(t, series, limit.max, discharging),
     )
 
 
-def _periods(t, period) -> tuple[list, bool]:
-    """The index arrays of each whole ``period`` from ``t[0]``, and whether the
-    window was taken whole instead (no period, or shorter than one)."""
+def _periods(t, period) -> tuple[np.ndarray, bool]:
+    """The start and end of each whole ``period`` from ``t[0]``, ``(n, 2)``,
+    and whether the window was taken whole instead (no period, or shorter than
+    one)."""
     if period is None:
-        return [np.arange(t.size)], False
+        return np.array([[t[0], t[-1]]]), False
     # A whole period count, robust to the rounding of a span that is an exact
     # multiple of the period (60 days of 30 computed as 1.9999999999).
     count = math.floor((t[-1] - t[0]) / period + 1e-9)
     if count == 0:
-        return [np.arange(t.size)], True
+        return np.array([[t[0], t[-1]]]), True
     starts = t[0] + period * np.arange(count)
-    return [np.flatnonzero((t >= s) & (t <= s + period)) for s in starts], False
+    return np.column_stack([starts, starts + period]), False
 
 
-def _window_means(t, Q, series, windows, limit: Limit) -> np.ndarray:
-    """Each window's mean: :func:`_mean_of` the channel, plain for a load
-    (already a mass flow)."""
-    means = []
-    for idx in windows:
-        if limit.basis == "load":
-            means.append(float(time_average(series[idx], t[idx])))
-            continue
-        means.append(_mean_of(channel_name(limit.channel), t[idx], Q[idx], series[idx]))
-    return np.asarray(means)
+def _period_means(t, Q, series, bounds, *, flow_weighted: bool, by_period: bool) -> np.ndarray:
+    """Each period's mean: flow-weighted (a concentration), or plain (a load,
+    already a mass flow, or the flow itself).
+
+    The whole window (``by_period`` false) is the trapezoid average of every
+    save. A period is the same average over the period alone: the integral,
+    between its edges, of the series the trapezoid rule integrates (linear
+    between saves), so an edge without a save is interpolated and the periods
+    add up to the whole window.
+    """
+    if not by_period:
+        if not flow_weighted:
+            return np.asarray([float(time_average(series, t))])
+        flow, mass = float(time_average(Q, t)), float(time_average(Q * series, t))
+        return np.asarray([mass / (flow + EPS_Q)])
+    starts, ends = bounds[:, 0], bounds[:, 1]
+    span = ends - starts
+
+    def mean(y):
+        return (_trapezoid_integral_to(t, y, ends) - _trapezoid_integral_to(t, y, starts)) / span
+
+    if not flow_weighted:
+        return mean(series)
+    return mean(Q * series) / (mean(Q) + EPS_Q)
 
 
-def _time_percentile(t, series, q: float) -> float:
-    """The ``q``-th percentile of ``series`` over time.
+def _trapezoid_integral_to(t, y, x) -> np.ndarray:
+    """The integral from ``t[0]`` to each ``x`` of ``y`` linear between the
+    saves ``t`` (the series the trapezoid rule integrates); ``x`` within
+    ``[t[0], t[-1]]`` up to rounding."""
+    t, y = np.asarray(t, dtype=float), np.asarray(y, dtype=float)
+    to_save = np.concatenate([[0.0], np.cumsum(np.diff(t) * (y[1:] + y[:-1]) / 2.0)])
+    i = np.clip(np.searchsorted(t, x, side="right") - 1, 0, t.size - 2)
+    at_x = np.interp(x, t, y)
+    return to_save[i] + (x - t[i]) * (y[i] + at_x) / 2.0
+
+
+def _time_percentile(t, series, q: float, counted) -> float:
+    """The ``q``-th percentile of ``series`` over time, of the samples
+    ``counted`` (a mask: those discharged).
 
     Each sample is weighted by the time it stands for (half the gap to each
     neighbour, the whole gap at either end), and the percentile interpolates
@@ -1405,6 +1625,9 @@ def _time_percentile(t, series, q: float) -> float:
     weights = np.empty(series.size)
     weights[0], weights[-1] = gaps[0], gaps[-1]
     weights[1:-1] = 0.5 * (gaps[:-1] + gaps[1:])
+    series, weights = series[counted], weights[counted]
+    if series.size == 1:
+        return float(series[0])
     order = np.argsort(series, kind="stable")
     values, w = series[order], weights[order]
     cumulative = np.cumsum(w)
@@ -1412,6 +1635,10 @@ def _time_percentile(t, series, q: float) -> float:
     return float(np.interp(q / 100.0, positions, values))
 
 
-def _fraction_over(t, series, bound: float) -> float:
-    """The fraction of the time ``series`` is over ``bound``."""
-    return float(time_average((series > bound).astype(float), t))
+def _fraction_over(t, series, bound: float, counted) -> float:
+    """The fraction of the time ``counted`` (the discharge, as a mask of the
+    samples) that ``series`` is over ``bound``."""
+    over = (series > bound) & counted
+    return float(time_average(over.astype(float), t)) / float(
+        time_average(counted.astype(float), t)
+    )

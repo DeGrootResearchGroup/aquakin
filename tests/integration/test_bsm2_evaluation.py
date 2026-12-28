@@ -12,6 +12,7 @@ import jax.numpy as jnp
 import pytest
 
 import aquakin
+from aquakin.plant.aeration_system import AerationSystem, required_airflow
 from aquakin.plant.bsm import (
     BSM2Evaluation,
     bsm2_constant_influent,
@@ -20,6 +21,7 @@ from aquakin.plant.bsm import (
     build_bsm2,
     evaluate_bsm2,
 )
+from aquakin.plant.mixer import MixerUnit
 from aquakin.plant.results import PlantSolution
 
 
@@ -607,6 +609,9 @@ def test_bsm2_wrapper_on_held_states_scores_the_bypass_and_its_cost_index(bsm2_a
 
     plant = build_bsm2(bsm2_asm1, adm1, bypass=InfluentBypass(threshold=10000.0))
     plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1, T=BSM2_CONSTANT_INFLUENT_T))
+    # A unit of the user's on the way out.
+    plant.add_unit(MixerUnit("outfall", ["in"], bsm2_asm1))
+    plant.connect("effluent_mix.out", "outfall.in")
     params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
     t = jnp.asarray([0.0, 0.5, 1.0])
@@ -638,3 +643,81 @@ def test_bsm2_wrapper_on_held_states_scores_the_bypass_and_its_cost_index(bsm2_a
     load = jnp.trapezoid(bod_load(treated, 0.25) + bod_load(bypassed, 0.65), t)
     flow = jnp.trapezoid(treated.Q + bypassed.Q, t)
     assert ev.effluent["BOD"] == pytest.approx(float(load / flow), rel=1e-10)
+
+    # The same water further on is scored the same.
+    further = evaluate_bsm2(plant, sol, params, effluent_port="outfall.out")
+    assert further.effluent["BOD"] == pytest.approx(ev.effluent["BOD"], rel=1e-12)
+    assert further.eqi == pytest.approx(ev.eqi, rel=1e-12)
+
+    # A named port is scored as the stream it is: the treated overflow alone holds
+    # no bypassed sewage, and the bypass alone is all sewage.
+    weights = {"COD": 1.0, "BOD": 2.0, "TSS": 2.0, "TKN": 30.0, "SNO": 10.0}
+    for port, stream, factor in (("settler.overflow", treated, 0.25), ("bypass_split.bypass", bypassed, 0.65)):
+        alone = evaluate_bsm2(plant, sol, params, effluent_port=port)
+        flow = jnp.trapezoid(stream.Q, t)
+        bod = float(jnp.trapezoid(bod_load(stream, factor), t) / flow)
+        # The averages take each interval's mean flow times its mean concentration, not
+        # the trapezoid of the product: 1e-8 apart where both change by about 1 %.
+        assert alone.effluent["BOD"] == pytest.approx(bod, rel=1e-6)
+        load = sum(w * alone.effluent[k] for k, w in weights.items()) * float(flow) * 1e-3
+        assert alone.eqi == pytest.approx(load, rel=1e-6)
+
+
+def test_the_bypassed_flow_is_followed_through_the_plants_connections():
+    """What a port carries comes from the wiring, not its name: a storm tank on the
+    bypass holds bypassed water only, and the treated overflow holds none."""
+    from types import SimpleNamespace
+
+    from aquakin.plant.bsm.evaluation import _carries
+
+    def link(from_unit, from_port, to_unit):
+        return SimpleNamespace(from_unit=from_unit, from_port=from_port, to_unit=to_unit)
+
+    plant = SimpleNamespace(connections=[
+        link(None, "feed", "bypass_split"),
+        link("bypass_split", "to_plant", "settler"),
+        link("bypass_split", "bypass", "storm_tank"),
+        link("storm_tank", "out", "effluent_mix"),
+        link("settler", "overflow", "effluent_mix"),
+        link("effluent_mix", "out", "outfall"),
+    ])
+    carried = {
+        port: [_carries(plant, port, source) for source in ("settler.overflow", "bypass_split.bypass")]
+        for port in ("settler.overflow", "bypass_split.bypass", "storm_tank.out", "effluent_mix.out", "outfall.out", "bypass_split.to_plant")
+    }
+    assert carried == {
+        "settler.overflow": [True, False],
+        "bypass_split.bypass": [False, True],
+        "storm_tank.out": [False, True],
+        "effluent_mix.out": [True, True],
+        "outfall.out": [True, True],
+        "bypass_split.to_plant": [False, False],
+    }
+
+
+def test_the_settings_given_reach_the_bsm2_evaluation(bsm2_asm1, adm1):
+    """On a held state whose streams carry no temperature: the aeration energy is
+    proportional to the oxygen saturation given, the heating to the digester's
+    35 degC less the feed temperature given, and a blower design gives an air
+    flow, with its own energy in the correlation's place."""
+    plant = build_bsm2(bsm2_asm1, adm1)
+    plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1))
+    params = bsm2_parameters(bsm2_asm1, adm1)
+    y0 = bsm2_warm_start(plant)
+    held = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y0]), plant=plant, params=params)
+
+    default = evaluate_bsm2(plant, held, params)
+    assert default.air_flow is None
+    other = evaluate_bsm2(plant, held, params, do_saturation=9.0, digester_feed_T_C=25.0)
+    assert other.aeration_energy == pytest.approx(default.aeration_energy * 9.0 / 8.0, rel=1e-12)
+    assert other.heating_energy == pytest.approx(default.heating_energy * (35.0 - 25.0) / (35.0 - 15.0), rel=1e-9)
+
+    system = AerationSystem(depth=4.0)
+    blown = evaluate_bsm2(plant, held, params, aeration_system=system)
+    air = sum(
+        float(required_airflow(plant.units[n].oxygen_kla(), plant.units[n].volume, system))
+        for n in default.aerated_tanks
+    )
+    assert blown.air_flow == pytest.approx(air, rel=1e-9)
+    assert blown.oci - default.oci == pytest.approx(blown.aeration_energy - default.aeration_energy, rel=1e-6)
+    assert blown.aeration_energy != pytest.approx(default.aeration_energy, rel=1e-3)

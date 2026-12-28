@@ -515,3 +515,64 @@ def test_the_relaxed_gradient_beside_an_undetermined_nuisance(criterion):
     h = 1e-4
     slopes = [(value(w + h * e) - value(w - h * e)) / (2.0 * h) for e in np.eye(6)]
     np.testing.assert_allclose(grad, slopes, rtol=1e-6, atol=1e-9)
+
+
+@pytest.mark.parametrize("method", ["auto", "exchange", "greedy"])
+@pytest.mark.parametrize("unit", [1.0, 3600.0, 1e6])
+def test_the_design_does_not_depend_on_a_parameters_unit(unit, method):
+    """Two samples of ``A0 exp(-k t)``, ``k`` untransformed in 1/h, 1/min, 1/s and
+    smaller: a unit adds a constant to ``log det F``, so the pair is the best of all
+    in every one (#2081: at 1/s "exhaustive" returned one with 0.30 of its efficiency)."""
+    t = np.array([1.0, 2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0])
+    y = np.exp(-0.05 * t)
+    J = np.stack([y, -t * y * unit], axis=1)  # A0 = 1, k per 1/unit h
+    F = np.einsum("ci,cj->cij", J, J)
+    pairs = list(itertools.combinations(range(len(t)), 2))
+    best = max(pairs, key=lambda p: np.linalg.slogdet(F[list(p)].sum(axis=0) / unit)[1])
+    res = design_from_candidates(F, budget=2, criterion="D", method=method, max_repeats=1)
+    chosen = tuple(int(i) for i in np.flatnonzero(res.counts))
+    if method == "greedy":  # adds the best second sample to the best first
+        chosen_in_hours = design_from_candidates(
+            F / np.outer([1.0, unit], [1.0, unit]), budget=2, method=method, max_repeats=1
+        )
+        np.testing.assert_array_equal(res.counts, chosen_in_hours.counts)
+    else:
+        assert chosen == best
+
+
+@pytest.mark.parametrize("criterion", ["D", "A", "E", "modified_E"])
+def test_exhaustive_is_the_best_design_when_the_information_differs_in_size(criterion):
+    """Against listing every design, with parameters 1e4 apart in size and no
+    information in hand."""
+    rng = np.random.default_rng(3)
+    for _ in range(3):
+        J = rng.standard_normal((7, 2)) * [1.0, 1e4]
+        F = np.einsum("ci,cj->cij", J, J)
+        sign = -1.0 if criterion in ("A", "modified_E") else 1.0
+        best = max(
+            sign * design_criterion(F[list(c)].sum(axis=0), criterion)
+            for c in itertools.combinations(range(7), 3)
+        )
+        res = design_from_candidates(F, budget=3, criterion=criterion, max_repeats=1)
+        assert res.method == "exhaustive"
+        if criterion == "modified_E":  # a design of two samples may be better still
+            assert res.value <= -best * (1.0 + 1e-9)
+        else:
+            assert sign * res.value == pytest.approx(best, rel=1e-9)
+
+
+def test_greedy_under_a_starts_from_what_the_designs_tell():
+    """Until a design determines the parameters, the trace of the inverse on the
+    ridge is ruled by the ridge: greedy under A then picked its first candidates by
+    the direction still missing, and ended with as little as 0.004 of the best design's
+    efficiency on such pools. Against listing every design of three samples."""
+    rng = np.random.default_rng(7)
+    efficiency = []
+    for _ in range(6):
+        J = rng.standard_normal((7, 3)) * 10.0 ** rng.uniform(-1.0, 1.0, (7, 1))
+        F = np.einsum("ci,cj->cij", J, J)
+        kw = dict(budget=3, criterion="A", max_repeats=1)
+        best = design_from_candidates(F, **kw)
+        assert best.method == "exhaustive"
+        efficiency.append(best.value / design_from_candidates(F, method="greedy", **kw).value)
+    assert np.mean(efficiency) > 0.9 and min(efficiency) > 0.75

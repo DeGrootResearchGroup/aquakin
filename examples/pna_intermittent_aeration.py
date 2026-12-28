@@ -16,15 +16,11 @@ clock ``t``, published as the signal the tank reads as its kLa:
 of every period ``P`` and 0 for the rest.
 
 Two cycles with the same time-averaged kLa (4/d, the continuous value), each run
-120 days, show what the cycle has to respect:
-
-* kLa 16/d for a quarter of each hour removes about 80 % of the nitrogen, where
-  the continuous tank removed under 10 %.
-* kLa 40/d for a tenth of each hour removes almost none. The AOB only grow
-  while the air is on, and in pulses that short they no longer outgrow their
-  wastage, so too little nitrite is made and ammonium passes through. The
-  washout is slow: after one month this cycle still removes as much as the
-  other.
+120 days, show what matters: kLa 16/d for a quarter of each hour and kLa 40/d
+for a tenth of it both remove about 90 % of the nitrogen, where the continuous
+tank removed 10 %. The oxygen the AOB receive is about the same in all three. What the
+cycle adds is the time without oxygen, in which the anammox work. The shorter,
+stronger pulses reach a higher oxygen peak and leave a little more ammonium.
 """
 import jax.numpy as jnp
 import numpy as np
@@ -112,11 +108,13 @@ report("continuous, kLa 4/d", last_day(continuous, startup))
 
 # Then 120 days of each cycle from that state. The tank's state is the same
 # whatever drives its aeration (the controller is stateless), so the start-up
-# state seeds the cycling plant directly.
+# state seeds the cycling plant directly. The last day is saved every 1.5 min, so
+# that the oxygen of a 6 min pulse is seen.
 for kla_on, on in ((16.0, 0.25), (40.0, 0.10)):
     plant = build((kla_on, on))
     sol = plant.solve(
-        t_span=(0.0, 120.0), t_eval=jnp.linspace(119.0, 120.0, 97), y0=warm,
+        t_span=(0.0, 120.0), t_eval=jnp.linspace(119.0, 120.0, 961),
+        y0=warm,
         integrator=aquakin.IntegratorConfig(max_steps=2_000_000),
     )
     report(f"kLa {kla_on:.0f}/d, {100 * on:.0f} % of each hour", last_day(plant, sol))

@@ -536,6 +536,26 @@ def test_steady_scenarios_refuse_an_evaluation_in_time_when_read(tmp_path, setti
         load_study(folder)
 
 
+def test_scenarios_give_the_prices_their_costs_used_once(project):
+    folder = _study(
+        project,
+        "priced",
+        {
+            "kind": "scenarios",
+            "scenarios": {"base": {}, "aerated": {"tank.kla": HIGH_KLA}},
+            "costs": {"energy_price": 0.12, "currency": "CAD"},
+            **SAVED,
+        },
+    )
+    run_study(folder)
+    results = study_results(folder)
+    prices = results["prices"]
+    assert prices["energy_price"] == {"value": 0.12, "unit": "CAD/kWh", "default": False}
+    assert prices["sludge_disposal_price"]["default"] is True
+    # The comparison is of figures: a price is not one.
+    assert not [c for c in results["comparison"]["base"] if "price" in c]
+
+
 def test_an_evaluation_refused_for_the_runs_fails_the_study(project):
     """A limit on a stream the runs did not save fails the study, naming the
     scenario: the same settings would refuse every run."""
@@ -613,6 +633,25 @@ def test_a_steady_sweep_charts_a_limit_with_its_value(project):
     assert spec.series[0].y == (by_kla[KLA], by_kla[HIGH_KLA])
     with pytest.raises(KeyError, match=r"the sweep has no figure 'effluent\.XX': its figures are"):
         chart_specs(folder, channels=["effluent.XX"])
+
+
+def test_a_sweep_charts_a_time_above_limit_at_the_fraction_it_allows(project):
+    """The figure is the fraction of the time over ``max``, so its line is
+    ``allowed``: the COD is always above 1 g/m³, so both runs fail and both
+    points lie above the line (drawn at ``max`` they lay under it)."""
+    from aquakin.core.charts import summarize
+    from aquakin.study.charts import chart_specs
+
+    limit = {"stream": "effluent", "channel": "COD", "max": 1.0, "basis": "time_above", "allowed": 0.25}
+    study = {"kind": "scenarios", "sweep": {"tank.kla": [KLA, HIGH_KLA]}, "time": TIME, **SAVED}
+    folder = _study(project, "time-above-sweep", {**study, "limits": [limit]})
+    run_study(folder)
+    table = read_table(folder / "results" / "comparison.csv")
+    assert table["limit_1"] == [1.0, 1.0] and table["limit_1.passed"] == ["false", "false"]
+    ((_, spec),) = chart_specs(folder, channels=["limit_1"])
+    assert [(r.value, r.label) for r in spec.references] == [(0.25, "limit")]
+    assert spec.y.unit == "fraction"
+    assert "limit 0.2500: limit_1 above it at 2 of 2 points" in summarize(spec)
 
 
 def test_named_scenarios_chart_nothing_without_a_stream_and_refuse_half_a_request(steady, swept):

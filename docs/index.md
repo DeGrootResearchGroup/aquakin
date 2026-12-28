@@ -68,8 +68,11 @@ sol = reactor.solve(
     t_eval=jnp.linspace(0.0, 600.0, 121),
 )
 print(f"[BrO3-] at 10 min: {float(sol.C_named('BrO3-')[-1]):.3g} mol/L")
-# [BrO3-] at 10 min: 5.7e-07 mol/L
+# [BrO3-] at 10 min: 4.7e-07 mol/L
 ```
+
+% invisible-code-block: python
+%     assert f"{float(sol.C_named('BrO3-')[-1]):.3g}" == "4.7e-07"
 
 [Getting started](getting_started.md) walks through each of these steps.
 

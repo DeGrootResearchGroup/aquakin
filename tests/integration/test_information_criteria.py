@@ -14,6 +14,7 @@ differ from the hand value by up to ``PRED_ERR * sum(|r| / s**2)``, which is
 what :func:`_gauss_loglik` returns as its tolerance.
 """
 
+import dataclasses
 import math
 import warnings
 
@@ -273,6 +274,42 @@ def test_compare_models_aic_table(known_fit, shared_decay_reactor, data):
         assert table.delta[name] == pytest.approx(values[name] - values[best], abs=1e-12)
         assert table.weights[name] == pytest.approx(raw[name] / sum(raw.values()), rel=1e-12)
     assert table.log_likelihood["known"] == known_fit.log_likelihood
+
+
+def _counted(fit, log_likelihood, k, n):
+    """``fit`` carrying another log-likelihood and other counts."""
+    return dataclasses.replace(fit, log_likelihood=log_likelihood, n_estimated=k, n_observations=n)
+
+
+def test_the_criteria_of_several_parameters(known_fit):
+    """log L = -10 with k = 3 and n = 10: AIC = 6 + 20, AICc adds
+    2 * 3 * 4 / 6 = 4 (Burnham and Anderson 2002), BIC = 3 ln 10 + 20. AICc is
+    defined down to n = k + 2, where the correction is 2 k (k + 1)."""
+    fit = _counted(known_fit, -10.0, 3, 10)
+    assert aquakin.aic(fit) == pytest.approx(26.0, rel=1e-12)
+    assert aquakin.aicc(fit) == pytest.approx(30.0, rel=1e-12)
+    assert aquakin.bic(fit) == pytest.approx(3.0 * math.log(10.0) + 20.0, rel=1e-12)
+    assert aquakin.aicc(_counted(known_fit, -10.0, 3, 5)) == pytest.approx(26.0 + 24.0, rel=1e-12)
+    with pytest.raises(ValueError, match="AICc is undefined for 4 observations and 3 estimated"):
+        aquakin.aicc(_counted(known_fit, -10.0, 3, 4))
+
+
+def test_the_criteria_can_rank_the_same_fits_differently(known_fit):
+    """Three fits to 1000 points, log L = -100, -96.5 and -99.5 with k = 1, 3
+    and 2: AIC (202, 199, 203) prefers the second, BIC, whose ln 1000 = 6.9 per
+    parameter outweighs its gain, the first. The names are in neither order."""
+    fits = {
+        "b": _counted(known_fit, -100.0, 1, 1000),
+        "c": _counted(known_fit, -96.5, 3, 1000),
+        "a": _counted(known_fit, -99.5, 2, 1000),
+    }
+    by_aic = aquakin.compare_models(fits)
+    assert by_aic.names == ["c", "b", "a"]
+    assert [by_aic.delta[n] for n in "cba"] == pytest.approx([0.0, 3.0, 4.0], rel=1e-12)
+    assert by_aic.weights["b"] / by_aic.weights["c"] == pytest.approx(math.exp(-1.5), rel=1e-12)
+    assert sum(by_aic.weights.values()) == pytest.approx(1.0, rel=1e-12)
+    assert by_aic.n_estimated == {"c": 3, "b": 1, "a": 2}
+    assert aquakin.compare_models(fits, criterion="bic").names == ["b", "a", "c"]
 
 
 def test_mse_fit_is_refused_and_the_advice_works(shared_decay_reactor, data):

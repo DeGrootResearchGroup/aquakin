@@ -58,7 +58,13 @@ from aquakin.core.phases import PHASES, phase_from_name
 from aquakin.core.stoich_resolve import is_auto
 from aquakin.plant.catalog import load_model_file
 from aquakin.plant.derived_models import DerivedModel, derived_models, derived_references
-from aquakin.plant.model_errors import _compiled_text, _error, _load_errors, _solid_factors
+from aquakin.plant.model_errors import (
+    _compiled_text,
+    _error,
+    _load_errors,
+    _solid_factors,
+    parameter_set_errors,
+)
 from aquakin.plant.model_sets import available_sets, load_with_set, petersen_document
 from aquakin.plant.spec import (
     SpecError,
@@ -1162,9 +1168,10 @@ def save_model_edits(
     checked, so nothing is written unless all of it can be; the flowsheet is
     then written with :func:`~aquakin.plant.spec.write_spec` (the model's new
     sha256 recorded), and the model file is put back as it was if that fails.
-    An edited value of a parameter the flowsheet has its own value for
-    (``parameters`` on its ``models:`` entry) becomes that value too, so the
-    plant runs the edit.
+    An edited value of a parameter that the flowsheet has its own value for, or
+    that its published parameter set gives, is written to the flowsheet's own
+    values too (``parameters`` on its ``models:`` entry), which go on top of
+    both, so the plant runs the edit.
 
     Every place the flowsheet names a species the edits remove, or is affected
     by one they add, is reported (:mod:`aquakin.plant.species_references`): a
@@ -1211,7 +1218,8 @@ def save_model_edits(
     Raises
     ------
     ModelEditError
-        If the edits do not make a valid model.
+        If the edits do not make a valid model, or not one the flowsheet can load
+        with its parameter set.
     SpeciesReferenceError
         If a reference blocks the save (never on a dry run).
     SpecError
@@ -1247,13 +1255,13 @@ class ModelSave:
         The planned writes (:func:`~aquakin.plant.spec._check_writes`'s form).
     parameters : dict or None
         The plant's defaults for the model, which follow it to its new name,
-        with the edited value of each parameter an edit gives one.
+        with the edited value of each parameter an edit gives one, and of each
+        its parameter set gives.
     parameter_set : str or None
         The published parameter set the flowsheet loads the model with, which
         follows it likewise: the edited model extends the one it was for.
     warning : str or None
-        What the save loses: a project model's comments, or an edited value
-        that the flowsheet's parameter set replaces.
+        What the save loses: a project model's comments.
     references : list of dict
         Where the flowsheet names a species the edits add or remove
         (:func:`~aquakin.plant.species_references.species_references`), and
@@ -1336,7 +1344,10 @@ def plan_model_save(
                 f"again to edit what it holds now"
             )
         name, dest, model_path, original = model, src, src, src
+    pset = ref.get("parameter_set")
     text, errors = _edit_errors(model, model_path, edits, name, dest)
+    if not errors and pset is not None:
+        errors = parameter_set_errors(text, str(dest), dest.parent, pset)
     if errors:
         raise ModelEditError(errors)
     content = text.encode()
@@ -1364,16 +1375,10 @@ def plan_model_save(
     if original is not None and has_comments(read_yaml_text(original)):
         shown = _within(original, folder) or original
         warning = f"Comments in {shown.as_posix()} will not be kept when it is saved."
-    pset = ref.get("parameter_set")
     own = ref.get("parameters") or {}
     values = _edited_values(edits)
-    replaced = _values_a_set_replaces(model, model_path, [n for n in values if n not in own], pset)
-    if replaced:
-        lost = (
-            f"The flowsheet loads the model with the parameter set '{pset}', which gives "
-            f"{', '.join(replaced)} its own value; the edited value will not be used there."
-        )
-        warning = lost if warning is None else f"{warning} {lost}"
+    given = _values_a_set_gives(model, model_path, [n for n in values if n not in own], pset)
+    edited = {n: value for n, value in values.items() if n in own or n in given}
     return ModelSave(
         spec,
         path,
@@ -1382,7 +1387,7 @@ def plan_model_save(
         name,
         dest,
         writes,
-        {name: values.get(name, value) for name, value in own.items()} or None,
+        {**own, **edited} or None,
         pset,
         warning,
         references,
@@ -1405,8 +1410,9 @@ def _edited_values(edits: dict) -> dict[str, float]:
     }
 
 
-def _values_a_set_replaces(model: str, path, edited: list[str], pset: str | None) -> list[str]:
-    """The parameters of ``edited`` whose value the published set ``pset`` replaces."""
+def _values_a_set_gives(model: str, path, edited: list[str], pset: str | None) -> list[str]:
+    """The parameters of ``edited`` that the published set ``pset`` gives a value,
+    which would replace the one in the model's file."""
     if pset is None or not edited:
         return []
     loaded = load_with_set(model, path, pset)

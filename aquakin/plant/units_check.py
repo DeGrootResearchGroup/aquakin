@@ -138,6 +138,21 @@ def time_unit_errors(plant: Plant) -> list:
     ]
 
 
+def _two_clock_warnings(plant: Plant) -> list:
+    """The kinetic models whose rates are on more than one time unit: no one
+    conversion to the plant's clock is right for them."""
+    return [
+        PlantUnitIssue(
+            "warning",
+            f"model '{net.name}'",
+            f"its rate constants are on different time units ({', '.join(sorted(clocks))}), so "
+            "its rates are taken to be per the plant's time unit; write them all on one.",
+        )
+        for net in plant._ordered_models()
+        if len(clocks := rate_clocks(net)[0]) > 1
+    ]
+
+
 def _model_time_warnings(plant: Plant) -> list:
     """What keeps a kinetic model's time unit from being known, or from being
     known for every rate."""
@@ -153,11 +168,6 @@ def _model_time_warnings(plant: Plant) -> list:
                 f"are taken to be per {taken}; write the unit another way, such as '1/d' for "
                 "a rate constant or '-' for a pure number."
             )
-        elif len(clocks) > 1:
-            detail = (
-                f"its rate constants are on different time units ({', '.join(sorted(clocks))}), so "
-                "its rates are taken to be per the plant's time unit; write them all on one."
-            )
         elif not clocks:
             detail = (
                 "its time unit cannot be inferred from its parameter units, so its rates are "
@@ -166,7 +176,7 @@ def _model_time_warnings(plant: Plant) -> list:
         else:
             continue
         issues.append(PlantUnitIssue("warning", f"model '{net.name}'", detail))
-    return issues
+    return issues + _two_clock_warnings(plant)
 
 
 def _model_temperature_warnings(plant: Plant) -> list:
@@ -220,20 +230,24 @@ def _unit_advisories(plant: Plant) -> list:
 
 
 def warn_unit_advisories(plant: Plant) -> None:
-    """Warn of each unit setting read unconverted by a rule a user can trip.
+    """Warn of each value a unit reads unconverted, and of each model whose rates
+    are on more than one time unit, so a solve does not run on them in silence.
 
-    The advisories :meth:`Plant.check_units` reports
-    (:class:`~aquakin.plant.units.UnitsAdvisoryUnit`), raised as a
-    ``UserWarning`` so a solve does not run on them in silence: a Takács
-    settler whose own ``settling_params`` switch off the conversion of every
-    settling parameter, say.
+    The findings of :meth:`Plant.check_units` raised as a ``UserWarning``: the
+    advisories (:class:`~aquakin.plant.units.UnitsAdvisoryUnit`: a Takács settler
+    whose own ``settling_params`` switch off the conversion of every settling
+    parameter, say), rates in ``1/d`` beside a flow in ``m3/h``, and the species a
+    unit's internals take in another unit than the model declares
+    (:class:`~aquakin.plant.units.AssumedUnits`: solids in moles, which a settler
+    or thickener reads as if in ``g/m3``).
 
     Parameters
     ----------
     plant : Plant
         The plant about to be solved, on its clock.
     """
-    for issue in _unit_advisories(plant):
+    findings = _two_clock_warnings(plant) + _unit_species_issues(plant) + _unit_advisories(plant)
+    for issue in findings:
         warnings.warn(
             f"Plant '{plant.name}', {issue.where}: {issue.detail} "
             "(plant.check_units() lists every such finding)",

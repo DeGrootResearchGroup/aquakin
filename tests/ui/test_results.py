@@ -300,7 +300,7 @@ def test_an_evaluation_shows_its_limits_effluent_and_figures_with_their_units():
     view = analysis_view({"kind": "evaluate", "evaluation": evaluation, "table": table})
     assert view["lines"] == [
         "Evaluated from 7.000 to 14.00 d.",
-        "1 of 2 limits were not met.",
+        "1 of 2 limits judged were not met.",
         "Left out: effluent TP: the model 'asm1' does not give it",
     ]
     effluent, limits, energy, cost = view["tables"]
@@ -318,6 +318,18 @@ def test_an_evaluation_shows_its_limits_effluent_and_figures_with_their_units():
     assert met["lines"][1] == "Every limit was met."
     bare = analysis_view({"kind": "evaluate", "evaluation": {"window": [0.0, 0.0]}})
     assert bare == {"lines": ["Evaluated from 0 to 0."], "tables": [], "charts": []}
+
+
+def test_an_evaluation_says_why_the_n2o_is_not_counted():
+    from aquakin_ui.results import analysis_view
+
+    def lines(carbon):
+        return analysis_view({"kind": "evaluate", "evaluation": {"carbon": carbon}})["lines"]
+
+    told = "Direct N2O not counted: the model makes no N2O."
+    assert told in lines({"direct_n2o": None, "n2o_reason": "the model makes no N2O"})
+    counted = lines({"direct_n2o": 1.0, "n2o_reason": ""})
+    assert not any("N2O" in line for line in counted)
 
 
 def test_scenarios_show_each_runs_parameters_and_whether_it_ran():
@@ -405,6 +417,47 @@ def test_the_scenarios_comparison_is_a_row_per_figure_and_counts_the_compliant_r
     assert view["lines"] == ["2 of 3 scenarios ran, each the steady state."]
 
 
+PRICES = {
+    "energy_price": {"value": 0.12, "unit": "CAD/kWh", "default": False},
+    "sludge_disposal_price": {"value": 0.35, "unit": "CAD/kg_TSS", "default": True},
+}
+
+
+@pytest.mark.parametrize(
+    "results",
+    [
+        {"kind": "evaluate", "evaluation": {"window": [0.0, 0.0], "cost": {"prices": PRICES}}},
+        {"kind": "scenarios", "prices": PRICES},
+    ],
+    ids=["evaluate", "scenarios"],
+)
+def test_the_prices_of_a_cost_are_shown_with_which_were_not_given(results):
+    from aquakin.plant.cost import DEFAULT_PRICES_NOTE
+    from aquakin_ui.results import analysis_view
+
+    view = analysis_view(results)
+    assert view["tables"][-1] == {
+        "title": "Prices used",
+        "columns": ["price", "value", "unit", "source"],
+        "rows": [
+            ["energy_price", "0.1200", "CAD/kWh", "given"],
+            ["sludge_disposal_price", "0.3500", "CAD/kg_TSS", "default"],
+        ],
+    }
+    # The editor cannot import aquakin, so it holds its own copy of the sentence.
+    assert view["lines"][-1] == DEFAULT_PRICES_NOTE
+
+
+def test_prices_that_were_all_given_need_no_note():
+    from aquakin_ui.results import analysis_view
+
+    given = {"energy_price": PRICES["energy_price"]}
+    view = analysis_view(
+        {"kind": "evaluate", "evaluation": {"window": [0.0, 0.0], "cost": {"prices": given}}}
+    )
+    assert view["tables"][-1]["title"] == "Prices used" and len(view["lines"]) == 1
+
+
 def test_a_runs_warnings_read_as_lines_naming_their_scenarios():
     from aquakin_ui.results import warning_heading, warning_lines
 
@@ -433,3 +486,47 @@ def test_the_scenarios_that_failed_a_limit_are_named():
     assert unmet_limits({"comparison": comparison}) == "A limit was not met by: low, high."
     assert unmet_limits({"comparison": {"base": {"tank.kla": 1.0}}}) == ""
     assert unmet_limits({}) == ""
+
+
+def test_a_limit_on_a_stream_that_discharged_nothing_is_neither_met_nor_exceeded():
+    """``compliance.csv`` writes ``no discharge`` for a limit on a stream that
+    never flowed (#2083): the view counts only the limits judged, and says
+    which were not, rather than calling every limit met."""
+    from aquakin.study.common import NO_DISCHARGE as WRITTEN
+    from aquakin_ui.results import NO_DISCHARGE, analysis_view
+
+    assert NO_DISCHARGE == WRITTEN
+    table = {
+        "stream": ["effluent", "bypass"], "channel": ["TN", "TSS"], "basis": ["mean", "max"],
+        "max": [10.0, 50.0], "value": [9.5, None], "unit": ["g_N/m³", "g/m³"],
+        "passed": ["true", NO_DISCHARGE], "margin": [0.5, None],
+    }  # fmt: skip
+    evaluation = {"window": [0.0, 1.0], "time_unit": "d"}
+    view = analysis_view({"kind": "evaluate", "evaluation": evaluation, "table": table})
+    assert view["lines"][1:] == [
+        "Every limit judged (1) was met.",
+        "1 of 2 limits are on a stream that discharged nothing in the window: neither met nor exceeded.",
+    ]
+    (limits,) = view["tables"]
+    assert limits["rows"][1][-2:] == [NO_DISCHARGE, NO_VALUE]
+    dry = {**table, "passed": [NO_DISCHARGE, NO_DISCHARGE]}
+    only = analysis_view({"kind": "evaluate", "evaluation": evaluation, "table": dry})
+    assert only["lines"][1:] == [
+        "2 of 2 limits are on a stream that discharged nothing in the window: neither met nor exceeded."
+    ]
+
+
+def test_a_scenario_whose_limits_were_all_dry_is_not_counted_as_met():
+    """A scenario whose every limit is on a stream that discharged nothing
+    writes ``compliant`` as ``no discharge`` (#2083): it met nothing, so the
+    view says so apart from the runs that met every limit."""
+    from aquakin_ui.results import NO_DISCHARGE, analysis_view
+
+    record = {n: {"outcome": "finished", "parameters": {}} for n in ("base", "closed", "high")}
+    comparison = {"base": {"compliant": "true"}, "closed": {"compliant": NO_DISCHARGE},
+                  "high": {"compliant": "false"}}  # fmt: skip
+    view = analysis_view({"kind": "scenarios", "steady": True, "scenarios": record, "comparison": comparison})
+    assert view["lines"][1:3] == [
+        "1 of 3 met every limit.",
+        "1 of 3 discharged nothing on the streams their limits are on: neither met nor exceeded.",
+    ]

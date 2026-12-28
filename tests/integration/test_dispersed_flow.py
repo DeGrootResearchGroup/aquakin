@@ -235,7 +235,9 @@ def _delayed_pulse_outlet(reactor, route):
     pulse over ``30 <= t < 32`` s, solved by one route."""
     t = jnp.linspace(0.0, 200.0, 2001)
     pulse = {"A": "step(t - 30) - step(t - 32)"}
-    if route == "solve":
+    if route == "repeating":  # the same pulse, as the first of a cycle of 1000 s
+        pulse = {"A": "step(mod(t - 32, 1000) - 998)"}
+    if route in ("solve", "repeating"):
         sol = reactor.solve(jnp.zeros(2), (0.0, 200.0), t, inlet=pulse, params=TRACER)
     elif route == "time_unit":
         # The same pulse, span and grid in minutes on the model in seconds.
@@ -251,7 +253,7 @@ def _delayed_pulse_outlet(reactor, route):
     return np.trapezoid(np.asarray(sol.C_named("A")), np.asarray(t))
 
 
-@pytest.mark.parametrize("route", ["solve", "time_unit", "sensitivity"])
+@pytest.mark.parametrize("route", ["solve", "time_unit", "sensitivity", "repeating"])
 @pytest.mark.parametrize("kind", ["dispersed", "tanks"])
 def test_a_delayed_inlet_pulse_leaves_the_outlet_whole(simple_model, kind, route):
     """A tracer pulse of dose 2 (unit concentration for 2 s) entering at ``t = 30`` s,

@@ -12,15 +12,28 @@ the signal bus and the energy readers report is separable from the process kLa
 the solve and the oxygen-transfer history apply.
 """
 
+import dataclasses
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from aquakin.plant import Aeration, AerationSystem, ExpressionController
-from aquakin.plant.aeration_history import delivered_kla_history, kla_history, plant_aeration_energy
+from aquakin.plant import (
+    Aeration,
+    AerationSystem,
+    CSTRUnit,
+    ExpressionController,
+    Plant,
+)
+from aquakin.plant.aeration_history import (
+    delivered_kla_history,
+    kla_history,
+    plant_aeration_energy,
+)
 from aquakin.plant.aeration_system import blower_power_kw, required_airflow
 from aquakin.plant.balance import oxygen_transfer_history
+from tests.helpers import constant_feed, held_solution
 
 SIGNAL, GAIN, ALPHA, DO_SAT = 0.04, 0.5, 0.5, 2.0
 T_END = 200.0  # 40 time constants of the slowest tank below
@@ -78,6 +91,62 @@ def test_the_signal_and_energy_kla_stay_clean_water(fouled):
     process = kla_history(plant, sol, params, ["tank"], process_water=True)
     assert float(clean[-1, 0]) == pytest.approx(SIGNAL * GAIN, rel=1e-15)
     assert float(process[-1, 0]) == pytest.approx(ALPHA * SIGNAL * GAIN, rel=1e-15)
+
+
+def test_the_energy_of_a_plant_with_one_tank_under_control(simple_model):
+    """A tank on a signal (gain 0.5, alpha 0.5) and one of a fixed kLa (alpha
+    0.8, its kLa changed for the run), of 100 and 300 m3 on a clock in days:
+    the benchmark energy is ``S_sat / 1800`` times each volume times the kLa
+    that reaches the water, alpha included; the blowers' air is the clean-water
+    kLa's, alpha left out."""
+    plant = Plant("two_tanks", time_unit="d")
+    controlled = Aeration(kla_signal="kla", species="A", do_sat=DO_SAT, gain=GAIN, alpha=ALPHA)
+    fixed = Aeration(kla=50.0, species="A", do_sat=DO_SAT, alpha=0.8)
+    for name, volume, aeration in (("first", 100.0, controlled), ("second", 300.0, fixed)):
+        plant.add_unit(CSTRUnit(name, simple_model, volume, ["in"], conditions={"T": 293.15},
+                                aeration=aeration))
+    plant.add_unit(ExpressionController("ctl", model=None, signal_name="kla", law="c", constants={"c": 240.0}))
+    plant.connect("first.out", "second.in")
+    plant.add_influent("feed", constant_feed(simple_model), to="first.in")
+    params = plant.default_parameters().at[plant.parameter_index("second.kla")].set(60.0)
+    sol = dataclasses.replace(held_solution(plant, 3), params=params)
+    tanks = ["first", "second"]
+    delivered = np.array([240.0 * GAIN * ALPHA, 60.0 * 0.8])
+    clean = np.array([240.0 * GAIN, 60.0])
+    volumes = np.array([100.0, 300.0])
+    np.testing.assert_allclose(delivered_kla_history(plant, sol, params, tanks), [delivered] * 3, rtol=1e-12)
+    energy, air, kla = plant_aeration_energy(plant, sol, params, sol.t, tanks, None, 9.0)
+    assert energy == pytest.approx(9.0 / 1800.0 * float(delivered @ volumes), rel=1e-12)
+    assert air is None
+    np.testing.assert_allclose(kla, [clean] * 3, rtol=1e-12)
+    design = AerationSystem(depth=4.0)
+    _, air, _ = plant_aeration_energy(plant, sol, params, sol.t, tanks, design, 9.0)
+    assert air == pytest.approx(float(clean @ volumes) * 9.09 / 1000.0 / (0.24 * 0.279), rel=1e-12)
+
+
+def test_one_temperature_corrected_tank_does_not_change_the_others(simple_model):
+    """At 10 C a tank whose aeration follows the temperature delivers
+    ``alpha 1.024^(10 - 20)`` of its clean-water kLa, and the one after it,
+    without the correction, ``alpha`` alone, each at the run's own kLa."""
+    plant = Plant("two_tanks", time_unit="d")
+    for name, source, corrected in (("cold", None, True), ("plain", "cold.out", False)):
+        plant.add_unit(CSTRUnit(
+            name, simple_model, 100.0, ["in"], conditions={"T": 283.15},
+            aeration=Aeration(kla=50.0, species="A", do_sat=DO_SAT, alpha=0.6,
+                              temperature_correction=corrected)))
+        if source is not None:
+            plant.connect(source, f"{name}.in")
+    plant.add_influent("feed", constant_feed(simple_model), to="cold.in")
+    params = plant.default_parameters()
+    for name, kla in (("cold", 80.0), ("plain", 70.0)):
+        params = params.at[plant.parameter_index(f"{name}.kla")].set(kla)
+    sol = dataclasses.replace(held_solution(plant, 2), params=params)
+    delivered = delivered_kla_history(plant, sol, params, ["cold", "plain"])
+    np.testing.assert_allclose(delivered, [[80.0 * 0.6 * 1.024**-10, 42.0]] * 2, rtol=1e-12)
+    # Alone, the plain tank is read without rebuilding its temperature, and alike.
+    np.testing.assert_allclose(delivered_kla_history(plant, sol, params, ["plain"]), [[42.0]] * 2, rtol=1e-12)
+    clean = kla_history(plant, sol, params, ["cold", "plain"])
+    np.testing.assert_allclose(clean, [[80.0, 70.0]] * 2, rtol=1e-12)
 
 
 def test_alpha_on_a_signal_matches_a_fixed_kla_of_the_same_effect(make_cstr_plant, fouled):

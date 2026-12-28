@@ -11,7 +11,8 @@ import jax.numpy as jnp
 from aquakin.integrate._common import PlottableSolutionMixin
 from aquakin.integrate._solution import species_columns
 from aquakin.integrate.seam import _HasNamedSpecies
-from aquakin.plant._constants import EPS_Q
+from aquakin.plant._constants import EPS_Q, per_day
+from aquakin.plant.readings import reading
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -93,13 +94,13 @@ def make_scalars(**values) -> dict:
     return {k: v for k, v in values.items() if v is not None}
 
 
-#: The side-channel scalars combined by default: temperature (a heat balance) and
-#: indicator-organism density (an indicator mass balance).
-_FIRST_CLASS_SCALARS = ("T", "org")
 #: The temperature a heated unit's feed had, carried on its outlet beside its own
 #: ``T`` so an interface modelling a heat exchanger can restore it
-#: (:func:`aquakin.plant.translators.translated_scalars`). Mixers drop it.
+#: (:func:`aquakin.plant.translators.translated_scalars`).
 FEED_T_SCALAR = "T_feed"
+#: The side-channel scalars combined by default: temperature and feed temperature
+#: (heat balances) and indicator-organism density (an indicator mass balance).
+_FIRST_CLASS_SCALARS = ("T", "org", FEED_T_SCALAR)
 
 
 def mixed_scalars(inputs: dict[str, Stream], names, keys=_FIRST_CLASS_SCALARS) -> dict:
@@ -109,6 +110,10 @@ def mixed_scalars(inputs: dict[str, Stream], names, keys=_FIRST_CLASS_SCALARS) -
     digester) uses to combine inlet side-channel scalars -- temperature ``T`` (a
     heat balance), indicator density ``org`` (a mass balance), and any future
     scalar -- so the convention cannot drift between units or between scalars.
+
+    The feed temperature :data:`FEED_T_SCALAR` is combined when an inlet comes from
+    a heated unit; an inlet that was not heated counts at its own ``T``, which is
+    what a heat exchanger would leave it at.
 
     For each name in ``keys``, only the inlets that actually carry it
     (``name in stream.scalars``) are combined; an inlet that does not -- a
@@ -133,7 +138,7 @@ def mixed_scalars(inputs: dict[str, Stream], names, keys=_FIRST_CLASS_SCALARS) -
     names : iterable of str
         The input-port names to combine (the unit's ``input_port_names``).
     keys : iterable of str, optional
-        The scalar names to combine (default: the first-class ``T`` and ``org``).
+        The scalar names to combine (default: ``T``, ``org`` and the feed temperature).
 
     Returns
     -------
@@ -141,10 +146,18 @@ def mixed_scalars(inputs: dict[str, Stream], names, keys=_FIRST_CLASS_SCALARS) -
         The flow-weighted value of each combined scalar at least one inlet carries.
     """
     out = {}
+    names = list(names)
     for key in keys:
         carriers = [
             (inputs[n].Q, inputs[n].scalars[key]) for n in names if key in inputs[n].scalars
         ]
+        if key == FEED_T_SCALAR and carriers:
+            unheated = [
+                (inputs[n].Q, inputs[n].scalars["T"])
+                for n in names
+                if key not in inputs[n].scalars and "T" in inputs[n].scalars
+            ]
+            carriers += unheated
         if carriers:
             out[key] = _flow_weighted_scalar(carriers)
     return out
@@ -303,6 +316,66 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
 
     # C_named / C_named_many / final_named / .final come from _HasNamedSpecies
     # (shared with the reactor solutions), keyed off .C and .model.
+
+    def reading(self, name: str, *, params=None) -> jnp.ndarray:
+        """What the stream holds of ``name`` over time, in ``g/m3``.
+
+        It takes the stream in whatever units its model declares, so a stream of
+        a model in ``kg/m3`` or ``mol/L`` reads the same as one in ``g/m3``.
+
+        Parameters
+        ----------
+        name : str
+            ``"TSS"``, ``"COD"``, ``"BOD"`` (BOD₅ of a treated effluent),
+            ``"TKN"``, ``"NOx"``, ``"TN"`` or ``"TP"``.
+        params : array-like, optional
+            The model parameters its contents (``i_XB``) are read at; the
+            model's defaults if omitted.
+
+        Returns
+        -------
+        jnp.ndarray
+            Shape ``(n_t,)``.
+
+        Raises
+        ------
+        KeyError
+            If ``name`` is not a reading, or the model carries none of it.
+        ValueError
+            If the model does not determine it (a TSS or a BOD).
+
+        Examples
+        --------
+        >>> plant.stream(sol, "effluent").reading("TKN")  # doctest: +SKIP
+        """
+        return reading(self.C, self.model, name, params=params)
+
+    def load(self, name: str, *, params=None) -> jnp.ndarray:
+        """The mass of ``name`` the stream carries over time, in ``kg/d``.
+
+        Parameters
+        ----------
+        name, params
+            As for :meth:`reading`.
+
+        Returns
+        -------
+        jnp.ndarray
+            Shape ``(n_t,)``.
+
+        Raises
+        ------
+        KeyError, ValueError
+            As for :meth:`reading`; ``ValueError`` also when the time unit the
+            flow is per is not known (a series built without its plant).
+        """
+        if self._flow_time_unit is None:
+            raise ValueError(
+                f"the {name} load needs the time unit the stream's flow is per, which a series "
+                "from plant.stream(...) carries and this one does not; multiply its Q by "
+                "reading(...) instead"
+            )
+        return self.reading(name, params=params) * per_day(self.Q, self._flow_time_unit) * 1e-3
 
     def to_dataframe(self, *, units_in_columns: bool = False, units=None):
         """Return the stream trajectory as a pandas ``DataFrame``.

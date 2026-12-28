@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from aquakin.plant.clock_defaults import fill_plant
 from aquakin.plant.control import PIController
-from aquakin.plant.derived import fields_snapshot, settings, snapshot
+from aquakin.plant.derived import check_constructible, fields_snapshot, settings, snapshot
 from aquakin.plant.errors import WiringError
 from aquakin.plant.units import ControlLoop, ControlLoopSource, StateSensor
 
@@ -149,20 +149,26 @@ def _wanted_controller(plant: Plant, members: list[tuple[str, ControlLoop]]) -> 
     else:
         model = loop.model if loop.model is not None else plant.units[sensor_unit].model
         species, signal = s.measured_species, None
-    controller = PIController(
-        name=loop.controller_name,
-        model=model,
-        measured_species=species,
-        setpoint=s.setpoint,
-        Kp=s.Kp,
-        Ti=s.Ti,
-        Tt=s.Tt,
-        offset=s.offset,
-        out_min=s.out_min,
-        out_max=s.out_max,
-        signal_name=loop.signal_name,
-        measured_signal=signal,
-    )
+    try:
+        controller = PIController(
+            name=loop.controller_name,
+            model=model,
+            measured_species=species,
+            setpoint=s.setpoint,
+            Kp=s.Kp,
+            Ti=s.Ti,
+            Tt=s.Tt,
+            offset=s.offset,
+            out_min=s.out_min,
+            out_max=s.out_max,
+            signal_name=loop.signal_name,
+            measured_signal=signal,
+        )
+    except ValueError:
+        # A unit edited to an impossible setting: its own refusal names the setting.
+        for name, _ in members:
+            check_constructible(plant.units[name])
+        raise
     if instrument is not None:
         return _WantedController(controller, None)  # it reads the instrument's signal
     # A sensor naming a port is read at that outlet. A bare one is read at

@@ -56,6 +56,7 @@ from aquakin.integrate._common import (
     check_finite_gradient,
     to_native_time,
 )
+from aquakin.integrate._moved import names_moved_use_priors
 from aquakin.integrate._transforms import dphysical_dunconstrained
 from aquakin.integrate.calibrate import FreeICConfig, OptimizerConfig
 from aquakin.integrate.calibration.config import PriorConfig
@@ -107,6 +108,7 @@ from aquakin.plant.calibrate import (
 )
 from aquakin.plant.sensitivity import output_sensitivity
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
+from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.switch_constants import refuse_switch_parameters, switch_parameters
 from aquakin.plant.units import stream_model
 from aquakin.progress import report
@@ -210,6 +212,7 @@ def _reverse_sensitivity(plant, run, resolved_observables, p, free_idx, integrat
     return y_obs, jnp.concatenate([d_rates, d_pools], axis=-1)
 
 
+@names_moved_use_priors("plant_fisher_information")
 def plant_fisher_information(
     plant,
     observables,
@@ -922,6 +925,7 @@ def _set_channels(y_all, dy_all, set_map, p, free_idx):
     return y, dy
 
 
+@names_moved_use_priors("plant_rank_sensor_sets")
 def plant_rank_sensor_sets(
     plant,
     candidates: list[SensorSet],
@@ -1136,12 +1140,11 @@ def plant_profile_likelihood(
     delta : float, optional
         Likelihood-ratio threshold. Default the 95 % one of this fit, as
         :func:`aquakin.profile_likelihood` takes it: 1.92 with a given
-        ``sigma``, larger with ``sigma="estimate"`` and few data. With several
-        channels or a prior, and ``sigma="estimate"``, finding it costs one more
-        fit. A constant that sets when an expression switches (``t_on`` in
-        ``step(t - t_on)``) cannot be fitted, so there the fitted quantities are
-        counted over every channel, which is approximate; give ``sigma`` where the
-        noise is known.
+        ``sigma``, larger with ``sigma="estimate"`` and few data, where finding
+        it costs one more fit. A constant that sets when an expression switches
+        (``t_on`` in ``step(t - t_on)``) cannot be fitted, so there the fitted
+        quantities are counted over every channel, which is approximate; give
+        ``sigma`` where the noise is known.
     sweep : SweepConfig, optional
         How the grid is swept, as for :func:`aquakin.profile_likelihood`.
     params : jnp.ndarray, optional
@@ -1208,6 +1211,7 @@ def plant_profile_likelihood(
         )
     p_idx = ns.param_index[profile_param]
     base_params = plant.default_parameters() if params is None else plant._coerce_params(params)
+    check_solve_start(plant, base_params)
     prior = _rate_prior(ns, profile_param, calibrate_kwargs.get("priors"))
     cold_starts = _cold_starts(optimizer, profile_param)
     # One compiled objective for every grid point: the fits differ only in the

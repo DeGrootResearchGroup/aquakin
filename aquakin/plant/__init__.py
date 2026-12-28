@@ -46,6 +46,7 @@ from aquakin.plant.identifiability import (
     plant_profile_likelihood,
     plant_rank_sensor_sets,
 )
+from aquakin.plant.compiled import CompiledPlant
 from aquakin.plant.control import ExpressionController, PIController
 from aquakin.plant.activated_sludge import ActivatedSludgeTank, TankZone
 from aquakin.plant.cstr import Aeration, CSTRUnit, oxygen_saturation
@@ -70,6 +71,7 @@ from aquakin.plant.design import (
     size_activated_sludge,
     sludge_metrics,
 )
+from aquakin.plant.design_flow import DesignFlowWarning
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.errors import (
@@ -223,9 +225,11 @@ __all__ = [
     "CSTRUnit",
     "CarbonFootprint",
     "ChlorineContactUnit",
+    "CompiledPlant",
     "ComponentBalance",
     "Connection",
     "CostFactors",
+    "DesignFlowWarning",
     "DosingUnit",
     "EvaluationSettings",
     "ExpressionController",

@@ -56,9 +56,32 @@ def per_day(settings: dict) -> dict:
     }
 
 
+class FeedTemperatureDigester(CSTRUnit):
+    """A tank that keeps the headspace ``adm1`` carries and, unlike the heated
+    digesters, runs at its feed's temperature. No shipped unit does both; it is
+    for tests of how such a digester is read."""
+
+    keeps_model_headspace = True
+
+
+def tank_class(model):
+    """The class of a stirred tank that runs ``model``: a shipped ``CSTRUnit``,
+    which refuses a model that carries its headspace, or the class above."""
+    carries_gas = "gas" in model.species_phases.values()
+    return FeedTemperatureDigester if carries_gas else CSTRUnit
+
+
 def inlet_stream(model, Q):
     """A unit's ``in`` port fed ``Q`` of ``model``'s default concentrations."""
     return {"in": Stream(Q=jnp.asarray(float(Q)), C=model.default_concentrations(), model=model)}
+
+
+def model_parameters(model, values):
+    """``model``'s default parameters with the constants ``values``."""
+    params = model.default_parameters()
+    for name, value in values.items():
+        params = params.at[model.param_index[name]].set(value)
+    return params
 
 
 def constant_feed(net, *, Q=10.0, C=(1.0, 0.0), t_end=100.0):
@@ -513,3 +536,18 @@ reactions:
     stoichiometry: {{A: -1}}
 """
     )
+
+
+def write_benchmark_values_as_own(flowsheet):
+    """Rewrite a copy of the BSM1 project's ``flowsheet`` as one saved from
+    ``build_bsm1(load_model("asm1"))``: the shipped model without a parameter
+    set, the benchmark's constants listed as the flowsheet's own values, and
+    the tanks at the model's 20 degC."""
+    from aquakin.plant.bsm.bsm2 import BSM2_ASM1_PARAMETERS
+
+    spec = yaml.safe_load(flowsheet.read_text())
+    spec["models"]["asm1"] = {"source": "shipped", "parameters": dict(BSM2_ASM1_PARAMETERS)}
+    for unit in spec["units"].values():
+        if "T" in (unit.get("conditions") or {}):
+            unit["conditions"]["T"] = 293.15
+    flowsheet.write_text(yaml.safe_dump(spec, sort_keys=False))

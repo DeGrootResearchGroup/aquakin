@@ -1,0 +1,12 @@
+study:
+  kind: simulate
+  streams:
+  - tank
+  time:
+    t_span:
+    - 0
+    - 1
+    t_eval:
+    - 0
+    - 0.5
+    - 1
