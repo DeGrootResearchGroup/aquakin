@@ -7,7 +7,7 @@ import yaml
 
 import aquakin
 from aquakin.plant import CSTRUnit, InfluentSeries, Plant
-from aquakin.plant.model_edit import save_model_edits
+from aquakin.plant.model_edit import ModelEditError, save_model_edits
 from aquakin.plant.spec import (
     SpecError,
     load_spec_file,
@@ -153,33 +153,76 @@ def test_a_missing_model_file_is_named(flowsheet):
 # --- editing the model -------------------------------------------------------
 
 
-def test_editing_the_model_keeps_the_set_and_says_which_edit_it_replaces(flowsheet):
+def test_an_edited_value_the_set_gives_becomes_the_flowsheets_own(flowsheet):
+    """The plant runs it on top of the set, which gives the other values still; a
+    value the set does not give stays in the model's file alone."""
     edits = {"parameters": {"KS": {"value": "3.0"}, "fSI": {"value": "1.0e-10"}}}
     save = {"model": "asm3", "edits": edits, "name": "mine"}
+    before = Plant.from_spec(flowsheet)
     out = save_model_edits(load_spec_file(flowsheet), flowsheet, **save)
-    assert out["warning"] == (
-        "The flowsheet loads the model with the parameter set 'koch_2000', which gives KS its "
-        "own value; the edited value will not be used there."
-    )
-    assert out["spec"]["models"]["mine"]["parameter_set"] == "koch_2000"
-    plant = Plant.from_spec(flowsheet)
-    values = {n: float(plant.default_parameters()[plant.parameter_index(f"mine.{n}")])
-              for n in ("KS", "fSI")}  # fmt: skip
-    assert values == {"KS": 10.0, "fSI": 1e-10}
+    assert out["warning"] is None
+    ref = out["spec"]["models"]["mine"]
+    assert ref["parameter_set"] == "koch_2000" and ref["parameters"] == {"KS": 3.0}
 
-    # Editing the project's own file again: its comments are lost, and so is KS.
+    def value(plant, name):
+        return float(plant.default_parameters()[plant.parameter_index(name)])
+
+    plant = Plant.from_spec(flowsheet)
+    assert (value(plant, "mine.KS"), value(plant, "mine.fSI")) == (3.0, 1e-10)
+    asm3 = aquakin.load_model("asm3")
+    assert value(plant, "mine.qSTO") == value(before, "asm3.qSTO")
+    assert value(plant, "mine.qSTO") != float(asm3.default_parameters()[asm3.param_index["qSTO"]])
+
+    # Editing the project's own file again: only its comments are lost.
     model_file = flowsheet.parent / "models" / "mine.yaml"
     model_file.write_text("# mine\n" + model_file.read_text())
     edits = {"parameters": {"KS": {"value": "2.5"}}}
     again = save_model_edits(load_spec_file(flowsheet), flowsheet, model="mine", edits=edits)
-    assert again["warning"].startswith("Comments in models/mine.yaml will not be kept")
-    assert "which gives KS its own value" in again["warning"]
+    assert again["warning"] == "Comments in models/mine.yaml will not be kept when it is saved."
+    assert value(Plant.from_spec(flowsheet), "mine.KS") == 2.5
 
 
-def test_an_edit_the_set_does_not_replace_brings_no_warning(flowsheet):
+def test_an_edit_of_a_value_the_set_does_not_give_stays_in_the_model(flowsheet):
     edits = {"parameters": {"fSI": {"value": "1.0e-10"}}}
     out = save_model_edits(load_spec_file(flowsheet), flowsheet, model="asm3", edits=edits, name="mine")
     assert out["warning"] is None
+    assert "parameters" not in out["spec"]["models"]["mine"]
+
+
+@pytest.mark.parametrize("value", [{}, {"value": "15"}], ids=["unit", "unit and value"])
+@pytest.mark.parametrize("own_file", [False, True], ids=["a shipped model", "the project's own"])
+def test_a_unit_the_sets_value_does_not_fit_in_is_refused(flowsheet, own_file, value):
+    """The set's value is converted to the new unit, and the bounds are not, so the
+    saved flowsheet would not load (#2200). Nothing on disk changes."""
+    model = "asm3"
+    if own_file:
+        save_model_edits(load_spec_file(flowsheet), flowsheet, model="asm3", name="mine",
+                         edits={"parameters": {"fSI": {"value": "1.0e-10"}}})  # fmt: skip
+        model = "mine"
+
+    def on_disk():
+        return {p: p.read_bytes() for p in flowsheet.parent.rglob("*") if p.is_file()}
+
+    before = on_disk()
+    edits = {"parameters": {"KS": {"units": "kg_COD/m3", **value}}}
+    name = None if own_file else "mine"
+    for dry_run in (True, False):
+        with pytest.raises(ModelEditError) as refused:
+            save_model_edits(load_spec_file(flowsheet), flowsheet, model=model, name=name,
+                             edits=edits, dry_run=dry_run)  # fmt: skip
+        [error] = refused.value.errors
+        assert error["field"] == "parameters.KS"
+        assert "parameter set 'koch_2000'" in error["error"]
+        assert "KS is 0.01 kg_COD/m3" in error["error"]
+    assert on_disk() == before
+    Plant.from_spec(flowsheet)
+
+
+def test_a_unit_of_the_same_size_is_saved_beside_a_set(flowsheet):
+    edits = {"parameters": {"KS": {"units": "mg_COD/L"}}}
+    save_model_edits(load_spec_file(flowsheet), flowsheet, model="asm3", edits=edits, name="mine")
+    plant = Plant.from_spec(flowsheet)
+    assert float(plant.default_parameters()[plant.parameter_index("mine.KS")]) == 10.0
 
 
 # --- studies -------------------------------------------------------------------
