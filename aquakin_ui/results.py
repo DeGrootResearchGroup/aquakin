@@ -529,8 +529,8 @@ def _evaluate_view(results: dict, summary: dict, lines: list, tables: list) -> N
         rows = [[k, fmt(figures[k]), u] for k, u in shown.items() if k in figures]
         if rows:
             tables.append(_table(title, ["figure", "value", "unit"], rows))
-    _prices_used((ev.get("cost") or {}).get("prices") or {}, lines, tables)
     lines.extend(f"Left out: {note}" for note in ev.get("notes") or [])
+    _prices_used((ev.get("cost") or {}).get("prices") or {}, lines, tables)
 
 
 def _scenarios_view(results: dict, summary: dict, lines: list, tables: list) -> None:
