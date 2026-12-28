@@ -222,8 +222,9 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
 - **Plant fits start at `t = 0`**, not at the first sample, in Python and in studies,
   as do Fisher information, profiles and sensor ranking. Run a fit or a study again
   if its data do not start at 0 and it gives no `t_span`: 0.6.0 restarted the plant
-  at the first sample. Noise-free fits were 2.5% to 30% off in two tests, and one
-  study of a single tank fitted 1.5 where 6.0 is right. For data late on the plant's
+  at the first sample. Noise-free fits were 2.5% to 30% off in two tests, one study
+  of a single tank fitted 1.5 where 6.0 is right, and one growth rate came back as 12,
+  its upper bound, where 3 is right, as converged. For data late on the plant's
   clock, pass `t_span=(t_start, t_obs[-1])` with a `y0` for `t_start`.
 - **Standard deviations with `sigma="estimate"` are larger**: by 22% with 6 data
   points and 2 parameters, by 3% with 40 and 2. The fitted values do not change.
