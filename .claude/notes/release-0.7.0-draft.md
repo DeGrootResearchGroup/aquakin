@@ -1,8 +1,8 @@
 # Draft release notes for 0.7.0
 
-Drafted 2026-12-26 and brought up to `main` 0ad79b94 on 28 December: 402 fragments, about
+Drafted 2026-12-26 and brought up to `main` #1966 on 28 December: 405 fragments, about
 25,500 words, in about 6,600. It is a proposal for the owner to edit: nothing here is
-released, and `CHANGELOG.md` and the fragments are untouched. What merges after 0ad79b94
+released, and `CHANGELOG.md` and the fragments are untouched. What merges after #1966
 is listed under "Using this draft".
 
 **Version: 0.7.0.** It removes public settings and hooks, changes defaults and
@@ -70,8 +70,9 @@ steps. The main causes, and what to do:
 - **BSM1**: tank-5 ammonia is 1.73 g N/m³ (was 0.46). Pass
   `params=model.default_parameters()` for the old numbers, and
   `criterion="norm"` too in `run_to_steady_state`. A BSM1 flowsheet you
-  saved earlier keeps the old numbers, rerun or not: start a new project, or give
-  its `asm1` entry the benchmark's `parameters:`.
+  saved earlier keeps the old numbers, rerun or not: start a new project, or
+  put `parameter_set: bsm` in its `asm1` entry in place of any `parameters:`, and set `T` to
+  288.15 in every tank's `conditions`.
 - **Fits, profiles and reverse-mode sensitivities of a plant with 50 or more
   states** could be wrong, sometimes with `converged=True` and no warning, when the
   feed, a pump or the aeration was constant at first and changed days after the
@@ -162,6 +163,10 @@ steps. The main causes, and what to do:
   chemical-phosphorus model. ([#1773](https://github.com/DeGrootResearchGroup/aquakin/issues/1773))
 - A study keeps the warnings its run raised. The editor, `aquakin study check` and
   the AI assistant show them. ([#1900](https://github.com/DeGrootResearchGroup/aquakin/issues/1900))
+- An operating cost states every price it used, with its unit, and marks the ones you did
+  not give: those are defaults, representative figures in USD whatever the currency named.
+  In `print(ev.cost)`, `OperatingCost.prices`, saved results and the editor. No cost
+  changes. ([#2160](https://github.com/DeGrootResearchGroup/aquakin/issues/2160))
 - `Plant.solve(..., balance=True)` integrates everything that crosses the
   plant's boundary on the solver's own steps, and `Plant.mass_balance` reads it.
   On BSM1's dry-weather day the balance closes to 1e-10 instead of 4 to 15%. ([#1627](https://github.com/DeGrootResearchGroup/aquakin/issues/1627))
@@ -397,6 +402,11 @@ steps. The main causes, and what to do:
   choose the count. ([#1838](https://github.com/DeGrootResearchGroup/aquakin/issues/1838))
 - A solve with `events=` compiles once over starts of different scale, and the
   editor's study dialogs open in about 0.3 s (was 2 s). ([#1548](https://github.com/DeGrootResearchGroup/aquakin/issues/1548), [#1549](https://github.com/DeGrootResearchGroup/aquakin/issues/1549))
+- BSM1 on plain `asm1` warns (`ParameterSetWarning`) when its influent or its tanks have a
+  temperature other than 20 °C. The benchmark's constants hold at 15 °C and plain `asm1` reads
+  them as 20 °C values, so tanks at 15 °C slow them twice (tank-5 ammonia 19.3 g N/m³, not
+  1.73). Load the model with `parameter_set="bsm"`. New `bsm1` projects do, and run at 15 °C.
+  ([#1856](https://github.com/DeGrootResearchGroup/aquakin/issues/1856))
 
 ### Deprecated
 
@@ -536,6 +546,9 @@ steps. The main causes, and what to do:
   plant runs, also after a changed copy was assigned to its units. The interface used fixed
   ones, so a model with other contents sent 13% too much nitrogen into the digester in one
   case. `ParameterizedTranslator` lets your own translator read its models too. ([#1455](https://github.com/DeGrootResearchGroup/aquakin/issues/1455), [#2103](https://github.com/DeGrootResearchGroup/aquakin/issues/2103))
+- `build_bsm1` and `build_bsm1_closed_loop` give the benchmark's rates on
+  `bsm2_asm1_model()` too. The tanks ran at 20 °C, where its 15 °C constants are too fast
+  (tank-5 ammonia 0.41 g N/m³, not 1.73). ([#1856](https://github.com/DeGrootResearchGroup/aquakin/issues/1856))
 - Digested sludge that passes a mixer, a splitter or a tank before `ADM1toASM1` keeps the
   digester's pH; the reject's alkalinity was some 8% low. BSM2 is
   unchanged. ([#2037](https://github.com/DeGrootResearchGroup/aquakin/issues/2037))
@@ -779,11 +792,10 @@ release-prep branch, replace the generated section of `CHANGELOG.md` with the
 one above, set the date, and add the `[0.7.0]` compare link. Then compare
 `changelog.d/` with the fragments listed here for anything merged since.
 
-Merged after 0ad79b94, or still to merge, and so not in it yet. Take each entry from the
+Merged after #1966, or still to merge, and so not in it yet. Take each entry from the
 fragment that is in `main`:
 
-- Last must-have: #1966. ZZ's warnings (#1947, #1949, #1951) if there is time.
-- AK's prices, #2222 (#2160).
+- ZZ's warnings (#1947, #1949, #1951) if there is time.
 - After #1966: #1980 and #2200.
 
 
