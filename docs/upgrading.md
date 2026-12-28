@@ -110,7 +110,7 @@ stopped working. BSM1, the other models and fits have their own sections below.
 | A short pulse in a feed after a quiet time | The solve no longer steps over it. A 10-minute pulse at day 20 left no trace in the tank before. |
 | A limit on a maximum, a percentile or the time above a value, for a stream that stops and starts | Only the times it flows count. An SBR's outlet read 2211 g TSS/m³ between decants, so a limit of 30 failed; it discharges 0.1. A bypass over its limit on 2 days in 10 passed, and now fails. A stream that never flowed is neither met nor exceeded: `passed` is `None`. |
 | The sludge age of a BSM2 with its influent bypass open | The bypassed solids no longer count as sludge lost: 26 days in one case, where 0.6.0 gave 12. |
-| A plant that links ASM1 and ADM1 | The interface reads the nitrogen contents of your models. 0.6.0 took 0.08 g N/g COD for biomass, as BSM2 has, whatever your model said. In a small plant with the digestate entering a tank, its ammonia goes from 657 to 665 g N/m³ with `asm1`'s 0.086, and from 656 to 629 with 0.06. BSM2 does not change. |
+| A plant that links ASM1 and ADM1 | The interface reads the nitrogen contents of your models. 0.6.0 took 0.08 g N/g COD for biomass, as BSM2 has, whatever your model said. In a small plant with the digestate entering a tank, its ammonia goes from 657 to 665 g N/m³ with `asm1`'s 0.086, and from 656 to 629 with 0.06. BSM2 with `bsm2_parameters` does not change; without them its digester holds about 4% more ammonia. |
 | Digested sludge that passes a mixer, a splitter or a storage tank before `ADM1toASM1` | It keeps the digester's pH. 0.6.0 took a pH of 7 there: the alkalinity of one reject water was 94 mol/m³, where 137 is right. |
 | A carbon footprint from `plant.evaluate`, on a model with dissolved N₂O | It counts the N₂O that aeration strips, where the tank's `stripped=` names it. 0.6.0 reported none: one tank goes from 53 to 1814 kg CO₂e/d. |
 | An operating cost from `plant.evaluate` | It counts the carbon you dose and credits the digester's methane. One dosed plant went from 14.4 to 414.4 a day. |
@@ -241,7 +241,7 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   where a small parameter was fitted beside a much larger one: it was too narrow.
 - **`solve_sensitivity` for a parameter whose value is 0** is solved to the accuracy
   you ask for. It was 1% and 3% off in two tests. Standard deviations from
-  `plant_fisher_information` with such a parameter move too.
+  `plant_fisher_information` with such a parameter can move too.
 - **`optimize_experiment` and `optimize_discrimination`** can find a better design than
   before.
 
@@ -257,7 +257,7 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
 | `pKa_HNO2` of the `asm3_2step_n2o` models | Delete it: it follows from the temperature. |
 | `KHCO_A` of `asm2d_tud` | Delete it: nitrifiers have no alkalinity switch. |
 | A condition the model does not declare, on a reactor or a plant unit | Leave it out. |
-| `calibrate` with `method="stable"` on a `BiofilmReactor` with a feed, or on a `PlugFlowReactor` whose conditions change along it | Leave `diff` out, and fit again. It is refused; 0.6.0 left out the feed or the profile, and gave 0.16 for a rate constant of 0.6, as converged. |
+| `calibrate` with `method="stable"` on a `BiofilmReactor` with a feed, or on a `PlugFlowReactor` whose conditions change along it | For a film, leave `diff` out and fit again. For plug flow, differentiate `PlugFlowReactor.solve` in a loss of your own. It is refused; 0.6.0 left out the feed or the profile, and gave 0.16 for a rate constant of 0.6, as converged. |
 | An influent with a concentration below zero | Set it to 0 if it is a fraction found by difference, such as organic nitrogen from TKN and ammonia, and lies within the error of the measurements. Otherwise check the sample. It is refused past 1% of the column's peak; alkalinity may be negative. |
 | A setting a unit cannot run at, such as a `capture_efficiency` of 1.25, or a filtered COD above the total | Correct it. It is refused with the range it must be in. 0.6.0 solved such a plant if you set the value after you built the unit: one overflow held −94 g/m³ of `XS`. |
 | One outlet connected to two units | Divide it with a `RatioSplitter`. Both units used to get the full flow. |
