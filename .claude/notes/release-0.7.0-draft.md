@@ -78,7 +78,7 @@ steps. The main causes, and what to do:
   start. 0.6.0 has this too. Run such fits again. In 0.6.0, pass
   `integrator=aquakin.IntegratorConfig(colored_jacobian=False)`.
 - **Clarifiers, MBRs and SBRs**: MBRs and SBRs without `particulate_species` now hold
-  back solids (one MBR's permeate went from 263 to 2.6 g TSS/m³, one SBR's decant from
+  back solids (one MBR's permeate went from 189 to 3.7 g TSS/m³, one SBR's decant from
   198 to 0.14). A flowsheet saved with a clarifier on ASM2d or an ASM3 model may count the
   solids twice: **Checks** and `plant.check()` say so, and give the TSS factors to set.
 - **Models with new numbers at their defaults**: `adm1` (and so BSM2, by about 1% in the
