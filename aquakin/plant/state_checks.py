@@ -53,7 +53,7 @@ def check_solve_start(plant, params) -> None:
         return
     warn_misread_constants(plant, params)
     with jax.ensure_compile_time_eval():
-        warn_temperature_blind_digesters(_held_temperatures(plant, params).values())
+        warn_temperature_blind_digesters(_held_temperatures(plant, params))
 
 
 def check_returned_state(
@@ -101,8 +101,7 @@ def check_returned_state(
 def _check_digesters(plant, state, params, t, stacklevel: int) -> None:
     """:func:`~aquakin.core.methanogens.warn_not_growing_producers` over the
     plant's digesters (:func:`~aquakin.plant.biogas.is_digester`), each at the
-    point its own rates run at, and the temperature of those that follow their
-    feed, which only the returned state shows."""
+    point its own rates run at."""
     names = [
         n
         for n in plant._unit_order
@@ -113,10 +112,6 @@ def _check_digesters(plant, state, params, t, stacklevel: int) -> None:
     points = _reaction_points(plant, state, params, t, names)
     places = [(f"unit '{n}'", plant.units[n].model, *points[n], 0) for n in names]
     warn_not_growing_producers("plant steady state", places, stacklevel=stacklevel + 1)
-    held = _held_temperatures(plant, params)  # checked before the solve
-    warn_temperature_blind_digesters(
-        (f"unit '{n}'", plant.units[n].model, points[n][2], 0) for n in names if n not in held
-    )
 
 
 def _reaction_points(plant, state, params, t, names) -> dict:
@@ -142,10 +137,12 @@ def _reaction_points(plant, state, params, t, names) -> dict:
     return points
 
 
-def _held_temperatures(plant, params) -> dict:
-    """``{unit name: place}`` of the digesters held at their own ``T``, as the
-    temperature check takes them, on the scale of each one's model."""
-    places = {}
+def _held_temperatures(plant, params) -> list:
+    """The plant's digesters as the temperature check takes them, each at its own
+    ``T`` on the scale of its model, but for one whose model has no temperature. A
+    unit that follows its feed's temperature cannot run a model with a headspace, so
+    no digester does."""
+    places = []
     for name in plant._unit_order:
         unit = plant.units[name]
         model = unit_model(unit)
@@ -156,7 +153,7 @@ def _held_temperatures(plant, params) -> dict:
         T = unit.static_reaction_temperature_K(plant._params_for_unit(name, params))
         if T is not None:
             T = from_kelvin(T, model_temperature_scale(model))
-            places[name] = (f"unit '{name}'", model, {"T": T}, 0)
+            places.append((f"unit '{name}'", model, {"T": T}, 0))
     return places
 
 
@@ -167,7 +164,7 @@ def plant_warnings(plant) -> list[str]:
     influent's concentrations."""
     with jax.ensure_compile_time_eval():  # the plant is concrete, also inside a caller's trace
         held = _held_temperatures(plant, plant.default_parameters())
-        findings = [temperature_blind_digesters(held.values()), design_flow_finding(plant)]
+        findings = [temperature_blind_digesters(held), design_flow_finding(plant)]
         for name, influent in plant.influents.items():
             peaks = influent_peaks(influent)
             findings.append(implausible_message(influent.model, peaks, f"influent '{name}'"))
