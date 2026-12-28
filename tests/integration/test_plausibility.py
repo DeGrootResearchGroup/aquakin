@@ -22,6 +22,7 @@ from aquakin.core.plausibility import (
 )
 from aquakin.plant import CSTRUnit, InfluentExpression, InfluentSeries, Plant
 from aquakin.plant.dosing import Reagent
+from aquakin.plant.influent import influent_peaks
 from aquakin.plant.spec import check_spec
 from aquakin.schema.loader import shipped_model_names
 
@@ -167,3 +168,14 @@ def test_a_concrete_feed_is_judged_inside_a_callers_trace(patterned):
     caught = _caught(lambda: jax.jit(built)(1.0))
     assert len(found) == 1
     assert any("influent 'feed'" in str(w.message) for w in caught)
+
+
+def test_a_peak_beside_a_step_is_seen():
+    """A record gives one time twice to write a step; the peak may stand on either side."""
+    model = aquakin.load_model("asm1")
+    j = model.species_index["SS"]
+    for SS in ([1.0, 5000.0, 2.0, 1.0], [1.0, 2.0, 5000.0, 1.0]):
+        C = np.zeros((4, model.n_species))
+        C[:, j] = SS
+        record = InfluentSeries(t=jnp.array([0.0, 1.0, 1.0, 2.0]), Q=jnp.ones(4), C=jnp.asarray(C), model=model)
+        assert influent_peaks(record)["SS"] == 5000.0

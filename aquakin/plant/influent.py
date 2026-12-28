@@ -1958,8 +1958,12 @@ def influent_peaks(influent) -> dict:
     samples of a record, and at ``t = 0`` for a feed given as expressions."""
     # Concrete also when a caller's trace adds the influent.
     with jax.ensure_compile_time_eval():
-        t = influent.t if isinstance(influent, InfluentSeries) else jnp.zeros(1)
-        _, C = _sampled(influent, t)
+        if isinstance(influent, InfluentSeries):
+            # The samples themselves: read at its own times, a step (one time given
+            # twice) has the value of one side only.
+            C = _influent_values(influent)["C"]
+        else:
+            _, C = _sampled(influent, jnp.zeros(1))
         if is_traced(C):
             return {}
         return dict(zip(influent.model.species, np.asarray(C).max(axis=0), strict=True))
