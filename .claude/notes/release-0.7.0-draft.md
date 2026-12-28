@@ -173,8 +173,8 @@ steps. The main causes, and what to do:
 - Three warnings for input that gives a plausible wrong plant; no result changes, and
   `plant.check()` lists each. A dissolved species above 1 mol/L, such as `asm1`'s `SALK` of
   7 typed into an ASM2d or ASM3 model (`aquakin.ImplausibleConcentrationWarning`). A main
-  feed more than 5 times smaller or larger than the flow the benchmark builders size their
-  pumps for (`aquakin.plant.DesignFlowWarning`, `plant.design_flow`). A digester more than
+  feed more than 5 times smaller or larger than the flow that `build_bsm1`, `build_bsm2`
+  and `build_a2o` size their pumps for (`aquakin.plant.DesignFlowWarning`, `plant.design_flow`). A digester more than
   5 °C from the temperature its kinetics hold at (`aquakin.DigesterTemperatureWarning`). A
   flowsheet file keeps the flow as `design_flow:`, which 0.6.0 refuses.
   ([#1887](https://github.com/DeGrootResearchGroup/aquakin/issues/1887), [#1888](https://github.com/DeGrootResearchGroup/aquakin/issues/1888), [#1889](https://github.com/DeGrootResearchGroup/aquakin/issues/1889))
