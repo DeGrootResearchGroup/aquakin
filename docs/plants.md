@@ -259,15 +259,14 @@ reports `converged` only when `root.residual` meets that `tol`;
 options for the forward run go in `fallback_kwargs`.
 
 Both methods report and stop on `residual`, the scaled residual
-`max_i |dy_i/dt| / max(|y_i|, scale_floor)`, with the same default `tol` and
-`scale_floor`, so a forward run cross-checks the algebraic root:
+`max_i |dy_i/dt| / max(|y_i|, scale_floor)`, with the same default `tol`.
 
-```python
-fwd = bsm1.run_to_steady_state(tol=1e-7)
-root = bsm1.steady_state(tol=1e-7)
-print(root.method, fwd.residual <= 1e-7, root.residual <= 1e-7)
-# ptc True True
-```
+**`steady_state()` can find another steady state than the one the plant would
+reach**: one where the nitrifiers have washed out, or a digester has soured. It
+is a true steady state, so `converged` is `True` and `residual` is small. BSM1's
+closed loop with `asmn_n2o` has one: from the plant's own start `steady_state()`
+gives 42.4 g N/m³ of ammonia, and `run_to_steady_state()` settles at 1.3. Check
+with `run_to_steady_state()` when it matters, above all with nitrifiers or a digester.
 
 `criterion="norm"` (the norm of `dy/dt`) stops sooner, but not at steady
 state: on BSM1, at day 36 with effluent SNH 1.82 g N/m³ rather than 1.73.
