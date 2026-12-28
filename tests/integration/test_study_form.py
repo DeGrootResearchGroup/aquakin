@@ -84,6 +84,11 @@ def test_the_form_describes_every_setting_and_kind():
         "ghg_price",
         "capex_annual",
     ]
+    # Each price says its unit and what it is when not given.
+    hints = form["fields"]["costs"]["hints"]
+    assert hints["energy_price"] == "per kWh; 0.12 if not given"
+    assert hints["sludge_disposal_price"] == "per kg TSS; 0.35 if not given"
+    assert ["currency", *hints] == form["fields"]["costs"]["choices"]
     # A design optimizes a batch reactor's experiments: it has only reactor fields.
     assert kinds["design"]["fields"] == [] and not kinds["design"]["flowsheet"]
     assert kinds["design"]["reactor_required"] == ["free", "experiments", "observed", "sigma"]
