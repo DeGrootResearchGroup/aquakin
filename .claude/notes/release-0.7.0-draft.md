@@ -81,10 +81,10 @@ steps. The main causes, and what to do:
   back solids (one MBR's permeate went from 189 to 3.7 g TSS/m³, one SBR's decant from
   198 to 0.14). A flowsheet saved with a clarifier on ASM2d or an ASM3 model may count the
   solids twice: **Checks** and `plant.check()` say so, and give the TSS factors to set.
-- **Models with new numbers at their defaults**: `adm1` (and so BSM2, by about
-  1% in the digester; its methane moves by less than 0.03% and its EQI by about 0.2% at
-  most in the weeks tried; run without `bsm2_parameters`, its digester has about 4% more
-  ammonia, since the interface reads asm1's own nitrogen content), `asm2d_chemp`, `asm2d_tud`, the `asm3_2step` family,
+- **Models with new numbers at their defaults**: `adm1` (and so BSM2, by about 1% in the
+  digester; its EQI and methane move by less than 0.03%. Run without `bsm2_parameters`, its
+  digester has about 4% more ammonia, since the interface reads asm1's own nitrogen
+  content, and its EQI is some 0.2% higher), `asm2d_chemp`, `asm2d_tud`, the `asm3_2step` family,
   `asm3_biop`, `asmn_n2o`, `ozone_bromate`, `uv_h2o2`, `wats_sewer` and every
   `precipitation_*` model. `asm1`, `asm3` and, above 1 mol/m³ of alkalinity,
   `asm2d` are unchanged at 20 °C.
