@@ -22,8 +22,10 @@ materially change COD/N/P at this fidelity -- and reduce the **indicator-organis
 density carried on the stream** (``Stream.org``, the disinfection analogue of the
 temperature scalar), falling back to the unit's design ``inlet_density`` when the
 inlet carries none. So the indicator is tracked through the flowsheet (mixers
-flow-weight it) and the disinfection unit applies the log-inactivation, matching
-the behaviour of the commercial process simulators.
+flow-weight it over the inlets that carry one: water that bypasses the unit
+carries none and is left out, unless a ``UVUnit`` of ``intensity=0`` puts the
+untreated density on it) and the disinfection unit applies the log-inactivation,
+matching the behaviour of the commercial process simulators.
 
 The credit physics is exposed as pure, AD-clean functions (``uv_dose`` /
 ``uv_log_inactivation`` / ``ct_value`` / ``ct_log_removal`` / ``t10_from_baffling``
@@ -44,7 +46,13 @@ import jax.numpy as jnp
 from jax.typing import ArrayLike
 
 from aquakin.integrate._common import native_time_factor
-from aquakin.plant._constants import EPS_Q, SECONDS_PER_DAY, check_positive
+from aquakin.plant._constants import (
+    EPS_Q,
+    SECONDS_PER_DAY,
+    check_fraction,
+    check_not_negative,
+    check_positive,
+)
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import Stream
@@ -193,7 +201,9 @@ class UVUnit(StatelessUnit, SizedUnit):
         T10/HRT short-circuiting factor on the exposure time. Default 1.0.
     inlet_density : float
         Indicator density used when the inlet stream carries none (``org`` is
-        ``None``). Default 0.
+        ``None``). Default 0. Untreated water mixed back downstream needs one
+        too: pass the bypass through a unit of ``intensity=0`` with the same
+        density, or a mixer leaves it out of the count.
     size_parameters : bool
         Make ``volume`` the plant parameter ``"<unit>.volume"``, for a design
         study that sizes the reactor (default ``False``: a fixed size).
@@ -218,6 +228,24 @@ class UVUnit(StatelessUnit, SizedUnit):
     # ----- stateless ------------------------------------------------------
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
+        check_positive(self.name, "d10", self.d10)
+        if (self.uvt is None) != (self.uvt_ref is None):
+            given, missing = ("uvt", "uvt_ref") if self.uvt_ref is None else ("uvt_ref", "uvt")
+            raise ValueError(
+                f"UVUnit '{self.name}': {given} without {missing} corrects nothing. The "
+                "intensity is scaled by uvt / uvt_ref, the transmittance now over the one it "
+                "was measured at: give both, or neither."
+            )
+        check_positive(self.name, "baffling_factor", self.baffling_factor)
+        check_fraction(self.name, baffling_factor=self.baffling_factor)
+        check_not_negative(
+            self.name,
+            intensity=self.intensity,
+            inlet_density=self.inlet_density,
+            max_log=self.max_log,
+            uvt=self.uvt,
+            uvt_ref=self.uvt_ref,
+        )
 
     @property
     def input_ports(self) -> list[str]:
@@ -341,6 +369,16 @@ class ChlorineContactUnit(DeclaredStateUnit, SizedUnit):
 
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
+        check_positive(self.name, "baffling_factor", self.baffling_factor)
+        check_fraction(self.name, baffling_factor=self.baffling_factor)
+        check_not_negative(
+            self.name,
+            dose=self.dose,
+            decay_rate=self.decay_rate,
+            inlet_density=self.inlet_density,
+            initial_residual=self.initial_residual,
+            max_log=self.max_log,
+        )
         if self.ct_per_log <= 0.0:
             raise ValueError(f"ChlorineContactUnit '{self.name}': ct_per_log must be > 0.")
 

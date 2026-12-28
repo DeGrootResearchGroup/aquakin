@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from aquakin.plant import unlocated_switches
 from aquakin.plant.dynamic_solve import check_inlet_schedules, check_volume_budget
-from aquakin.plant.errors import UnitsError
+from aquakin.plant.errors import UnitsError, WiringError
 from aquakin.plant.results import PlantCheck
 from aquakin.plant.solids_check import solids_warnings
-from aquakin.plant.wiring import is_tap, wiring_errors
+from aquakin.plant.units_check import PlantUnitsReport, check_plant_units
+from aquakin.plant.wiring import connection_model_errors, is_tap, wiring_errors
 
 
 def check(
@@ -39,7 +40,9 @@ def check(
     raise_on_error : bool, optional
         If True, raise ``ValueError`` when any input port is unfed, an inlet
         does not follow its unit's flow schedule or a schedule leaves its tank, or :class:`UnitsError` (a ``ValueError``)
-        when the unit audit finds an error, instead of only reporting it.
+        when the unit audit finds an error, or :class:`WiringError` (one too)
+        when a port is fed twice, an outlet feeds two units or a unit's model was
+        replaced by one a connection cannot read, instead of only reporting it.
         Default False.
     t_span : (float, float), optional
         The span to check the volume budget and the inlet flows over, on the
@@ -79,7 +82,7 @@ def check(
         dangling_outputs=dangling,
         recycles=[f"{u}.{p}" for (u, p) in self._recycle_keys],
         unit_issues=self.check_units().issues,
-        wiring_errors=wiring_errors(self),
+        wiring_errors=wiring_errors(self) + connection_model_errors(self),
         schedule_errors=check_volume_budget(self, t_span),
         inlet_flow_errors=check_inlet_schedules(self, t_span),
         warnings=[*solids_warnings(self), *unlocated_switches.unlocated_switch_warnings(self)],
@@ -90,6 +93,8 @@ def check(
             f"in): {unfed}. Wire them with connect()/add_influent() before "
             f"solving."
         )
+    if raise_on_error and result.wiring_errors:
+        raise WiringError(result.wiring_errors[0])
     if raise_on_error and result.inlet_flow_errors:  # solve checks the inlets first
         raise ValueError(result.inlet_flow_errors[0])
     if raise_on_error and result.schedule_errors:
@@ -100,3 +105,52 @@ def check(
             + "\n".join(f"  {i}" for i in result.unit_errors)
         )
     return result
+
+
+def check_units(self, *, include_models: bool = True) -> PlantUnitsReport:
+    """Audit the plant's declared units for consistency, before solving.
+
+    The plant integrates every unit against one clock (:attr:`time_unit`),
+    converting each model's rates, each influent's times and flows and the
+    unit operations' built-in time constants to it, but it passes stream
+    concentrations between units unconverted, so a concentration mismatch
+    is silent. This compares the units the plant's parts *declare*:
+
+    - on a plant created without ``time_unit`` (deprecated), every kinetic
+      model's time unit (:attr:`CompiledModel.time_unit`), which must
+      agree, and a warning for a model whose time unit cannot be inferred;
+    - species whose concentration basis a unit's constants fix (e.g. a
+      settler's ``g/m3`` settling parameters) against the model's units;
+    - each model's rate-expression check (:meth:`CompiledModel.check_units`)
+      and a ``T`` condition with no temperature unit, as warnings.
+
+    Comparisons are scale-aware (``mg/L`` matches ``g/m3``; ``kg/m3`` does
+    not). Blank or unparseable units are skipped. Models that disagree on a
+    plant without ``time_unit`` also make :meth:`solve` raise
+    :class:`UnitsError`; everything else here is reported, not raised.
+    :meth:`check` includes this report.
+
+    Parameters
+    ----------
+    include_models : bool, default True
+        Also report each model's rate-expression findings as warnings.
+        Each model gets the full check, at the defaults of
+        :meth:`CompiledModel.check_units` (root and stoichiometry checks
+        on, acknowledged findings left out): a plant audit runs every
+        check, and a model's ``units_acknowledged:`` entries are how to
+        silence a finding. For its other options, call
+        ``model.check_units(...)`` on the model itself.
+
+    Returns
+    -------
+    PlantUnitsReport
+        ``errors`` / ``warnings`` lists of :class:`PlantUnitIssue`, ``ok``,
+        the plant ``time_unit`` and a ``summary()``.
+
+    Examples
+    --------
+    >>> plant = build_bsm2()
+    >>> print(plant.check_units().summary())
+    Plant units: OK (time unit: d)
+    """
+    return check_plant_units(self, include_models=include_models)

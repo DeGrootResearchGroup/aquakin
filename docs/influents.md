@@ -14,7 +14,8 @@ model = aquakin.load_model("asm1")
 ```
 
 `model.influent({...}, Q=..., T=...)` gives a constant feed, and the BSM
-loaders read the benchmark load files (see
+loaders read the load files that come with aquakin: the benchmark's own for BSM1,
+ones synthesized to resemble them for BSM2 (see
 [Plant-wide simulation](plants.md)). The sections below build a feed from your
 own record, from a pattern, and from laboratory measurements.
 
@@ -91,6 +92,12 @@ species but lacks `t` or `Q`, or one that names a column twice. The units a
 header states are applied however its columns are named. A unit aquakin cannot
 read (`Q [MGD]`, `COD [mg/L as COD]`) is refused, and the message gives the
 `units=` entry that says what the column is in.
+
+A concentration below zero by more than 1 % of its peak is refused, and the message
+names the species, the sample and the time. A fraction found by difference, such as
+organic nitrogen from TKN and ammonium, can fall below zero in a sample where the two
+nearly cancel. Set that value to 0 if it is within the error of your measurements, and
+check the sample if it is not.
 
 ## A feed that follows a pattern
 
@@ -302,6 +309,11 @@ leaves too little for that, `XND` is set to zero with a warning.
 reads a time series, and its `column_map=` names your file's own columns, so a
 laboratory or SCADA export is read as it stands; aggregate columns are
 fractionated row by row.
+
+Measure the alkalinity rather than leave out or guess it. Nitrification uses
+about 7 mg CaCO3 per mg of ammonia N, and several models, `asm1` among them, do
+not slow down when it runs out: a negative alkalinity in a tank means that its
+ammonia cannot be trusted ([Model catalogue](model_catalog.md#activated-sludge-asm-family)).
 
 ```python
 from pathlib import Path

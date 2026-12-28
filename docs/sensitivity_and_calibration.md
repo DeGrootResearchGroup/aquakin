@@ -73,7 +73,7 @@ def final_bromate(p):
     sol = reactor.solve(C0, t_span=(0.0, 600.0), t_eval=t_obs, params=p)
     return sol.C_named("BrO3-")[-1]
 
-g = jax.grad(final_bromate)(params)   # d[BrO3-]_final / d params, shape (7,)
+g = jax.grad(final_bromate)(params)   # d[BrO3-]_final / d params, shape (15,)
 ```
 
 A reactor solve is differentiated in reverse mode (`jax.grad`, `jax.jacrev`).
@@ -117,16 +117,20 @@ sens = aquakin.sensitivity(
     output_fn=lambda sol: sol.C_named("BrO3-")[-1],
     t_span=(0.0, 600.0), t_eval=t_obs,
 )
-sens.doutput_dparams              # (7,) gradient with respect to each parameter
+sens.doutput_dparams              # (15,) gradient with respect to each parameter
 sens.doutput_dconditions["pH"]    # (1,) sensitivity to a condition field
 sens.ranked_params()              # [(name, |elasticity|), ...] most influential first
 ```
+
+% invisible-code-block: python
+%     assert clean.shape == (12, 2) and g.shape == sens.doutput_dparams.shape == (15,)
+%     assert sens.doutput_dconditions["pH"].shape == (1,)
 
 `ranked_params()` ranks by the **elasticity** `(dy/dp)·p/y`, the percentage
 change in the output per percentage change in a parameter
 (`sens.elasticities()` returns them). The raw gradients in `doutput_dparams`
 depend on each parameter's units: this model's rate constants span from about
-10 to 10⁹, so a large gradient can belong to a parameter that barely matters.
+60 to 5×10⁹, so a large gradient can belong to a parameter that barely matters.
 `ranked_params(elasticity=False)` ranks by the raw gradient instead.
 
 ### Forward sensitivity (cap-free stiff gradients)
@@ -135,9 +139,8 @@ Differentiating *through* a stiff solve with ordinary AD goes non-finite
 above a step-size threshold, and the usual workaround, a global `dtmax` cap,
 forces tiny steps over the whole solve. `solve_sensitivity` avoids both: it
 integrates the sensitivity `S = dC/dθ` alongside the state and lets the
-adaptive step controller bound the error of the sensitivity too, so the step
-shrinks only where the sensitivity needs it and the result is exact with no
-cap.
+adaptive step controller bound its error too, so the step shrinks only where the
+sensitivity needs it, and the result is right with no cap.
 
 ```python
 uv = aquakin.load_model("uv_h2o2")
@@ -158,36 +161,33 @@ res = aquakin.forward_sensitivity(
 res.dC_dparam("target", "H2O2_photolysis.k_photo").shape   # (6,)
 ```
 
+% invisible-code-block: python
+%     assert S.shape == (6, 7, 2) and res.dC_dparam("target", "H2O2_photolysis.k_photo").shape == (6,)
+
 `solve_sensitivity` is available on `BatchReactor`, `PlugFlowReactor` and
 `BiofilmReactor`. The plant version is
 `plant.solve_sensitivity(params, wrt, t_span=..., t_eval=..., y0=...)`, which
 returns `(ts, ys, S)` with `S` of shape `(n_t, n_states, k)` for the `k`
-parameters named in `wrt`. `wrt_initial=["tank3.XBA", ...]` adds a column
+parameters named in `wrt`. `wrt_initial=["tank3.XB_A", ...]` adds a column
 `dy/dy0` for each initial state named, after the parameters'. Repeated calls
-reuse one compiled solve.
-`time_unit=` gives `t_span` / `t_eval` in another unit, as for `plant.solve`.
-Its tolerances and step settings are one
+reuse one compiled solve. `time_unit=` gives `t_span` / `t_eval` in another unit,
+as for `plant.solve`. Its tolerances and step settings are one
 `settings=aquakin.plant.PlantSensitivitySettings(...)`, which also holds:
 
 - `sens_error_control=False` chooses the steps on the state's error alone. The
-  sensitivity is still solved at every step, but its error is no longer
-  bounded: use it for a screening run, or one that would otherwise be very
-  long.
-- `param_scale=` gives the typical size of each `wrt` parameter, one value or one
-  per parameter. The absolute tolerance on a sensitivity is the state's divided
-  by it. The default is the parameter's value, or 1 in its own unit for a
-  parameter that is exactly 0. Give it for one that is close to 0 only because it
-  is nearly switched off: its sensitivity can otherwise be far off without a
-  warning. A reactor takes it as
-  `options=aquakin.SensitivityConfig(param_scale=...)`.
+  sensitivity is still solved at every step, but its error is no longer bounded:
+  use it for a screening run, or one that would otherwise be very long.
+- `param_scale=` gives the typical size of each `wrt` parameter, one value or one per
+  parameter; the default is its value, or 1 if that is exactly 0. Give it for one close
+  to 0 only because it is nearly switched off: its sensitivity can otherwise be far
+  off without a warning. A reactor takes it in its `SensitivityConfig`.
 - `corrector="simultaneous"` (instead of the default `"staggered"`) solves the
   state and sensitivity together in a form you can differentiate again. It is
   much slower, and `sens_error_control=False` needs the default corrector.
 
-`return_stats=True` also returns the step counts of the solve.
-
-For a scalar loss of many parameters, as in calibration, reverse mode is
-cheaper; `plant.solve` uses its cap-free adjoint for that automatically.
+`return_stats=True` also returns the step counts of the solve. For a scalar loss of
+many parameters, as in calibration, reverse mode is cheaper; `plant.solve` uses its
+cap-free adjoint for that automatically.
 
 ### Derivatives across a sharp kink
 
@@ -231,6 +231,17 @@ h = 1e-4 * float(fe_params[j])
 dP_dk = (residual_P(fe_params.at[j].add(h)) - residual_P(fe_params.at[j].add(-h))) / (2 * h)
 dP_dk    # -0.00176: d[PO4](0.1 d) / d k_FePO4
 ```
+
+### Derivatives after a full storage tank starts to drain
+
+A `StorageTank` at its full level takes its feed in again when the feed falls
+below the release. Unless the feed drops in a single step, the derivatives of the
+**concentrations** in the tank and downstream are wrong from then on, in every
+mode and with no message
+([#2162](https://github.com/DeGrootResearchGroup/aquakin/issues/2162)). The
+solve itself and the derivative of the tank's volume are right. If the tank's
+volume reaches `full_fraction * volume` and later falls, take a central finite
+difference of `solve` at a tight `rtol`, or use a tank that does not fill.
 
 % invisible-code-block: python
 %     assert round(dP_dk, 5) == -0.00176
@@ -419,6 +430,9 @@ S_dyn = plant.dynamic_sensitivity(
     wrt=["asm1.muA", "asm1.KNH_A"], mode="forward", y0=y_ss)
 ```
 
+% invisible-code-block: python
+%     assert S_ss.shape == (2, 2) and "XB_A" in plant.state_names()["tank3"]
+
 - `steady_state_sensitivity` uses the implicit function theorem: no time
   integration, and one factorization serves every output and parameter. Pass
   `state=` to reuse a steady state you already have, and `elasticity=True` for
@@ -511,8 +525,11 @@ opt = aquakin.optimize_design(
     bounds=[(20.0, 200.0)], input_names=["O3_dose"],
     constraints=[aquakin.Constraint(fn=bromate_at_dose, upper=0.1, name="BrO3-")],
     x0=[50.0])
-opt.x_named, opt.feasible     # about 42.7 µmol/L, True
+opt.x_named, opt.feasible     # about 46.2 µmol/L, True
 ```
+
+% invisible-code-block: python
+%     assert opt.feasible and abs(opt.x_named["O3_dose"] - 46.2) < 0.1
 
 ## Differentiation options
 

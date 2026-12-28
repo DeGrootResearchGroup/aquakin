@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
-from aquakin.plant._constants import species_mask
+from aquakin.plant._constants import check_not_negative, check_positive, species_mask
 from aquakin.plant.clock_defaults import day_default, day_value
 from aquakin.plant.state_layout import StateEntry, scalar
 
@@ -214,6 +214,8 @@ class InterfaceSettling(SettlingModel):
     _particulate_mask: jnp.ndarray | None = field(default=None, repr=False)
 
     def __post_init__(self):
+        check_positive("InterfaceSettling", "area", self.area)
+        check_not_negative("InterfaceSettling", v_settle=self.v_settle, remix_rate=self.remix_rate)
         if not self.max_thickening >= 1.0:
             raise ValueError(
                 f"InterfaceSettling max_thickening must be >= 1 (a ratio to the bulk), "
@@ -332,6 +334,8 @@ class LayeredSettling(SettlingModel):
     _particulate_mask: jnp.ndarray | None = field(default=None, repr=False)
 
     def __post_init__(self):
+        check_positive("LayeredSettling", "area", self.area)
+        check_not_negative("LayeredSettling", v_settle=self.v_settle, remix_rate=self.remix_rate)
         if self.n_layers < 2:
             raise ValueError("LayeredSettling needs n_layers >= 2.")
 

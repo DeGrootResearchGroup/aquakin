@@ -174,6 +174,40 @@ def unit_as(units: Mapping[str, object], name: str, kind: type[_Kind]) -> _Kind:
 
 
 @runtime_checkable
+class DestinationPHTranslator(Protocol):
+    """A connection's translator that may read the pH of the unit it feeds.
+
+    With ``needs_dest_pH`` true the plant gives it that unit's state-derived pH
+    (the ASM to ADM interface, whose charge balance is taken at the digester's pH).
+    """
+
+    needs_dest_pH: bool
+
+
+@runtime_checkable
+class SourcePHTranslator(Protocol):
+    """A connection's translator that may read the pH of the unit it draws from.
+
+    With ``needs_src_pH`` true the plant gives it that unit's state-derived pH,
+    or the stream's own behind a unit that has none (the ADM to ASM interface).
+    """
+
+    needs_src_pH: bool
+
+
+@runtime_checkable
+class FixedTemperatureTranslator(Protocol):
+    """A connection's translator whose equilibrium constants are at one temperature
+    ``T_op`` (K), whatever the stream's.
+
+    A stream's pH is worked out for it at ``T_op``: cooling a liquid moves its pH, and
+    a charge balance at that pH with warmer constants would find another alkalinity.
+    """
+
+    T_op: float
+
+
+@runtime_checkable
 class _DeclaresStateLayout(Protocol):
     """The two members of the :class:`Unit` contract that declare a state's
     layout, checked when a unit is added."""
@@ -359,8 +393,7 @@ class Unit(Protocol):
     A few further optional hooks are read as *values with a default* rather than
     checked for presence, so they stay plain attribute look-ups (not Protocols):
     ``signal_names`` / ``required_signals`` (the signals a unit publishes /
-    consumes) and, on a :class:`StateTranslator`, ``needs_src_pH`` /
-    ``needs_dest_pH`` (a pH-feedback interface).
+    consumes).
 
     See :mod:`aquakin.plant.control` and ``Plant._rhs``.
     """

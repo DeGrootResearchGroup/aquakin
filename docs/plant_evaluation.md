@@ -70,7 +70,7 @@ for note in ev.notes:
 # effluent TN 41.6 g_N/m³, 162 kg_N/d
 # energy 2704 kWh/d, 0.68 kWh/m³
 # oxygen transferred 1538 kg O2/d
-# sludge 423 kg TSS/d, SRT 14.2 d
+# sludge 424 kg TSS/d, SRT 14.2 d
 # effluent TP: the model 'asm1' does not give it
 # pumping energy: no stream named ['internal_recycle']; counted as no flow
 ```
@@ -79,7 +79,7 @@ for note in ev.notes:
 %     assert f"{tn['mean']:.1f} {tn['load']:.0f}" == "41.6 162"
 %     assert f"{ev.energy['total']:.0f} {ev.energy['per_m3']:.2f}" == "2704 0.68"
 %     assert f"{ev.oxygen['transferred']:.0f}" == "1538"
-%     assert f"{ev.sludge['production']:.0f} {ev.sludge['SRT']:.1f}" == "423 14.2"
+%     assert f"{ev.sludge['production']:.0f} {ev.sludge['SRT']:.1f}" == "424 14.2"
 %     assert ev.notes == [
 %         "effluent TP: the model 'asm1' does not give it",
 %         "pumping energy: no stream named ['internal_recycle']; counted as no flow",
@@ -97,20 +97,35 @@ definitions; an SBR's come from each phase's kLa and the tank's volume over
 time, and it counts as mixed only in the phases it stirs. The averages follow
 an SBR through each phase switch however far apart the saved times are; a
 solution read back from files does so only when it was saved at least twice in
-every phase, and a note says when it was not. `ev.oxygen` holds the oxygen the
+every phase, and a note says when it was not. Within a phase they are only as
+good as the saved times: when sludge starts to leave part-way through a decant,
+save every few minutes, and check that a finer `t_eval` gives the same figures.
+`ev.oxygen` holds the oxygen the
 aeration transfers into the tanks, in all (`transferred`) and for each aerated tank
 (`by_tank`): kLa·(saturation − oxygen)·volume at the kLa the tank receives, its
 `alpha` and temperature correction included. It follows the oxygen in the tank from one
 saved time to the next, so save an SBR several times within each aerated phase. A tank
-whose `Aeration` moves another species is left out, and a note names it. `ev.sludge` holds the sludge production, the sludge age, the hydraulic
+whose `Aeration` moves another species is left out, and a note names it.
+`ev.sludge` holds the sludge production, the sludge age, the hydraulic
 retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
-solids. A plant with digesters also gets their methane and heating
+solids. The sludge age counts the solids in the reactors and in each settler
+they feed; a thickener on the wasted sludge holds solids that have already left,
+so it is not counted. Nor is a settler fed only from beyond the wastage whose
+sludge returns to the reactors (a reaeration loop): the streams are not traced
+that far. A plant with digesters also gets their methane and heating
 (`ev.digester`), added up over all of them; `plant.digester_gas(sol,
-digester="name")` gives the biogas of one. A digester cooler than its feed counts
-as negative heating, as if that heat were recovered. A plant with dosing units
+digester="name")` gives the biogas of one. A digester cooler than its feed needs
+no heating, and the heat it gives off is not credited. A plant with dosing units
 gets the carbon they add (`ev.dosing`).
 `indices=True` adds the benchmark EQI and OCI, which compare plants scored the
 same way.
+
+The sludge production is the benchmark's: the solids `wasted` plus
+`storage_change`, the rate at which the solids held in the plant grow over the
+evaluated time. The change is negative in a week of rain that washes solids out, and
+zero at a steady state, as for any solution of one saved time. For an SBR,
+evaluate whole cycles: over part of one, the solids of a fill or a decant count
+as stored.
 
 **The sludge age counts the sludge in the clarifier** as well as in the tanks, over
 the solids wasted and lost with the effluent. A `TakacsClarifier` with a deep
@@ -240,7 +255,14 @@ Each result gives the statistic the limit states (`value`), whether it was met
 and by what `margin` (negative when exceeded), the start of the worst period
 (`worst_start`), how many whole periods were counted and the fraction of the
 time the channel was over the limit. Periods are counted from the start of the
-window. A concentration whose mean is negative meets no limit, and the `notes`
+window, and each is averaged over its whole length, the solution drawn straight
+between saves; a note says when periods hold fewer than two saves, whose means
+are then mostly that line. Only what the stream discharges is judged: the times it does not flow
+(an SBR's outlet between decants, a bypass that is closed) are left out, and the
+time over a limit is a share of the time it flows. A limit on a stream that
+discharged nothing in the window is neither met nor exceeded: its `passed`,
+`value` and `margin` are `None`, a note says so, and `compliant` does not count
+it. A concentration whose mean is negative meets no limit, and the `notes`
 say so: the figure is wrong, often because
 [a feed leaves out its suspended solids](influents.md#suspended-solids-in-a-feed).
 
@@ -294,7 +316,7 @@ svg = to_svg(spec)
 With prices, the evaluation also gives the operating cost (the energy, the
 dosed carbon and the sludge at their prices, less the digester's methane at
 its value); with the grid's carbon intensity (kg CO₂e per kWh), the carbon
-footprint of the energy:
+footprint of the energy and of the N₂O the tanks strip:
 
 ```python
 settings = aquakin.EvaluationSettings(
@@ -309,12 +331,41 @@ print(f"{ev.cost.total_per_day:.0f} {ev.cost.currency}/d, "
 % invisible-code-block: python
 %     assert f"{ev.cost.total_per_day:.0f} {ev.carbon.total_co2e:.0f}" == "473 270"
 
+The N₂O counts where the model holds it (`SN2O`) and the tank's `Aeration` strips it
+(`stripped={"SN2O": 1.0}`), as kg N₂O-N/d in `ev.carbon.direct_n2o`; its CO₂ equivalent
+is for the gas, 44/28 of that. Otherwise, as on this ASM1 plant, `direct_n2o` is `None`
+and the breakdown says "not counted: the model makes no N2O", or that no tank strips it;
+a note names a tank that holds N₂O and does not strip it. N₂O that leaves dissolved in
+the effluent is not counted.
+
+**With widely spaced saves an SBR's N₂O is approximate:** most of it leaves in the first
+minutes of aeration, so hourly saves can give several times too much. `plant.solve(...,
+balance=True)` gives the exact figure, integrated on the solver's own steps. Without it
+a note warns of most such cases, not of all; save more often. A solution rebuilt from a
+study's files does not hold that integral, so there only more saves help. No note can
+tell when the saves miss the change altogether: use `balance=True` where a law or a
+timer switches the air on and off, and do not save at the same hour of every day.
+
+On an N₂O model this figure can outweigh the energy's many times over, and at the
+shipped constants it is uncalibrated for a mainstream plant: [fit them to the plant's
+own data](model_catalog.md) before using it, and compare the emission with the influent
+nitrogen: measured plants report 0.01 to more than 10 % of it (Spérandio et al. 2016,
+*Bioprocess Biosyst. Eng.* 39, 493–510,
+[doi:10.1007/s00449-015-1532-2](https://doi.org/10.1007/s00449-015-1532-2)). An emission
+near zero can also mean that the plant has stopped nitrifying, which shows as a high
+effluent TKN.
+
 `print(ev.cost)` and `print(ev.carbon)` give the breakdowns. A price not given
 keeps its `CostFactors` default. A carbon price (`ghg_price`, zero by default)
 charges the footprint, so it needs the `grid_factor` too; what each price and factor means is in
 [Greenhouse gases, cost and scenarios](plants.md#greenhouse-gases-cost-and-scenarios).
 `ev.as_dict()` gives the whole evaluation as plain data, with the unit of every
 figure under `units`, ready to write to a file or a table.
+
+The sludge in the cost is the `wasted` sludge, since a hauler charges for what
+leaves, while the OCI counts the benchmark's production, stored solids included.
+Over a period in which the plant gains or loses solids the two differ; at a
+steady state they agree.
 
 ## In a project: the `evaluate` study
 

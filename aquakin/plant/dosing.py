@@ -22,7 +22,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant._constants import EPS_Q
+from aquakin.plant._constants import EPS_Q, check_not_negative
 from aquakin.plant.clock_defaults import day_default, day_value
 from aquakin.plant.control_law import CHANNELS, measured_law_text
 from aquakin.plant.flow_setpoint import FlowParameterized
@@ -122,7 +122,14 @@ class DosingUnit(StatelessUnit, FlowParameterized):
     signal bus)::
 
         DosingUnit("carbon", reagent, setpoint=1.0, measured_species="SNO",
-                   sensor="anoxic", flow_max=5.0)
+                   sensor="anoxic", Kp=-0.5, Ti=0.5, flow_max=5.0)
+
+    The dose is ``flow_offset + Kp·(setpoint − measured)`` plus its integral, so
+    **the sign of ``Kp`` says which way the reagent acts**: negative for one that
+    lowers what is measured (carbon for nitrate, iron for phosphate), positive,
+    the default, for one that raises it (alkalinity). With the wrong sign the
+    dose runs to ``flow_min`` or ``flow_max`` and stays there. The gains depend on
+    the tank and the reagent: try them, and check that the setpoint is reached.
 
     **From a signal** -- the dose flow is a control signal another unit
     publishes (an :class:`~aquakin.plant.control.ExpressionController`, or any
@@ -170,7 +177,8 @@ class DosingUnit(StatelessUnit, FlowParameterized):
         dose points.
     Kp : float
         Proportional gain of the feedback PI controller (dose flow per unit of
-        the measured species).
+        the measured species): negative for a reagent that lowers what is
+        measured, positive (the default) for one that raises it.
     Ti : float
         Integral time of the feedback PI controller (d).
     input_port, output_port : str
@@ -226,6 +234,12 @@ class DosingUnit(StatelessUnit, FlowParameterized):
             )
         if self.flow is not None and self.flow < 0.0:
             raise ValueError(f"DosingUnit '{self.name}' flow must be >= 0, got {self.flow}.")
+        check_not_negative(
+            f"DosingUnit '{self.name}'",
+            setpoint=self.setpoint,
+            flow_min=self.flow_min,
+            flow_max=self.flow_max,
+        )
         if self.setpoint is not None and (self.measured_species is None or self.sensor is None):
             raise ValueError(
                 f"DosingUnit '{self.name}' feedback dosing needs both "

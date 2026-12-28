@@ -109,9 +109,17 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/design.py": frozenset({"_params_for_unit"}),
     # A unit's volume, read from the plant's parameter vector when it is one.
     "plant/sized.py": frozenset({"_coerce_params", "_params_for_unit"}),
+    # The solids a plant holds are read at each unit's own parameters (its volume).
+    "plant/solids_held.py": frozenset({"_params_for_unit"}),
     # The influent readers take an influent's offset and constants from its slots, padding
     # a kinetic-only vector as the solves do.
-    "plant/flow_setpoint.py": frozenset({"_coerce_params", "_parameter_layout"}),
+    "plant/flow_setpoint.py": frozenset(
+        {
+            "_coerce_params",
+            "_parameter_layout",
+            "_solve_cache",
+        }
+    ),
     # The dose-flow series reads a fixed dose's flow parameter from the unit's slice.
     "plant/dosing.py": frozenset({"_coerce_params", "_params_for_unit"}),
     # Identifiability pads a kinetic-only parameter vector as the solves do.
@@ -177,12 +185,16 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/solution_parameters.py": frozenset({"_coerce_params"}),
     "plant/solve_cache.py": frozenset(
         {
+            "_COLORED_MIN_STATES",
             "_colored",
+            "_declared_time_unit",
             "_finalize_topology",
             "_flow_affinity_checked",
             "_influents_added",
             "_influents_put",
+            "_insertion_order",
             "_materialize_control_loops",
+            "_parameter_defaults",
             "_params_unit_cache",
             "_recycle",
             "_recycle_convergence_checked",
@@ -208,6 +220,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_time_unit_key",
             "_unit_groups",
             "_unit_order",
+            "_units_as_built",
         }
     ),
     # A plant built from a spec shares its compiled solves under its fingerprint.
@@ -227,10 +240,12 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/signal_bus.py": frozenset({"_collect_inputs", "_inputs_by_unit", "_params_for_unit"}),
     "plant/spec.py": frozenset(
         {
+            "_derived_units",
             "_influents_added",
             "_insertion_order",
             "_parameter_defaults",
             "_parse_endpoint",
+            "_settle_inputs",
             "_solve_cache",
         }
     ),
@@ -245,4 +260,79 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # The wrong-scale check of the temperatures a parameter vector sets.
     "plant/temperature_check.py": frozenset({"_plant_param_index"}),
     "study/simulate.py": frozenset({"_parse_endpoint"}),
+    # A compiled plant takes over the structure of its plant's settled copy, and binds
+    # the plant's own functions as its methods.
+    "plant/compiled.py": frozenset(
+        {
+            "_COLORED_MIN_STATES",
+            "_build_jitted_forward_fast",
+            "_build_jitted_solve",
+            "_build_parameter_layout",
+            "_build_state_layout",
+            "_coerce_params",
+            "_collect_inputs",
+            "_compute_signals",
+            "_declared_time_unit",
+            "_default_atol",
+            "_derived_settings",
+            "_derived_units",
+            "_describe_state_index",
+            "_esdirk_stable_adjoint",
+            "_event_segment_solver",
+            "_finalize_solution",
+            "_influents_added",
+            "_influents_put",
+            "_inputs_by_unit",
+            "_insertion_order",
+            "_is_concentration_unit",
+            "_named_positions",
+            "_ordered_models",
+            "_parameter_defaults",
+            "_parameter_layout",
+            "_params_for_unit",
+            "_parse_endpoint",
+            "_parse_operating",
+            "_plant_param_index",
+            "_recycle_conns",
+            "_recycle_keys",
+            "_recycle_seeds",
+            "_resolve_diff_config",
+            "_resolve_streams",
+            "_rhs",
+            "_run_one_time_guards",
+            "_signal_order",
+            "_slice_unit_params",
+            "_solve_forward_fast",
+            "_solve_jax_adjoint",
+            "_solve_stable_adjoint",
+            "_solve_with_events",
+            "_split_state",
+            "_state_layout",
+            "_state_map",
+            "_steady_arclength_fallback",
+            "_steady_continuation_fallback",
+            "_steady_fallback_ladder",
+            "_steady_forward_event",
+            "_steady_forward_frozen",
+            "_steady_forward_result",
+            "_steady_scale_floor",
+            "_stream_sweep",
+            "_structure_changed",
+            "_sweep_outputs",
+            "_temperature_block",
+            "_temperature_units",
+            "_temperatures_by_unit",
+            "_topology",
+            "_total_state_size",
+            "_unit_flow_defaults",
+            "_unit_groups",
+            "_unit_inputs_and_signals",
+            "_unit_operating_pH",
+            "_unit_or_raise",
+            "_unit_order",
+            "_validate_solve_args",
+            "_warn_if_flow_nonaffine",
+            "_warn_if_norm_test_overstates",
+        }
+    ),
 }

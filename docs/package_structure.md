@@ -253,6 +253,7 @@ aquakin/
 │   │   │   ├── laplace.py           #   Laplace posterior, at-bound checks
 │   │   │   ├── noise.py             #   small-sample correction of an estimated noise:
 │   │   │   │                        #   degrees of freedom per output and parameter
+│   │   │   ├── response.py          #   nothing_responds(): no observation moves with the fit
 │   │   │   ├── driver.py            #   _run_fit / _fit_result: shared with Plant.calibrate
 │   │   │   ├── sampling.py          #   sample_posterior(): random-walk Metropolis on the
 │   │   │   │                        #   fit's density, R-hat / ESS (+ Plant.sample_posterior)
@@ -284,11 +285,13 @@ aquakin/
 │   │                                #   profile-likelihood identifiability analysis
 │   │
 │   ├── plant/                       # plant flowsheets (units, builders: .claude/rules/plant.md)
-│   │   ├── plant.py                 # Plant: construction, wiring, RHS assembly,
-│   │   │                            #   stream reconstruction; binds the modules below
+│   │   ├── plant.py                 # Plant: construction, wiring; binds the modules below
 │   │   │                            #   as methods (free functions taking the plant)
 │   │   ├── layout.py                # Connection; the evaluation order, state and parameter
 │   │   │                            #   layouts, as immutable values built from the flowsheet
+│   │   ├── engine.py                # the plant evaluated at an instant: streams, signals, RHS
+│   │   ├── stream_reading.py        # a solution's streams, mass balance, sludge age, biogas
+│   │   ├── addressing.py            # parameters, states, units and ports by name
 │   │   ├── dynamic_solve.py         # Plant.solve: the router, its four paths
 │   │   │                            #   (jax_adjoint / forward_fast / stable_adjoint /
 │   │   │                            #   events) and the jit builders
@@ -338,6 +341,8 @@ aquakin/
 │   │   ├── mineral_check.py         # the plant's call of core/absent_minerals.py
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
 │   │   │                            #   find an edit made since the last solve
+│   │   ├── compiled.py              # CompiledPlant: a plant's structure built once and never
+│   │   │                            #   changed (Plant.compile); Plant.solve does not use it yet
 │   │   ├── solved_plant.py          # the copy of its plant a solution is read with
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()
@@ -346,12 +351,14 @@ aquakin/
 │   │   │                            #   and carried species, declared by every unit
 │   │   ├── temperature_check.py     # refuses a temperature a parameter vector sets on the
 │   │   │                            #   wrong scale ("<unit>.T", an influent's T constants)
+│   │   ├── solids_held.py           # the suspended solids a plant holds, and their change
+│   │   │                            #   over a solution (sludge production counts it)
 │   │   ├── sized.py                 # SizedUnit: unit sizes as opt-in plant parameters,
 │   │   │                            #   unit_volume (the one reader outside a unit)
 │   │   ├── unit_group.py            # UnitGroup on a plant: adds its members, resolves its
 │   │   │                            #   endpoints, writes it back as one spec unit
 │   │   ├── kept_species.py          # species names two models share for different things
-│   │   ├── wiring.py                # each input port fed once, each outlet consumed once
+│   │   ├── wiring.py                # each input port fed once, each outlet consumed once; the models each connection joins
 │   │   │                            #   (taps excepted), no port named twice
 │   │   ├── activated_sludge.py      # ActivatedSludgeTank / TankZone: a zoned basin built
 │   │   │                            #   as CSTRs in series plus an internal-recycle pump
@@ -365,6 +372,8 @@ aquakin/
 │   │   │                            #   what it measures (n first-order lags, noise, a range clip)
 │   │   ├── time_record.py           # TimeRecord: samples (t, value) interpolated in time,
 │   │   │                            #   read from and written to a two-column table
+│   │   ├── n2o.py                   # the N2O aeration strips: direct_n2o_emission, and
+│   │   │                            #   what evaluate's footprint counts
 │   │   ├── noise.py                 # NoiseRecord: a sensor's noise, a TimeRecord
 │   │   ├── recorded_signal.py       # RecordedSignal: replays a SignalRecord (a logged
 │   │   │                            #   control signal) on the signal bus

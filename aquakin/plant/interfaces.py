@@ -46,8 +46,9 @@ are evaluated at the **digester pH**, as in BSM2. Inside a plant the
 digester's instantaneous, state-derived pH is fed in via
 ``translate(..., digester_pH=...)``: ``asm2adm`` (whose destination is the
 digester) reads it from the destination unit, ``adm2asm`` (whose source is the
-digester) from the source unit, both wired by ``Plant._collect_inputs`` through
-the ``needs_dest_pH`` / ``needs_src_pH`` flags. The ``pH_adm`` parameter (default
+digester) from the source unit, or from the stream itself behind a unit that has
+no pH of its own (a mixer of two digesters), both wired by ``Plant._collect_inputs``
+through the ``needs_dest_pH`` / ``needs_src_pH`` flags. The ``pH_adm`` parameter (default
 7.0) is only the fallback for a standalone ``translate`` call with no plant to
 supply the pH.
 
@@ -267,6 +268,15 @@ class _NitrogenReader:
         values = {field: adm[i] * factor for field, i, factor in self._adm}
         values.update({field: asm[i] * factor for field, i, factor in self._asm})
         return _NitrogenContents(**values)
+
+
+def _nitrogen_problem(asm_model, adm_model, owner: str) -> str | None:
+    """What :class:`_NitrogenReader` refuses these models for, or ``None``."""
+    try:
+        _NitrogenReader(asm_model, adm_model, owner)
+    except ValueError as refused:
+        return str(refused)
+    return None
 
 
 def nitrogen_contents(kind: str, source: tuple, target: tuple) -> _NitrogenContents:
@@ -536,6 +546,10 @@ class ASM1toADM1:
         ut_SS = ut_SS + ut_SI  # leftover SI COD -> monosaccharides
         return inertS, ut_SS, ut_SND, ut_XND, ut_SNH
 
+    def models_problem(self, source_model, target_model) -> str | None:
+        """Why the interface cannot read these models' nitrogen contents."""
+        return _nitrogen_problem(source_model, target_model, "ASM1toADM1")
+
     def translate(self, C_source: jnp.ndarray, digester_pH=None) -> jnp.ndarray:
         """Map an ASM1 concentration vector to ADM1, with the models' default
         nitrogen contents (see :meth:`translate_with_parameters`)."""
@@ -648,9 +662,9 @@ class ADM1toASM1:
     pH_adm: float = 7.0
     T_op: float = 308.15
     # The alkalinity (SALK) charge balance is evaluated at the digester pH. The
-    # source of this map IS the digester, so the plant feeds the source unit's
-    # state-derived pH via ``translate(..., digester_pH=...)``; ``pH_adm`` is the
-    # standalone fallback.
+    # source of this map is the digester, or a unit its effluent passes, so the
+    # plant feeds that unit's pH, or the stream's own at ``T_op``, via
+    # ``translate(..., digester_pH=...)``; ``pH_adm`` is the standalone fallback.
     needs_src_pH: bool = True
 
     # The nitrogen contents of the pools the models share are read from the
@@ -713,6 +727,10 @@ class ADM1toASM1:
         if feed_T is not None:
             scalars["T"] = feed_T
         return scalars
+
+    def models_problem(self, source_model, target_model) -> str | None:
+        """Why the interface cannot read these models' nitrogen contents."""
+        return _nitrogen_problem(target_model, source_model, "ADM1toASM1")
 
     def translate(self, C_source: jnp.ndarray, digester_pH=None) -> jnp.ndarray:
         """Map an ADM1 concentration vector to ASM1, with the models' default

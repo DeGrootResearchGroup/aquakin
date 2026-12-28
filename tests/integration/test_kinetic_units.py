@@ -416,3 +416,67 @@ def test_the_adm_to_asm_interface_keeps_a_temperature_with_no_feed_temperature(a
     assert list(kept) == ["T"] and float(kept["T"]) == 300.0
     restored = translated_scalars(adm2asm, {"T": jnp.asarray(308.15), "T_feed": jnp.asarray(288.15)})
     assert list(restored) == ["T"] and float(restored["T"]) == 288.15
+
+
+def _reactor(kind, model):
+    """A 1000 m3 unit of ``kind`` built to run ``model`` at 35 deg C."""
+    warm = {"T": 308.15}
+    if kind is SBRUnit:
+        phases = [SBRPhase("fill", 0.5, feed=True), SBRPhase("decant", 0.5, decant=True)]
+        return SBRUnit("u", model, phases, 1000.0, None, 100.0, InterfaceSettling(400.0, 200.0),
+                       feed="continuous", conditions=warm)
+    if kind is IFASUnit:
+        return IFASUnit("u", model, volume=1000.0, input_port_names=["in"], specific_surface_area=500.0,
+                        fill_fraction=0.3, biofilm_thickness=2e-4, conditions=warm)
+    if kind is MBRUnit:
+        return MBRUnit("u", model, 1000.0, conditions=warm)
+    return CSTRUnit("u", model, 1000.0, ["in"], conditions=warm)
+
+
+@pytest.mark.parametrize("kind", [CSTRUnit, IFASUnit, MBRUnit, SBRUnit])
+def test_a_tank_refuses_a_model_that_carries_its_headspace(adm1, asm1, kind):
+    """ADM1 scales the gas it transfers by its own 3400 m3 of liquid, which only
+    the digester unit replaces by its volume: a 1000 m3 CSTR reported 1086 kg CH4/d
+    where the digester gives 321. Refused when built and when the model is swapped."""
+    refusal = "cannot run model 'adm1', which carries a headspace .*S_gas_ch4.*ADM1DigesterUnit"
+    with pytest.raises(ValueError, match=refusal):
+        _reactor(kind, adm1)
+    unit = _reactor(kind, asm1)
+    unit.model = adm1
+    with pytest.raises(ValueError, match=refusal):
+        unit.static_temperature_K()
+
+
+def test_only_the_adm1_digester_keeps_a_models_headspace(adm1):
+    """Every other shipped unit that runs a model's reactions is one that refuses it."""
+    from aquakin.plant import ADM1DigesterUnit
+    from aquakin.plant.kinetic import KineticUnit
+
+    def below(cls):
+        return {cls}.union(*(below(sub) for sub in cls.__subclasses__()))
+
+    shipped = {cls for cls in below(KineticUnit) if cls.__module__.startswith("aquakin.")}
+    assert {CSTRUnit, IFASUnit, MBRUnit, SBRUnit} < shipped
+    assert {cls for cls in shipped if cls.keeps_model_headspace} == {ADM1DigesterUnit}
+    assert ADM1DigesterUnit("dig", adm1, 1000.0).model is adm1
+
+
+def test_a_digesters_methane_is_what_its_reactions_make(adm1):
+    """The gas a digester of any size gains is the gas its liquid loses: at a state
+    where nothing flows, no methane is made but by the reactions. The two sizes
+    give the same methane per volume of liquid, liquid and headspace together."""
+    from aquakin.plant import ADM1DigesterUnit
+
+    made = []
+    params = adm1.default_parameters().at[adm1.param_index["k_P"]].set(0.0)  # nothing vented
+    for volume in (1000.0, 3400.0):
+        dig = ADM1DigesterUnit("dig", adm1, volume)
+        state = dig.initial_state()
+        feed = Stream(Q=jnp.asarray(0.0), C=adm1.default_concentrations(), model=adm1, scalars={})
+        rate = dig.rhs(0.0, state, {"inlet": feed}, params)
+        volumes = dig.compartment_volumes(state, params)
+        gained = (float(rate[adm1.species_index["S_ch4"]]) * float(volumes["liquid"])
+                  + float(rate[adm1.species_index["S_gas_ch4"]]) * float(volumes["gas"]))
+        made.append(gained / volume)
+    assert made[0] > 0.0
+    assert made[0] == pytest.approx(made[1], rel=1e-10)

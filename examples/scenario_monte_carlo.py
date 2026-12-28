@@ -3,9 +3,10 @@
 Two engineering deliverables built on the same ``fn(x) -> outputs`` contract as
 ``aquakin.dgsm``: compare a model under several named operating points, and
 propagate uncertain inputs through it to get output percentiles. Here the model
-is a 1-day aerobic nitrification batch (asm3_2step); the inputs are the AOB
-maximum growth rate and its ammonia affinity, and the outputs are the effluent
-ammonia and nitrate.
+is a 1-day aerobic nitrification batch (asm3_2step) with a thin nitrifying
+culture and no organic matter, so the ammonia left at the end depends on how fast
+the ammonia oxidizers (AOB) grow. The inputs are the AOB maximum growth rate and
+its ammonia affinity, and the outputs are the ammonia and nitrate at the end.
 """
 import jax.numpy as jnp
 
@@ -13,8 +14,10 @@ import aquakin
 
 net = aquakin.load_model("asm3_2step")
 reactor = aquakin.BatchReactor(net, aquakin.SpatialConditions.uniform(T=293.15))
-C0 = net.concentrations({"SO2": 300.0, "SNH4": 30.0, "XAOB": 80.0,
-                         "XNOB": 80.0, "SALK": 0.05})
+# The batch has no aeration term: the oxygen it starts with stands in for the air,
+# and has to outlast the day (nitrifying 30 g N/m3 takes about 130 g O2/m3).
+C0 = net.concentrations({"SO2": 200.0, "SNH4": 30.0, "XAOB": 3.0,
+                         "XNOB": 3.0, "SALK": 0.01}, base="zero")
 i_mu, i_k = net.param_index["muAOB"], net.param_index["KAOBNH4"]
 
 
@@ -74,7 +77,7 @@ def eff_nh4(x):
 opt = aquakin.optimize_design(
     objective=lambda x: x[0],                       # minimise muAOB (the "cost")
     bounds=[(0.5, 2.0)], input_names=["muAOB"],
-    constraints=[aquakin.Constraint(fn=eff_nh4, upper=6.0, name="eff_NH4")],
+    constraints=[aquakin.Constraint(fn=eff_nh4, upper=5.0, name="eff_NH4")],
     x0=[1.5],
 )
 print(opt.report())

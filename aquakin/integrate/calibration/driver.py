@@ -15,7 +15,7 @@ from aquakin.integrate._config import (
     GAUSS_NEWTON_OPTIMIZER,
     STABLE_REVERSE_DIFF,
 )
-from aquakin.integrate.calibration.coords import _ic_theta_from_pools
+from aquakin.integrate.calibration.coords import _ic_theta_from_pools, _joint_names
 from aquakin.integrate.calibration.criteria import _fit_statistics
 from aquakin.integrate.calibration.laplace import (
     _at_bound_named,
@@ -31,13 +31,19 @@ from aquakin.integrate.calibration.multistart import (
 )
 from aquakin.integrate.calibration.objective import _build_objective, _check_start_gradient
 from aquakin.integrate.calibration.problem import _noise_estimate
+from aquakin.integrate.calibration.response import nothing_responds
 from aquakin.integrate.calibration.result import CalibrationResult, _FitRecord
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:
     from aquakin.integrate._config import DifferentiationConfig
     from aquakin.integrate.calibration.config import OptimizerConfig
     from aquakin.integrate.calibration.objective import _FitConfig
     from aquakin.integrate.calibration.problem import _CalibrationProblem
+
+
+#: What a fit whose observations nothing it fits can move says of itself.
+_NOTHING_RESPONDS = "no observation responds to a small change of any fitted quantity"
 
 
 def _fit_ad_selectors(diff: DifferentiationConfig) -> tuple[str, str]:
@@ -159,7 +165,7 @@ def _run_fit(
 
     extra = {} if progress is None else {"progress": progress}
     result = run_multistart(cfg, bundle, theta0, opt_bounds, starts=starts, **extra)
-    return _fit_result(problem, fm, cfg, bundle, result, opt_bounds)
+    return _fit_result(problem, fm, cfg, bundle, result, opt_bounds, theta0)
 
 
 def _initial_point(problem: _CalibrationProblem, starts, ic_theta0):
@@ -186,7 +192,29 @@ def _initial_point(problem: _CalibrationProblem, starts, ic_theta0):
     return start_thetas[0], opt_bounds, start_thetas
 
 
-def _fit_result(problem: _CalibrationProblem, fm, cfg: _FitConfig, bundle, result, opt_bounds):
+def _fitted_pools(problem: _CalibrationProblem, ic_opt):
+    """The fitted initial pools at the optimizer's coordinates ``ic_opt``.
+
+    Returns ``(C0_fitted, ic_named, ic_fractions)``: each dataset's initial
+    state with the pools in it, the pools by species, and their shares of a
+    fixed total; ``None`` where the fit has no such thing."""
+    if not problem.m_ic:
+        return None, None, None
+    C0_fitted, ic_named = [], []
+    mt = problem.m_ic_theta
+    for k, (C0_i, *_rest) in enumerate(problem.datasets):
+        vals = np.asarray(problem.ic_pools(ic_opt[k * mt : (k + 1) * mt], C0_i))
+        C0_fitted.append(C0_i.at[problem.ic_species_idx].set(jnp.asarray(vals)))
+        ic_named.append({s: float(v) for s, v in zip(problem.free_ic, vals, strict=True)})
+    if not problem.ic_fixed_total:
+        return C0_fitted, ic_named, None
+    fractions = [{s: v / sum(pools.values()) for s, v in pools.items()} for pools in ic_named]
+    return C0_fitted, ic_named, fractions
+
+
+def _fit_result(
+    problem: _CalibrationProblem, fm, cfg: _FitConfig, bundle, result, opt_bounds, theta0
+):
     """Assemble the :class:`CalibrationResult` of a finished fit: the fitted
     parameters and initial pools, the quantities that ended on a bound, the
     noise estimate of the concentrated likelihood, and the Laplace posterior.
@@ -197,22 +225,7 @@ def _fit_result(problem: _CalibrationProblem, fm, cfg: _FitConfig, bundle, resul
     physical_opt = problem.physical_from_theta(rate_theta_opt)
     full_params = problem.p0_full.at[problem.free_indices].set(physical_opt)
 
-    # Fitted per-dataset initial states (when free_ic is active).
-    C0_fitted = None
-    ic_named = None
-    ic_fractions = None
-    if problem.m_ic:
-        C0_fitted = []
-        ic_named = []
-        mt = problem.m_ic_theta
-        for k, (C0_i, *_rest) in enumerate(problem.datasets):
-            vals = np.asarray(problem.ic_pools(ic_opt[k * mt : (k + 1) * mt], C0_i))
-            C0_fitted.append(C0_i.at[problem.ic_species_idx].set(jnp.asarray(vals)))
-            ic_named.append({s: float(v) for s, v in zip(problem.free_ic, vals, strict=True)})
-        if problem.ic_fixed_total:
-            ic_fractions = [
-                {s: v / sum(pools.values()) for s, v in pools.items()} for pools in ic_named
-            ]
+    C0_fitted, ic_named, ic_fractions = _fitted_pools(problem, ic_opt)
 
     # --- Quantities that ended on an active bound ---
     coord_transforms = list(problem.transforms) + ["positive_log"] * (
@@ -262,7 +275,23 @@ def _fit_result(problem: _CalibrationProblem, fm, cfg: _FitConfig, bundle, resul
     # across optimizers (the Gauss-Newton path's ``r.cost`` drops the nll
     # sum(log(sigma)) normaliser; evaluating the objective puts both on scale),
     # and in the loss's own units (the optimiser saw it divided by loss_scale).
-    reported_loss = float(bundle.value_and_grad(theta_opt)[0]) * bundle.loss_scale
+    scaled_loss, gradient = bundle.value_and_grad(theta_opt)
+    reported_loss = float(scaled_loss) * bundle.loss_scale
+    # A grid point of a profile fits what is left once one quantity is held,
+    # which the data may well not see: only a fit of its own is told.
+    unseen = cfg.compiled_cache is None and nothing_responds(
+        problem, fm, bundle, theta0, theta_opt, gradient
+    )
+    if unseen:
+        warnings.warn(
+            f"calibrate: {_NOTHING_RESPONDS} "
+            f"({', '.join(_joint_names(problem))}), so the fit learned nothing from the data. "
+            "Check that what you observe depends on them: an inert species does not, and "
+            "the gas in a digester's headspace is read from the digester, not from its "
+            "effluent stream.",
+            RuntimeWarning,
+            skip_file_prefixes=USER_CALL_SKIP,
+        )
     laplace_fields = laplace_out._asdict()
     noise_information = laplace_fields.pop("noise_information")
     stats = _fit_statistics(problem, physical_opt, ic_opt, reported_loss)
@@ -271,8 +300,8 @@ def _fit_result(problem: _CalibrationProblem, fm, cfg: _FitConfig, bundle, resul
         params=full_params,
         params_named={name: float(physical_opt[i]) for i, name in enumerate(problem.free_params)},
         loss=reported_loss,
-        converged=bool(result.success),
-        message=str(result.message),
+        converged=bool(result.success) and not unseen,
+        message=_NOTHING_RESPONDS if unseen else str(result.message),
         n_iter=int(result.nit),
         parameter_names=list(problem.free_params),
         transforms=list(problem.transforms),

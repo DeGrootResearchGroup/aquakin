@@ -1,5 +1,7 @@
 """COD / nitrogen conservation tests for the ASM1<->ADM1 interfaces."""
 
+import math
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -10,6 +12,8 @@ from aquakin.plant import ADM1DigesterUnit, CSTRUnit, Plant
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
 from aquakin.plant.translators import IdentityTranslator, apply_translator
+from tests.helpers import model_parameters
+from tests.validation import bsm2_digester_reference as bsm2
 
 
 @pytest.fixture
@@ -177,6 +181,160 @@ def test_strict_raises_on_excess_acceptor_demand(nets):
         strict.translate(C_bad)
 
 
+def test_strict_accepts_a_demand_the_last_pool_just_covers(nets):
+    """505 g COD/m3 of nitrate and oxygen demand against 510 degradable: the
+    autotrophs, the last pool drawn on, cover the end of it, so nothing is
+    dropped and the result is the ordinary one."""
+    asm1, adm1 = nets
+    C = _asm_vec(asm1, SS=60.0, XS=380.0, XB_H=50.0, XB_A=20.0, SNH=35.0, SND=4.0, XND=16.0,
+                 SALK=7.0, SNO=175.0, SO=5.0)
+    models = dict(source_model=asm1, target_model=adm1)
+    strict = ASM1toADM1(**models, strict=True).translate(C)
+    np.testing.assert_array_equal(strict, ASM1toADM1(**models).translate(C))
+    assert _adm_cod(adm1, strict) == pytest.approx(5.0, rel=1e-9)
+
+
+# --- the partition itself, not only its totals ------------------------------
+#
+# Conservation holds whatever pool the COD goes to, so these compare every
+# output: with the streams of the BSM2 model on both sides of the digester (the
+# sources are in tests/validation/bsm2_digester_reference.py), and with the
+# interface written as plain if/else steps (the rules of Nopens et al. 2009, as
+# the module's own documentation states them).
+
+
+def test_asm2adm_reproduces_the_bsm2_digester_feed(nets):
+    """BSM2's ASM1 stream into the interface gives the published ADM1 stream
+    out of it, to the published digits. ``S_IC`` sets the pH used, so it alone
+    is not a check."""
+    asm1, adm1 = nets
+    params = model_parameters(asm1, {"i_XB": bsm2.ASM1_BIOMASS_N})
+    out = ASM1toADM1(source_model=asm1, target_model=adm1).translate_with_parameters(
+        _asm_vec(asm1, **bsm2.INFLUENT_ASM1), params, None, digester_pH=bsm2.DIGESTER_PH
+    )
+    for name in ASM1toADM1.TARGET_SPECIES:
+        got, published = float(out[adm1.species_index[name]]), bsm2.INFLUENT.get(name, 0.0)
+        assert got == pytest.approx(published, rel=3e-5, abs=0), name
+
+
+def test_adm2asm_reproduces_the_bsm2_digester_effluent(nets):
+    """The published ADM1 effluent, to its five digits, gives BSM2's ASM1 one."""
+    asm1, adm1 = nets
+    out = ADM1toASM1(source_model=adm1, target_model=asm1).translate(
+        jnp.asarray(bsm2.state_vector(adm1, bsm2.REFERENCE_SS)), digester_pH=bsm2.DIGESTER_PH
+    )
+    for name, expected in bsm2.EFFLUENT_ASM1.items():
+        assert float(out[asm1.species_index[name]]) == pytest.approx(expected, rel=3e-5, abs=0), name
+
+
+def _take(want, *pools):
+    """Draw ``want`` from each pool in turn: what each gives, and what is still wanted."""
+    given = []
+    for pool in pools:
+        given.append(min(want, pool))
+        want -= given[-1]
+    return given, want
+
+
+def _asm2adm_by_steps(c, *, aa, inert, biomass, pH, T=308.15, si_n=0.0):
+    """The ASM1 -> ADM1 interface in g COD and g N, one plain step at a time.
+    ``aa``, ``inert`` and ``biomass`` are g N/g COD; ``si_n`` that of ASM1's SI."""
+    given, _ = _take(c["SO"] + 40.0 / 14.0 * c["SNO"], c["SS"], c["XS"], c["XB_H"], c["XB_A"])
+    SS, XS = c["SS"] - given[0], c["XS"] - given[1]
+    XB = c["XB_H"] + c["XB_A"] - given[2] - given[3]
+    SNH, SND, XND = c["SNH"] + biomass * (given[2] + given[3]), c["SND"], c["XND"]
+    # Soluble substrate becomes amino acids while soluble organic N lasts, then sugar.
+    amino = min(SS, SND / aa)
+    sugar, SND = SS - amino, SND - aa * amino
+    # Slowly degradable substrate becomes protein while XND lasts, then 70 % lipid.
+    protein = min(XS, XND / aa)
+    XND -= aa * protein
+    lipid, carbohydrate = 0.7 * (XS - protein), 0.3 * (XS - protein)
+    # 32 % of the biomass is inert; the rest is protein as far as N goes, then 40 % lipid.
+    N = biomass * XB - inert * 0.32 * XB
+    if aa * 0.68 * XB < N:
+        more, XND = 0.68 * XB, XND + N - aa * 0.68 * XB
+    else:
+        (extra,), _ = _take(aa * 0.68 * XB - N, XND)
+        more, XND = (N + extra) / aa, XND - extra
+    protein += more
+    lipid += 0.4 * (0.68 * XB - more)
+    carbohydrate += 0.6 * (0.68 * XB - more)
+    # Soluble inerts need N: their own, then SND, XND and ammonia; the rest is sugar.
+    own = c["SI"] * si_n / inert
+    given, short = _take(inert * (c["SI"] - own), SND, XND, SNH)
+    S_IN = (SND + XND + SNH - sum(given)) / 14000.0
+    # Charges at the digester pH, the pKa moved from 25 C by van't Hoff.
+    move = lambda pK, dH: pK - dH / (8.3145 * math.log(10.0)) * (1.0 / 298.15 - 1.0 / T)
+    ammonium = 1.0 / (1.0 + 10.0 ** (pH - move(9.25, 51965.0)))
+    bicarbonate = 1.0 / (1.0 + 10.0 ** (move(6.35, 7646.0) - pH))
+    water_side = (c["SNH"] - c["SNO"]) / 14000.0 - c["SALK"] / 1000.0
+    strong = water_side + 10.0 ** (pH - move(14.0, 55900.0)) - 10.0**-pH
+    kg = {
+        "S_su": sugar + short / inert, "S_aa": amino, "S_I": own + sum(given) / inert,
+        "X_ch": carbohydrate, "X_pr": protein, "X_li": lipid, "X_I": 0.32 * XB + c["XI"] + c["XP"],
+    }
+    return {
+        **{name: g / 1000.0 for name, g in kg.items()},
+        "S_IN": S_IN, "S_IC": (ammonium * S_IN - water_side) / bicarbonate,
+        "S_cat": max(strong, 0.0), "S_an": max(-strong, 0.0),
+    }
+
+
+_FEED = dict(SI=30.0, SS=60.0, XI=95.0, XS=360.0, XB_H=50.0, XB_A=20.0, XP=7.0,
+             SNH=35.0, SND=4.0, XND=16.0, SALK=7.0)
+# Each feed takes a branch of the partition the others do not.
+_FEEDS = {
+    "nitrogen short": ({}, {}),
+    "nitrate takes SS and part of XS": ({"SNO": 40.0, "SO": 3.0}, {}),
+    "nitrate reaches the heterotrophs": ({"SNO": 160.0, "SO": 5.0}, {}),
+    "nitrate reaches the autotrophs": ({"SNO": 168.0, "SO": 5.0}, {}),
+    "nitrate outruns every pool": ({"SNO": 250.0}, {}),
+    "organic nitrogen to spare": ({"SND": 9.0, "XND": 60.0}, {}),
+    "biomass richer than protein": ({"XND": 36.0}, {"i_XB": 0.15}),
+    # Below about 0.0858 g N/g COD the biomass is short of N for its protein.
+    "biomass draws all the XND left": ({"XND": 37.0, "XB_H": 400.0}, {"i_XB": 0.08}),
+    "biomass draws part of the XND left": ({"XND": 45.0, "XB_H": 400.0}, {"i_XB": 0.08}),
+    "inerts exhaust the SND": ({"SI": 60.0, "SND": 7.0, "XND": 45.0}, {}),
+    "inerts exhaust the ammonia": ({"SI": 300.0, "SNH": 5.0}, {}),
+    "more ammonia than alkalinity": ({"SNH": 90.0, "SALK": 1.0}, {}),
+}
+
+
+@pytest.mark.parametrize("feed", _FEEDS)
+def test_asm2adm_is_its_steps_on_every_branch(nets, feed):
+    asm1, adm1 = nets
+    changes, contents = _FEEDS[feed]
+    params = model_parameters(asm1, contents)
+    n = _contents(asm1, adm1, asm_params=params)
+    c = {**dict.fromkeys(asm1.species, 0.0), **_FEED, **changes}
+    out = ASM1toADM1(source_model=asm1, target_model=adm1).translate_with_parameters(
+        _asm_vec(asm1, **c), params, None, digester_pH=7.3
+    )
+    expected = _asm2adm_by_steps(
+        c, aa=n["aa"], inert=n["adm_inert"], biomass=n["asm_bac"], pH=7.3
+    )
+    for name in ASM1toADM1.TARGET_SPECIES:
+        # The largest output is about 0.4; 1e-13 is its round-off.
+        assert float(out[adm1.species_index[name]]) == pytest.approx(
+            expected.get(name, 0.0), rel=1e-6, abs=1e-13
+        ), name
+
+
+def test_asm2adm_reads_its_own_settings(nets):
+    """Another digester temperature and a nitrogen content of the soluble inerts."""
+    asm1, adm1 = nets
+    n = _contents(asm1, adm1)
+    c = {**dict.fromkeys(asm1.species, 0.0), **_FEED}
+    interface = ASM1toADM1(source_model=asm1, target_model=adm1, T_op=328.15, pH_adm=7.6, fsni=0.02)
+    out = interface.translate(_asm_vec(asm1, **c))
+    expected = _asm2adm_by_steps(
+        c, aa=n["aa"], inert=n["adm_inert"], biomass=n["asm_bac"], pH=7.6, T=328.15, si_n=0.02
+    )
+    for name, value in expected.items():
+        assert float(out[adm1.species_index[name]]) == pytest.approx(value, rel=1e-6, abs=1e-13), name
+
+
 # --- ADM1 -> ASM1 (adm2asm) -------------------------------------------------
 
 def _adm_cod_full(adm1, C):
@@ -223,6 +381,31 @@ def test_adm2asm_cod_conserved_minus_stripped_gas(nets):
     asm_cod = float(sum(y[asm1.species_index[s]]
                         for s in ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP")))
     assert asm_cod == pytest.approx(_adm_cod_full(adm1, C) - stripped, rel=1e-6)
+
+
+def test_the_alkalinity_of_an_acid_digester_is_its_charge_balance(nets):
+    """At pH 5.2 the volatile acids are part dissociated, so their pKa values
+    count. The alkalinity (mol/m3) is the negative charge the effluent's acids
+    and bicarbonate carry, plus the ammonia's when it is all returned as
+    ammonium, by Henderson-Hasselbalch; the soluble inerts keep 0.02 g N/g COD."""
+    asm1, adm1 = nets
+    T, pH, si_n = 328.15, 5.2, 0.02
+    c = {"S_va": 1.3, "S_bu": 2.1, "S_pro": 3.2, "S_ac": 4.4, "S_IC": 0.06, "S_IN": 0.05, "S_I": 3.0}
+    move = lambda pK, dH: pK - dH / (8.3145 * math.log(10.0)) * (1.0 / 298.15 - 1.0 / T)
+    base = lambda pK: 1.0 / (1.0 + 10.0 ** (pK - pH))  # the dissociated share
+    # g COD per mol of each acid, and its pKa at 25 C, which the interface keeps.
+    acids = {"S_va": (208.0, 4.86), "S_bu": (160.0, 4.82), "S_pro": (112.0, 4.88), "S_ac": (64.0, 4.76)}
+    anions = sum(c[name] / cod * base(pK) for name, (cod, pK) in acids.items())
+    anions += c["S_IC"] * base(move(6.35, 7646.0))
+    n = _contents(asm1, adm1)
+    SNH = c["S_IN"] * 14000.0 + (n["adm_inert"] - si_n) * c["S_I"] * 1000.0  # g N/m3
+    ammonium = c["S_IN"] * (1.0 - base(move(9.25, 51965.0)))
+    interface = ADM1toASM1(source_model=adm1, target_model=asm1, T_op=T, pH_adm=pH, fsni=si_n)
+    out = interface.translate(adm1.concentrations(c, base="zero"))
+    get = lambda name: float(out[asm1.species_index[name]])
+    assert get("SNH") == pytest.approx(SNH, rel=1e-12)
+    assert get("SALK") == pytest.approx(1000.0 * (anions - ammonium + SNH / 14000.0), rel=1e-6)
+    assert get("SS") == pytest.approx(11000.0, rel=1e-12)
 
 
 def test_adm2asm_outputs_finite_and_grad(nets):
