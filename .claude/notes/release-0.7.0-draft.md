@@ -101,12 +101,13 @@ steps. The main causes, and what to do:
 
   `predictive_band(t_eval)` reads the times in the fit's own `time_unit`: remove a
   conversion you made yourself.
-- **Sludge production and the OCI** now count the change in the solids the plant holds, as
-  the benchmark defines them. A steady state gives the same figures. BSM1's OCI moves by up
-  to 6% over a week of rain. BSM2's can move much more, up or down, over a week that starts
-  away from its steady state: over a dry week from `bsm2_warm_start` it rises with
-  `bsm2_parameters` (9007 to 10033) and falls with the plant's defaults (9127 to 7522). Start
-  from the plant's own steady state, and score whole repeats of the influent's pattern.
+- **Sludge production and the OCI** now count the sludge a plant builds up or loses, as the
+  benchmark defines them. A steady state gives the same figures. BSM1's OCI moves by up
+  to 6% over a week of rain. A short run of BSM2 can move much more: seven days from
+  `build_bsm2()`'s own default start cost 12834, not 8467, because the plant is filling up,
+  and a dry week from `bsm2_warm_start` 10033, not 9007 (both with `bsm2_parameters`). For a
+  fair figure, start from the plant's own steady state, and score whole repeats of the
+  influent's pattern.
 - **Loads and effluent limits**: loads are per day, whatever the plant's clock, so rewrite a
   load limit you wrote per hour. The verdict of a limit with a `period`, or on a maximum, a
   percentile or a time above, can change, most of all for an SBR or a bypass. Run such
@@ -1087,7 +1088,7 @@ Texts by AB, who ran both faults and both ways round them (27 December).
 1. #2203, from an outside contributor (fixes #2201): reviewed and right; it waits only for
    the release.
 2. #2081 item 1, #2145, #2075's code, #2098's refusal, #2100 step 2, QQ's
-   `profile-limits-2` (c3392ee5, ready, cures two of the profile limits, needs full-ci), #2076 (#2193), #2217, #2224, #2225 (BSM2's default parameters: the owner chooses), #2077's default with #2198.
+   `profile-limits-2` (c3392ee5, ready, cures two of the profile limits, needs full-ci), #2076 (#2193), #2217, #2224, #2225 (BSM2's default parameters: the owner chooses), #2226 (BSM2 against the published 364-day results), #2077's default with #2198.
 3. #2175, then the order agreed before: #2136, the rest of #1627 step 3, #2137, the rest
    of #1985, #2135.
 
