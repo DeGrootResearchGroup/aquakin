@@ -855,6 +855,20 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
 
 **A result can be wrong**
 
+- **#2198, `steady_state()` can return another steady state than the one the plant
+  reaches.** Some plants have more than one true steady state, such as a healthy one and one
+  in which the organisms have washed out or the digester has failed. `converged` is `True`
+  for either. In 0.6.0 too for the digester below; new since 0.6.0 for the BSM1 loop, which
+  then washed out in a long run as well.
+  - Who: two plants are known. A digester (`adm1`) fed acetate alone: from its own start the
+    answer is right, but with every starting value moved by up to 1% it returned the failed
+    digester from 3 of 30 starts, and with up to 20% from 13 of 30 (0.6.0: 2 and 16). And
+    BSM1's closed loop with `asmn_n2o`, controlled on `NOx`, from its own start: effluent
+    ammonia 42.4 g N/m3, where the plant settles at 1.27.
+  - Notice: no message. A group of organisms is at or near 0 in the state found.
+  - Do: where the answer matters, check it with `run_to_steady_state()`, which follows the
+    plant in time; from each plant's own start it found the right state. In the BSM1 loop,
+    0.1 g/m3 of nitrifiers in the feed also helps.
 - **#2098, a digester's gas read from its effluent stream is 0, so a fit to it learns
   nothing.** New since 0.6.0, which gave a value there.
   - Who: anyone who reads a gas species (`S_gas_ch4`) from `digester.effluent`, which is a
@@ -868,17 +882,7 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   - Notice: no message. The internal recycle runs at its limit, and the effluent ammonia is
     1.97 g N/m3 where a loop on nitrate gives 1.27.
   - Do: `build_bsm1_closed_loop(model, nitrate_species="NOx")`, then
-    `plant.run_to_steady_state()` (see the next one).
-- **#2198, `steady_state()` can return a washed-out plant although the plant itself settles
-  as a healthy one.** New since 0.6.0, where the long run of the same plant washed out too.
-  Both are true steady states, so `converged` is right for each.
-  - Who: seen on that same BSM1 loop on `NOx`, with the default Takács settler and a feed
-    that holds no nitrifiers: effluent ammonia 42.4 g N/m3, where the plant's own run
-    settles at 1.27.
-  - Notice: no message. A group of organisms is at 0 in the state, and the ammonia is near
-    the feed's.
-  - Do: use `run_to_steady_state()`, which follows the plant from its start, or give the
-    feed 0.1 g/m3 of nitrifiers.
+    `plant.run_to_steady_state()` (see #2198).
 - **#2148, a used-up substrate can stay at zero for a while after its supply returns.** In
   0.6.0 too.
   - Who: a model of your own with a half-saturation (Monod) constant far below `atol`, or
@@ -1042,6 +1046,8 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   `main`) and #2178 on 0.6.0 (read in the source). The SBR part of #2074 did not reproduce: three SBRs
   with a react phase of 0.2 to 5 d were right.
 - #2098: #2223 brought the warning for a fit; a limit on such a stream is still always met.
+- #2198 (SS, who takes the cure): from 8 moved starts of the digester a `solve` over 2,000 d
+  ended healthy each time; `run_to_steady_state()` was run from its own start only.
 - #2198 and #2077's new default go to the next version (27 December): the loop's right
   default makes `steady_state()` wash out, and a warning for that also fires on plants that
   really wash out. #2211 holds only #2062.
