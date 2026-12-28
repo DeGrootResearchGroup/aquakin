@@ -56,7 +56,7 @@ part: its ticked steps say what is done.
 | #2201 | A user's own translator built on `IdentityTranslator`. Saving the flowsheet drops it, and the plant read back gives other results. In 0.6.0 too | An outside contributor's #2203, reviewed: the first to merge after 0.7.0 |
 | #2205 | A controller that senses through such a translator reads 0 (0 for 101.1). In 0.6.0 too | AO, after 0.7.0 |
 | #2207 | `ADM1toASM1` straight behind a digester that is not at 35 °C. The reject's alkalinity is off (16 % low at 55 °C in one case). In 0.6.0 too | TT, after 0.7.0 |
-| #2198 | `steady_state()` lands on another true steady state than the plant reaches (washed out, a soured digester), from a start moved by 1 % in 3 of 30 cases. The digester in 0.6.0 too | SS, first in the next version, with #2077's default and #2076 | the steady states of such plants |
+| #2198 | `steady_state()` lands on another true steady state than the plant reaches (washed out, a soured digester), from a start moved by 1 % in 3 of 30 cases. The digester in 0.6.0 too | SS, after 0.7.0; no cure is ready | the steady states of such plants |
 | #2217 | The editor drops an edit made in the first 5 to 20 ms (65 at most) after a unit's form appears, when another unit is then clicked. The same code is in 0.6.0 | UU found it; after 0.7.0 | the editor only |
 | #2229, #2230 | The Model tab ignores the file's own value typed over a set's, and saves a unit the set's value cannot be converted to | none; `check()` lists the second |
 | #1900, #1960 | The editor does not show the warnings of a run, such as BSM1 on plain `asm1` at 15 °C (19.3 g N/m³ of ammonia for 1.73) | near the top for the next version |

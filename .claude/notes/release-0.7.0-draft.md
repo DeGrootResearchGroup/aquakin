@@ -1084,10 +1084,11 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   `main`) and #2178 on 0.6.0 (read in the source). The SBR part of #2074 did not reproduce: three SBRs
   with a react phase of 0.2 to 5 d were right.
 - #2098: #2223 brought the warning for a fit; a limit on such a stream is still always met.
-- #2198 (SS, who takes the cure): from 8 moved starts of the digester a `solve` over 2,000 d
+- #2198: SS works on a cure, but none is ready (28 December): each version tried fails on some
+  plant, so no text of 0.7.0 may promise one. From 8 moved starts of the digester a `solve` over 2,000 d
   ended healthy each time; `run_to_steady_state()` was run from its own start and from one
   with `S_cat` at 1e-9 in place of 0, where `steady_state()` gives the failed digester.
-- #2198 and #2077's new default go to the next version (27 December): the loop's right
+- #2198 and #2077's new default wait until after 0.7.0 (27 December): the loop's right
   default makes `steady_state()` wash out, and a warning for that also fires on plants that
   really wash out. #2211 holds only #2062.
 - #2076: the cure in #2193 is right for the derivative, but made `steady_state()` of a
@@ -1107,7 +1108,7 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
 1. #2203, from an outside contributor (fixes #2201): reviewed and right; it waits only for
    the release.
 2. #2081 item 1, #2145, #2075's code, #2098's refusal, #2100 step 2, QQ's
-   `profile-limits-2` (c3392ee5, ready, cures two of the profile limits, needs full-ci), #2076 (#2193), #2217, #2224, #2225 (BSM2's default parameters: the owner chooses), #2226 (BSM2 against the published 364-day results), #2077's default with #2198.
+   `profile-limits-2` (c3392ee5, ready, cures two of the profile limits, needs full-ci), #2076 (#2193), #2217, #2224, #2225 (BSM2's default parameters: the owner chooses), #2226 (BSM2 against the published 364-day results), #2077's default once #2198 has a cure.
 3. Show the warnings of a run in the editor, `ParameterSetWarning` above all (#1900, #1960; the
    owner, 28 December). Then #2175, then the order agreed before: #2136, the rest of #1627 step 3, #2137, the rest
    of #1985, #2135.
