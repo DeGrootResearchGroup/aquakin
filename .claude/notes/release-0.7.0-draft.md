@@ -875,20 +875,22 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
 - **#2198, `steady_state()` can return another steady state than the one the plant
   reaches.** Some plants have more than one true steady state, such as a healthy one and one
   in which the organisms have washed out or the digester has failed. `converged` is `True`
-  for either. In 0.6.0 too for the digester below; new since 0.6.0 for the BSM1 loop, which
+  for either. In 0.6.0 too for the digester below; new since 0.6.0 for the BSM1 loop on `NOx`, which
   then washed out in a long run as well.
-  - Who: two plants are known to do this at or near their usual start, and BSM2 from a start
-    far from it (8 of 40 starts with every value moved by up to 50%; none of 40 at 20%). A digester (`adm1`) fed acetate alone: from its own start the
-    answer is right, but with every starting value moved by up to 1% it returned the failed
-    digester from 3 of 30 starts, and with up to 20% from 13 of 30 (0.6.0: 2 and 16). And
-    BSM1's closed loop with `asmn_n2o`, controlled on `NOx`, from its own start: effluent
-    ammonia 42.4 g N/m3, where the plant settles at 1.27. On its default loop it
-    does so from moved starts (7 of 40 at up to 20%; none of 6 at up to 1%).
+  - Who: most of all BSM1 with `asmn_n2o` on its default nitrate loop (`SNO`). From its own
+    start the answer is right, but from starts with every value moved by up to 20 or 50%,
+    19 of 80 gave a wrong state reported as converged and 37 did not converge. Controlled on
+    `NOx` it is wrong from its own start: effluent ammonia 42.4 g N/m3, where the plant
+    settles at 1.27. Then a digester (`adm1`) fed acetate alone: right from its own start,
+    but the failed digester from 3 of 30 starts moved by up to 1%, and from 13 of 30 at 20%
+    (0.6.0: 2 and 16). BSM2 only from a start far from its own (8 of 40 at 50%, none of 40
+    at 20%). A2O was not right from 2 of 80 moved starts. BSM1 with `asm1` was always right.
   - Notice: no message. A group of organisms is at or near 0 in the state found.
-  - Do: where the answer matters, compare the state with that of `run_to_steady_state()`,
-    which follows the plant in time. Compare the states themselves: on the digester that run
-    found the right state but reported that it had not converged. In the BSM1 loop,
-    0.1 g/m3 of nitrifiers in the feed also helps.
+  - Do: for BSM1 with `asmn_n2o`, use `run_to_steady_state()`, which follows the plant in
+    time. For another plant, where the answer matters, compare the state with that run's.
+    Compare the states themselves: on the digester that run found the right state but
+    reported that it had not converged. In the BSM1 loop on `NOx`, 0.1 g/m3 of nitrifiers in
+    the feed also helps.
 - **#2225, BSM2 without `params=` does not run on the benchmark's parameters.** In 0.6.0 too.
   - Who: anyone who solves or evaluates `build_bsm2()` without
     `params=bsm2_parameters(asm1, adm1)`. Eight of `asm1`'s parameters then differ from the
