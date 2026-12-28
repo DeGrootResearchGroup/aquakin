@@ -69,6 +69,7 @@ from aquakin.plant.metrics import (
     pumping_energy_bsm2,
     time_average,
 )
+from aquakin.plant.n2o import counted_n2o
 from aquakin.plant.oxygen_transferred import oxygen_transferred
 from aquakin.plant.phase_switches import split_if_resolved
 from aquakin.plant.readings import reading_weights
@@ -86,6 +87,7 @@ from aquakin.utils.unit_convert import per_cubic_metre
 
 if TYPE_CHECKING:
     from aquakin.plant.aeration_system import AerationSystem
+    from aquakin.plant.boundary_flux import BoundaryFlux
     from aquakin.plant.plant import Plant
     from aquakin.plant.results import PlantSolution
     from aquakin.plant.streams import StreamSeries
@@ -326,8 +328,9 @@ class EvaluationSettings:
         methane at its value. With a ``ghg_price`` and a ``grid_factor`` it
         includes the charge on the carbon footprint.
     grid_factor : float, optional
-        Grid carbon intensity (kg CO₂e/kWh); with it the carbon footprint of
-        the energy is reported.
+        Grid carbon intensity (kg CO₂e/kWh); with it the carbon footprint is
+        reported: the energy's, and that of the N₂O the tanks strip where their
+        ``Aeration`` strips it (``direct_n2o`` is ``None`` where none is counted).
     do_saturation : float
         The dissolved-oxygen saturation of the aeration energy (g O₂/m³).
     roles : dict, optional
@@ -575,7 +578,8 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     settings = EvaluationSettings() if settings is None else settings
     plant = solved_plant(plant, solution)
     params = solution_parameters(plant, solution, params)
-    solution, resolved = split_if_resolved(plant, _windowed(solution, settings.window))
+    windowed = _windowed(solution, settings.window)
+    solution, resolved = split_if_resolved(plant, windowed)
     t = np.asarray(solution.t, dtype=float)
     ev = PlantEvaluation(
         plant_roles(plant, settings.roles), (float(t[0]), float(t[-1])), solution.time_unit
@@ -583,7 +587,7 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     if not resolved:
         ev.notes.append(UNRESOLVED_PHASES)
     lookup = _solution_streams(plant, solution, params)
-    run = _SolvedRun(plant, params, ev, t, lookup, solution.state, solution)
+    run = _SolvedRun(plant, params, ev, t, lookup, solution.state, solution, windowed.boundary_flux)
     _effluent_and_limits(run, settings)
     if plant.time_unit in (None, "d"):
         ev.energy = _energy(run, settings)
@@ -676,7 +680,7 @@ def _indices_and_money(run: _Run, settings: EvaluationSettings) -> PlantEvaluati
     """The indices, when asked for, and the cost and carbon; the evaluation."""
     if settings.indices:
         run.ev.indices = _indices(run)
-    _money_and_carbon(run.ev, settings)
+    _money_and_carbon(run, settings)
     return run.ev
 
 
@@ -778,9 +782,14 @@ class _Run:
 
 @dataclass(frozen=True)
 class _SolvedRun(_Run):
-    """A :class:`_Run` of a solution, which the parts that read unit states need."""
+    """A :class:`_Run` of a solution, which the parts that read unit states need.
+
+    ``flux`` is what the solve integrated on its own steps over the window, ``None``
+    without ``balance=True``.
+    """
 
     solution: PlantSolution
+    flux: BoundaryFlux | None = None
 
 
 def _windowed(solution, window):
@@ -1238,15 +1247,33 @@ def _oci(ev: PlantEvaluation) -> float:
     )
 
 
-def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None:
+def _direct_n2o(run: _SolvedRun) -> tuple[float | None, str]:
+    """The N₂O the plant's tanks strip (kg N₂O-N/d), ``None`` when none is
+    counted, and then why."""
+    aerated = run.ev.energy["aerated_tanks"]
+    emission, reason, notes = counted_n2o(run.plant, run.solution, run.params, aerated, run.flux)
+    run.ev.notes.extend(notes)
+    return emission, reason
+
+
+def _money_and_carbon(run: _Run, settings: EvaluationSettings) -> None:
     """The operating cost (the energy, the dosed carbon and the sludge, less
-    the digester's methane) and the energy's carbon footprint, when asked for."""
+    the digester's methane) and the carbon footprint of the energy and of the N₂O
+    stripped, when asked for."""
+    ev = run.ev
     wanted = settings.cost_factors is not None or settings.grid_factor is not None
     if wanted and not ev.energy:
         ev.notes.append("cost and carbon: they need the energy")
         return
     if settings.grid_factor is not None:
-        ev.carbon = carbon_footprint(ev.energy["total"], grid_factor=settings.grid_factor)
+        # The energy was reported, so this run has every unit's state.
+        n2o, reason = _direct_n2o(cast(_SolvedRun, run))
+        ev.carbon = replace(
+            carbon_footprint(
+                ev.energy["total"], grid_factor=settings.grid_factor, n2o_emission=n2o
+            ),
+            n2o_reason=reason,
+        )
     if settings.cost_factors is not None:
         if settings.cost_factors.ghg_price and ev.carbon is None:
             ev.notes.append(
