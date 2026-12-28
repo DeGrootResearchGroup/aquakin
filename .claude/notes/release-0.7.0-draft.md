@@ -1113,6 +1113,9 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
    owner, 28 December). Then #2175, then the order agreed before: #2136, the rest of #1627 step 3, #2137, the rest
    of #1985, #2135.
 
+4. #2232 (Dependabot, the codecov action) and step 4 of #2189 (the time limit of the durations
+   refresh; both of 28 December).
+
 Branches not to delete (the owner agreed): `keep-one-tss-reading-2019` (62e80d9b) and
 `keep-interface-added-species-2078` (6497c6db). They are AO's prototypes for the owner's
 decisions 1 and 40: no pull request, not for merging.
