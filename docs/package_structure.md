@@ -253,6 +253,7 @@ aquakin/
 │   │   │   ├── laplace.py           #   Laplace posterior, at-bound checks
 │   │   │   ├── noise.py             #   small-sample correction of an estimated noise:
 │   │   │   │                        #   degrees of freedom per output and parameter
+│   │   │   ├── response.py          #   nothing_responds(): no observation moves with the fit
 │   │   │   ├── driver.py            #   _run_fit / _fit_result: shared with Plant.calibrate
 │   │   │   ├── sampling.py          #   sample_posterior(): random-walk Metropolis on the
 │   │   │   │                        #   fit's density, R-hat / ESS (+ Plant.sample_posterior)
