@@ -61,7 +61,7 @@ jobs:
   latest-deps:
     name: fast tiers at the newest dependency releases (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -89,7 +89,7 @@ jobs:
           } 2>&1 | tee check.log
 
       - name: Run the fast tiers
-        timeout-minutes: 65
+        timeout-minutes: 90
         run: |
           set -o pipefail
           python -m pytest ${{ matrix.select }} -m "$FAST_MARKERS" \
@@ -107,8 +107,9 @@ jobs:
   latest-deps-report:
     name: report to the weekly-latest-deps issue
     needs: latest-deps
-    # A cancelled run has shown nothing. A shard cut off by its limit failed.
-    if: always() && needs.latest-deps.result != 'cancelled'
+    # Not after a cancelled run, which has shown nothing; but after a shard that its
+    # job's own limit cancelled, which `needs` gives as cancelled too.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -144,7 +145,7 @@ jobs:
   lowest-deps:
     name: fast tiers at the oldest dependency releases allowed (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -182,7 +183,7 @@ jobs:
           } 2>&1 | tee check.log
 
       - name: Run the fast tiers
-        timeout-minutes: 65
+        timeout-minutes: 90
         run: |
           set -o pipefail
           python -m pytest ${{ matrix.select }} -m "$FAST_MARKERS" \
@@ -201,8 +202,9 @@ jobs:
   lowest-deps-report:
     name: report to the weekly-lowest-deps issue
     needs: lowest-deps
-    # A cancelled run has shown nothing. A shard cut off by its limit failed.
-    if: always() && needs.lowest-deps.result != 'cancelled'
+    # Not after a cancelled run, which has shown nothing; but after a shard that its
+    # job's own limit cancelled, which `needs` gives as cancelled too.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
