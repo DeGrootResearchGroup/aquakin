@@ -185,6 +185,11 @@ goes from 5241.9 to 5242.0, and methane from 1090.1 to 1090.4 kg/d. The methane 
 the digester's headspace is now 1.6531 kg COD/m³, where the benchmark publishes
 1.6535 and 0.6.0 gave 1.6635.
 
+Those figures are with `params=bsm2_parameters(asm1, adm1)`. A BSM2 solved or scored
+without it runs on `asm1`'s general parameters, as in 0.6.0, and is not the benchmark:
+eight of them differ, such as `muA`, 0.8 per day for 0.5. Only `build_bsm1()` now has
+its benchmark's parameters by default.
+
 An `IFASUnit` or `MBBRUnit` built without `biofilm_initial` starts its film at a
 biofilm's density, about eleven times what an `asm1` film held before. One tank
 with a 0.5 mm film of 8 layers goes from an effluent ammonia of 12.9 to 7.9 g N/m³.

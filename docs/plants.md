@@ -85,8 +85,9 @@ dewatering, and the reject-water recycle. Three things differ from BSM1:
 - BSM2 runs ASM1 with its temperature corrections referenced to 15 °C. Use
   `bsm2_asm1_model()` for the plant and its influent; `build_bsm2()` uses it by
   default, while passing the plain `load_model("asm1")` runs the 20 °C reference.
-- The benchmark parameter set is `bsm2_parameters(asm1, adm1)`; pass it to every
-  solve and evaluation.
+- The benchmark parameter set is `bsm2_parameters(asm1, adm1)`; pass it to every solve
+  and evaluation. Without it, BSM2 runs on `asm1`'s general parameters, of which eight
+  differ, and the result is not a benchmark result. Nothing warns you.
 - Warm-start with `bsm2_warm_start(plant)`: the digester's retention time of
   about 19 days makes a cold start slow and stiff.
 
@@ -262,11 +263,11 @@ Both methods report and stop on `residual`, the scaled residual
 `max_i |dy_i/dt| / max(|y_i|, scale_floor)`, with the same default `tol`.
 
 **`steady_state()` can find another steady state than the one the plant would
-reach**: the nitrifiers washed out, or a digester soured. It is a true steady state,
-so `converged` is `True`. A start next to a healthy one can lead there: an `adm1`
-digester fed acetate soured when its start had 1e-9 of `S_cat` in place of 0. When it
-matters, above all with nitrifiers or a digester, compare the organisms in `state`
-with those of `run_to_steady_state()`, not the two `converged` flags.
+reach**, with the nitrifiers washed out or a digester soured, and `converged` is still
+`True`: it is a true steady state. BSM1's closed loop with `asmn_n2o` and a digester
+fed acetate do so at or near their usual start; BSM2 did from starts moved by up to
+50%, not 20%. When it matters, above all with nitrifiers or a digester, compare the
+organisms in `state` with those of `run_to_steady_state()`, not the `converged` flags.
 
 `criterion="norm"` (the norm of `dy/dt`) stops sooner, but not at steady
 state: on BSM1, at day 36 with effluent SNH 1.82 g N/m³ rather than 1.73.
