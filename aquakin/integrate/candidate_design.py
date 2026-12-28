@@ -34,8 +34,9 @@ method scores them all and so returns the exact optimum.
 While a design has fewer informative candidates than parameters its matrix is
 singular and every D, A or E value is the worst possible, so greedy cannot
 tell candidates apart. When the base is missing or singular, the integer
-methods therefore select on ``F(n) + ridge * I`` with a tiny ridge, and report
-the criterion of ``F(n)`` itself. A pool that cannot determine the scored
+methods therefore add a tiny ridge, a fixed share of each parameter's own
+information, until a design determines the scored quantities, and from there on
+compare and report the criterion of ``F(n)`` itself. A pool that cannot determine the scored
 quantities even with every candidate included raises an error instead.
 """
 
@@ -48,11 +49,13 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.integrate._linalg import _NULL_RTOL
 from aquakin.integrate.experiment_design import (
     _LARGER_IS_BETTER,
     _check_criterion,
     _criterion,
     _subset_indices,
+    _subset_information,
 )
 from aquakin.integrate.fisher import FisherInformation
 
@@ -63,8 +66,8 @@ _RELAXABLE = ("D", "A")
 # Criteria that never get worse when information is added, so a design keeps
 # spending budget even when the best next candidate gains nothing.
 _MONOTONE = ("D", "A", "E")
-# Ridge for the integer methods' selection, relative to the mean eigenvalue of
-# the most informative candidate.
+# Ridge for the integer methods' selection, relative for each parameter to the
+# most information any candidate gives on it.
 _RIDGE = 1e-6
 
 
@@ -113,11 +116,10 @@ class CandidateDesign:
         when it applies (D, no base, no required candidates, no binding cap).
         The relaxed design is optimal when the two are equal.
     regularized : bool
-        Whether the integer methods selected on a ridge-regularized matrix
-        because the base was missing or singular. Under modified-E, which can
-        get worse with more information, the design returned determines the
-        scored parameters whenever an affordable one does, and determined
-        designs are compared without the ridge.
+        Whether the integer methods added a ridge to compare designs that do
+        not determine the scored parameters yet, because the base was missing or
+        singular. Designs that do are compared without it, and an exhaustive
+        search returns one whenever the budget affords it.
     """
 
     counts: np.ndarray
@@ -253,9 +255,7 @@ def design_from_candidates(
     strict = _utility_fn(criterion, sub, nui, rtol=None, sign=sign)
     _check_pool_determines(F, B0, upper, strict, subset)
     select, B_sel, regularized = _selection_utility(F, B0, strict, criterion, sub, nui, sign)
-    scorer = _Scorer(
-        F, B0, strict, select, B_sel, regularized, regularized and criterion not in _MONOTONE
-    )
+    scorer = _Scorer(F, B0, strict, select, B_sel, regularized)
 
     ctx = _Context(n_c, cost, budget, lower, upper, criterion)
     relaxed = None
@@ -264,7 +264,7 @@ def design_from_candidates(
             F, B0, cost, budget, lower, upper, criterion, sub, nui, tol, max_iter
         )
     name, counts = _best_design(
-        _candidate_designs(method, ctx, scorer, relaxed, exhaustive_limit), scorer.utility
+        _candidate_designs(method, ctx, scorer, relaxed, exhaustive_limit), scorer
     )
 
     M = B0 + np.einsum("c,dcij->dij", counts, F)
@@ -338,15 +338,37 @@ def _selection_utility(F, B0, strict, criterion, sub, nui, sign):
     """The utility the integer methods select with, the base it adds designs to,
     and whether that base is regularized: a small ridge on the base when the
     base alone does not determine the scored quantities, so a design that does
-    not either still scores finite and the methods can compare such designs."""
+    not either still scores finite and the methods can compare such designs. The
+    ridge is relative to each parameter's own information (the most any candidate
+    gives), so it is the same small share of every one whatever their units."""
     regularized = not np.isfinite(strict(B0[None])[0])
     if regularized:
-        p = F.shape[2]
-        scale = max(float(np.max(np.trace(F, axis1=-2, axis2=-1))) / p, np.finfo(float).tiny)
-        ridge = _RIDGE * scale * np.eye(p)
+        most = np.max(np.diagonal(F, axis1=-2, axis2=-1), axis=1)  # (n_d, p)
+        ridge = _RIDGE * np.where(most > 0.0, most, 1.0)[:, :, None] * np.eye(F.shape[2])
+        if criterion == "A":
+            return _information_then_trace(F, B0, ridge, strict, sub, nui), B0 + ridge, regularized
         select = _utility_fn(criterion, sub, nui, rtol=0.0, sign=sign)
         return select, B0 + ridge, regularized
     return strict, B0, regularized
+
+
+def _information_then_trace(F, B0, ridge, strict, sub, nui):
+    """The selection utility for A on the ridge: D while a design does not
+    determine the scored quantities, and A itself, above any of those, once it does.
+
+    On the ridge the trace of the inverse of a design that determines nothing yet is
+    ruled by the ridge's own inverse, which says how many quantities are missing and in
+    which direction, but hides what the design does tell. The determinant is a product,
+    so there the ridge only sets a common factor."""
+    by_information = _utility_fn("D", sub, nui, rtol=0.0, sign=1.0)
+    # Above any log-determinant; the criterion of the whole pool sets A's own scale.
+    above = 1e3 + 1e6 * abs(float(strict((B0 + F.sum(axis=1))[None])[0]))
+
+    def utility(Ms):
+        by_trace = strict(Ms - ridge)
+        return np.where(np.isfinite(by_trace), above + by_trace, by_information(Ms))
+
+    return utility
 
 
 @dataclass
@@ -359,7 +381,6 @@ class _Scorer:
     select: Callable
     B_sel: np.ndarray
     regularized: bool
-    keep_determined: bool = False
 
     @property
     def F_add(self):
@@ -392,25 +413,18 @@ class _Scorer:
             ]
         )
 
-    def every(self, designs):
-        """The selection utility of each row of a ``(k, n_c)`` array of designs."""
-        return self._every(self.select, self.B_sel, designs)
-
     def ranking(self, n):
         """The utility and one-unit-addition utilities the integer methods
-        compare from counts ``n``: the selection ones, or, when the scorer
-        keeps to determined designs and ``n`` is one, the plain criterion,
-        under which a design that is not determined scores ``-inf``.
+        compare from counts ``n``: the selection ones, or, on a regularized
+        base once ``n`` is determined, the plain criterion, under which a
+        design that is not determined scores ``-inf``.
 
         The ridge that regularizes a singular base makes every design score
-        finite, and under a criterion that can get worse with more
-        information (modified-E) that misleads twice: a design that determines
-        nothing scores best (the empty design, on a ridge proportional to the
-        identity, has the least possible condition number, 1), and the ridge
-        reorders determined designs whose smallest eigenvalue is near it.
-        Once a design is determined, the methods therefore compare the plain
-        criterion."""
-        if self.keep_determined and self.determined(n):
+        finite, only to compare designs that determine nothing yet. It misleads
+        after that: it reorders determined designs whose smallest eigenvalue is
+        near it, and under a criterion that can get worse with more information
+        (modified-E) a design that determines nothing can score best."""
+        if self.regularized and self.determined(n):
             return self.strict_utility, self.strict_add_utilities
         return self.utility, self.add_utilities
 
@@ -446,19 +460,22 @@ def _candidate_designs(method, ctx, scorer, relaxed, exhaustive_limit):
 
 
 def _best_enumerated(every, scorer):
-    """The best of the enumerated designs, or ``None`` when the scorer keeps to
-    determined designs (see :meth:`_Scorer.ranking`) and none of them is."""
-    if not scorer.keep_determined:
-        return every[int(np.argmax(scorer.every(every)))]
+    """The best of the enumerated designs by the plain criterion, or ``None``
+    when none of them determines the scored quantities."""
     scores = scorer._every(scorer.strict, scorer.B0, every)
     if not np.isfinite(scores).any():
         return None
     return every[int(np.argmax(scores))]
 
 
-def _best_design(designs, utility):
-    """The best ``(name, counts)``; on a tie, the earlier entry (the rounded
-    relaxed design before its exchange refinement, which is then identical)."""
+def _best_design(designs, scorer):
+    """The best ``(name, counts)``: by the plain criterion among those that
+    determine the scored quantities, or, if none does, by the selection
+    utility. On a tie, the earlier entry (the rounded relaxed design before its
+    exchange refinement, which is then identical)."""
+    determined = [d for d in designs if scorer.determined(d[1])]
+    utility = scorer.strict_utility if determined else scorer.utility
+    designs = determined or designs
     best_u, best = -np.inf, None
     for name, n in designs:
         u = utility(n)
@@ -677,37 +694,37 @@ def _enumerate(ctx, limit):
 
 def _value_and_grad(w, F, B0, criterion, sub, nui):
     """The relaxed objective (signed so larger is better, averaged over draws)
-    and its gradient in the weights; ``-inf`` where the matrix is singular."""
-    M = B0 + np.einsum("c,dcij->dij", w, F)
-    try:
+    and its gradient in the weights; ``-inf`` where the matrix is singular.
+
+    With ``S`` the information on the scored quantities and ``x`` what the others
+    take (:func:`_subset_information`), ``dS = Z^T dM Z`` for ``Z`` the identity on
+    the scored rows and ``-x`` on the others. So the gradient of ``log det S`` is
+    ``Z S^{-1} Z^T`` and that of ``-trace S^{-1}`` is ``Z S^{-2} Z^T``."""
+    p = F.shape[-1]
+    sub = np.arange(p) if sub is None else np.asarray(sub)
+    nui = np.arange(0) if nui is None else np.asarray(nui)
+    f, grad = 0.0, np.zeros(F.shape[1])
+    for M, F_d in zip(B0 + np.einsum("c,dcij->dij", w, F), F, strict=True):
+        if not np.isfinite(M).all():
+            return -np.inf, None
+        whole = np.linalg.eigvalsh(M)
+        if whole[0] < -_NULL_RTOL * whole[-1]:  # indefinite, so not an information matrix
+            return -np.inf, None
+        S, x = _subset_information(M, sub, nui, _NULL_RTOL, xp=np)
+        if not np.linalg.eigvalsh(S)[0] > 0.0:
+            return -np.inf, None
+        G = np.linalg.inv(S)
+        Z = np.zeros((p, len(sub)))
+        Z[sub], Z[nui] = np.eye(len(sub)), -x
         if criterion == "D":
-            sgn, ld = np.linalg.slogdet(M)
-            G = np.linalg.inv(M)
-            if sub is not None and len(nui):
-                nn = np.ix_(nui, nui)
-                sgn_n, ld_n = np.linalg.slogdet(M[:, nui][:, :, nui])
-                if np.any(sgn_n <= 0):
-                    return -np.inf, None
-                ld = ld - ld_n
-                G[(slice(None),) + nn] -= np.linalg.inv(M[:, nui][:, :, nui])
-            if np.any(sgn <= 0):
-                return -np.inf, None
-            f = float(np.mean(ld))
-            W = G
+            f += np.linalg.slogdet(S)[1]
         else:
-            G = np.linalg.inv(M)
-            if np.any(np.linalg.eigvalsh(M)[:, 0] <= 0):
-                return -np.inf, None
-            s = np.arange(M.shape[-1]) if sub is None else np.asarray(sub)
-            Gs = G[:, :, s]
-            f = -float(np.mean(np.trace(G[:, s][:, :, s], axis1=-2, axis2=-1)))
-            W = Gs @ np.swapaxes(Gs, -1, -2)
-    except np.linalg.LinAlgError:
-        return -np.inf, None
+            f -= np.trace(G)
+            G = G @ G
+        grad += np.einsum("ij,cij->c", Z @ G @ Z.T, F_d)
     if not np.isfinite(f):
         return -np.inf, None
-    grad = np.einsum("dij,dcij->c", W, F) / F.shape[0]
-    return f, grad
+    return float(f) / len(F), grad / len(F)
 
 
 def _project(v, cost, budget, lower, upper):

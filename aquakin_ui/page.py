@@ -15,6 +15,7 @@ from trame.widgets import client, html
 from trame.widgets import vuetify3 as v3
 
 from aquakin_ui.icons import APP_ICONS
+from aquakin_ui.kept_names import kept_names_dialog
 from aquakin_ui.repeated import add_button, bound, move_button, remove_button
 from aquakin_ui.widget import Flowsheet as FlowsheetCanvas
 
@@ -176,6 +177,7 @@ def _build(self: Editor) -> None:
                     )
                 self._side_panel()
             self._confirm_dialog()
+            kept_names_dialog(self)
             self._study_dialog()
             self._study_settings_dialog()
             self._results_dialog()

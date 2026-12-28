@@ -21,7 +21,7 @@ import jax.numpy as jnp
 
 from aquakin.core.model import CompiledModel
 
-__all__ = ["ReactorParameter", "ReactorParameters", "parameter_model"]
+__all__ = ["ReactorParameter", "ReactorParameters", "parameter_model", "parameter_vector"]
 
 
 @dataclass(frozen=True)
@@ -160,3 +160,23 @@ def parameter_model(reactor) -> ReactorParameters | CompiledModel:
     if isinstance(reactor, _HasOwnParameters):
         return reactor.parameter_model
     return reactor.model
+
+
+def parameter_vector(model, params) -> jnp.ndarray:
+    """The full parameter vector as floats: ``params``, or the model's defaults.
+
+    Floats whatever ``params`` holds, because a fitted value written into an
+    integer vector would be truncated.
+
+    Parameters
+    ----------
+    model : CompiledModel or ReactorParameters
+        What names the vector (see :func:`parameter_model`).
+    params : array-like, shape (n_params,), optional
+        The caller's vector.
+
+    Returns
+    -------
+    jnp.ndarray, shape (n_params,)
+    """
+    return model.default_parameters() if params is None else jnp.asarray(params, dtype=float)

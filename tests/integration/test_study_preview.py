@@ -100,6 +100,24 @@ def test_a_column_that_is_no_species_refuses_the_table_as_an_influent(project, t
     assert "are not species of model 'asm1'" in str(refused.value)
 
 
+def test_a_preview_shows_a_column_in_the_unit_its_header_states(project, tmp_path):
+    """The previewed numbers are the file's, so they carry the header's unit;
+    ``data`` gives the unit the study converts them into."""
+    path = _write(tmp_path, "data.csv", "t [h],tank.out.COD [kg/m3],tank.out.SNH\n0,0.4,1\n24,0.5,2\n")
+    got = preview_table(path, project / "flowsheet.yaml")
+    assert got["table"]["time"]["unit"] == "h" and got["clock"] == "d"
+    assert got["table"]["time"]["stop"] == 24.0
+    assert got["table"]["columns"] == {
+        "tank.out.COD": {"min": 0.4, "max": 0.5, "missing": 0, "unit": "kg/m3"},
+        "tank.out.SNH": {"min": 1.0, "max": 2.0, "missing": 0},
+    }
+    into = got["data"]["tank.out.COD"]["unit"]
+    assert into == "g_COD/m3"
+    # The study's own reader makes 400 of the 0.4 previewed.
+    _, read = read_trajectory(path, ["tank.out.COD"], units={"tank.out.COD": into})
+    np.testing.assert_allclose(read["tank.out.COD"], [400.0, 500.0], rtol=1e-12)
+
+
 def test_a_comma_decimal_table_reads_as_its_style(tmp_path):
     path = _write(tmp_path, "data.csv", "t;tank.out.SNH\n0;1,5\n0,5;2,5\n")
     got = preview_table(path)

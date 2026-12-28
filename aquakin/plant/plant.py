@@ -47,8 +47,7 @@ from aquakin.plant import unit_group as _unit_group
 from aquakin.plant import wiring as _wiring
 from aquakin.plant.clock_defaults import fill_plant, tell_clock
 from aquakin.plant.colored import ColoredJacobianManager
-from aquakin.plant.compiled import CompiledPlant, compile_plant
-from aquakin.plant.derived import unit_snapshot
+from aquakin.plant.compiled import AsBuilt, CompiledPlant, as_built, compile_plant
 from aquakin.plant.errors import (
     UnitsError,
     UnknownUnitError,
@@ -122,6 +121,7 @@ from aquakin.plant.units_check import (
     time_unit_errors,
     warn_unit_advisories,
 )
+from aquakin.plant.unlocated_switches import warn_unlocated_switches
 from aquakin.utils.units import check_time_unit, units_match
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
@@ -321,7 +321,7 @@ class Plant:
         self._params_unit_cache: tuple | None = None  # plant/engine.py
         # The plant this one is a solution's copy of (aquakin.plant.solved_plant).
         self._copied_from: Plant | None = None
-        self._units_as_built: dict[str, tuple] = {}  # their snapshots when added, or last compiled
+        self._units_as_built: dict[str, AsBuilt] = {}  # when added, or last compiled
         self._compiled: tuple[PlantInputs, CompiledPlant] | None = None  # plant/compiled.py
 
     # ----- the layouts' entries, by the names the plant's modules read -------
@@ -364,7 +364,7 @@ class Plant:
         self._check_unit_name(unit)
         check_state_layout(unit)
         self.units[unit.name] = unit
-        self._units_as_built[unit.name] = unit_snapshot(unit)
+        self._units_as_built[unit.name] = as_built(unit)
         self._insertion_order.append(unit.name)
         # Seed the evaluation order with the insertion order so it is non-empty
         # before the first solve (helpers that just enumerate units read it);
@@ -838,6 +838,7 @@ class Plant:
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
         warn_unit_advisories(self)
+        warn_unlocated_switches(self)
 
     def _settle_inputs(self) -> None:
         """Take in the influents edited since the last read, and fill the per-day

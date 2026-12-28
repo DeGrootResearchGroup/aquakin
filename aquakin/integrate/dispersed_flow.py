@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
@@ -42,7 +43,12 @@ from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.core.methanogens import has_methane_gas_phase, warn_not_growing_producers
 from aquakin.core.model import CompiledModel
 from aquakin.core.populations import warn_past_store_limits
-from aquakin.core.time_expr import compile_time_expression, is_time_expression
+from aquakin.core.time_expr import (
+    UNLOCATED_ADVICE,
+    compile_time_expression,
+    has_unlocated_switch,
+    is_time_expression,
+)
 from aquakin.integrate._common import (
     ExportableSolutionMixin,
     GradientCheckMixin,
@@ -58,12 +64,18 @@ from aquakin.integrate._common import (
     resolve_layered_atol,
     validate_t_eval,
 )
-from aquakin.integrate._config import ScaleCheckedConditions, SolverSettings, _clone_reactor
+from aquakin.integrate._config import (
+    FixedWhenBuilt,
+    ScaleCheckedConditions,
+    SolverSettings,
+    _clone_reactor,
+)
+from aquakin.integrate._moved import names_moved_settings
 from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
+    SampledCallable,
     check_solve_result,
     init_atol,
-    names_moved_settings,
     solve_status,
     to_native_time,
     warn_if_dtmax_not_rescaled,
@@ -97,6 +109,7 @@ from aquakin.integrate.reactor_parameters import (
     parameter_model,
 )
 from aquakin.integrate.steady import solve_steady_state, steady_scale_floor
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 
 @dataclass
@@ -198,6 +211,12 @@ def parse_inlet(model: CompiledModel, inlet) -> tuple[jnp.ndarray, tuple]:
     ValueError
         If the vector has the wrong shape or the mapping names an unknown
         species.
+
+    Warns
+    -----
+    UserWarning
+        If an expression switches at a time a solve cannot find
+        (:attr:`~aquakin.core.time_expr.ClockSwitches.unlocated`).
     aquakin.core.time_expr.TimeExpressionError
         If a value given as text reads as a non-finite number (``"nan"``).
     """
@@ -226,6 +245,17 @@ def parse_inlet(model: CompiledModel, inlet) -> tuple[jnp.ndarray, tuple]:
             constants = constants.at[index].set(number)
         else:
             constants = constants.at[index].set(value)
+    unlocated = [
+        f"{model.species[index]}: {text!r}"
+        for index, text in expressions
+        if has_unlocated_switch(text, what=f"the inlet of '{model.species[index]}'")
+    ]
+    if unlocated:
+        warnings.warn(
+            f"The reactor's inlet: {UNLOCATED_ADVICE} Here: {'; '.join(unlocated)}.",
+            UserWarning,
+            skip_file_prefixes=USER_CALL_SKIP,
+        )
     return constants, tuple(expressions)
 
 
@@ -256,6 +286,8 @@ class _Inlet:
         with jax.ensure_compile_time_eval():
             times = [fn.switch_times() for _, fn in self._compiled]
             self.switch_times = jnp.sort(jnp.concatenate(times)) if times else jnp.zeros((0,))
+            rows = [fn.repeating_switches() for _, fn in self._compiled]
+            self.repeats = jnp.concatenate(rows) if rows else jnp.zeros((0, 2))
 
     def __call__(self, t, constants):
         """The inlet vector at ``t``."""
@@ -264,7 +296,10 @@ class _Inlet:
         return constants
 
     def landing_on_switches(self, rhs: Callable) -> Callable:
-        """``rhs``, its steps landing on :attr:`switch_times` when there are any."""
+        """``rhs``, its steps landing on :attr:`switch_times` and on every occurrence
+        of :attr:`repeats`, when there are any."""
+        if self.repeats.shape[0]:
+            return SampledCallable(rhs, self.switch_times, self.repeats)
         if self.switch_times.shape[0] == 0:
             return rhs
         return with_sample_times(rhs, self.switch_times)
@@ -285,7 +320,9 @@ def _require_nonnegative(value, what: str):
         raise ValueError(f"{what} must be finite and >= 0, got {number}.")
 
 
-class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedConditions):
+class _AxialFlowReactor(
+    FixedWhenBuilt, GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedConditions
+):
     """The method-of-lines solve both axial-flow reactors share.
 
     A subclass defines ``_face_fluxes()``, which gives the face-flux function
@@ -299,6 +336,7 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
     """
 
     _kind: str
+    _fixed = ("grid",)
     # The unit ``t`` has in the reactor's own inlet expressions when a solve
     # names none; ``None`` is the model's (:meth:`with_inlet_clock`).
     _inlet_clock: str | None = None
@@ -314,17 +352,11 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
 
     def _setup(self, model, conditions, grid: Grid1D, settings: SolverSettings, inlet=None) -> None:
         conditions.validate_required(model.conditions_required)
-        n_locations = max(conditions.n_locations, 1)
-        if n_locations not in (1, grid.n_cells):
-            raise ValueError(
-                f"conditions must have 1 location or one per cell ({grid.n_cells}), "
-                f"got {n_locations}."
-            )
+        self.grid = grid
         init_solver_settings(self, model, settings)
         self._default_inlet = None if inlet is None else parse_inlet(model, inlet)
         self._sens_jit_cache: dict = {}
         self.conditions = conditions
-        self.grid = grid
         layered = partial(resolve_layered_atol, model, n_compartments=grid.n_cells)
         init_atol(self, settings.atol, layered, state_scaled=False)
         if not np.all(np.asarray(self.atol) > 0):
@@ -332,6 +364,16 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
                 "atol must be positive: it sets the solver's noise floor and the "
                 "advection limiter's flat-gradient scale atol / dx."
             )
+
+    def _checked_conditions(self, conditions):
+        """``conditions``, refused also unless given once or for each cell."""
+        n_locations = max(conditions.n_locations, 1)
+        if n_locations not in (1, self.n_cells):
+            raise ValueError(
+                f"conditions must have 1 location or one per cell ({self.n_cells}), "
+                f"got {n_locations}."
+            )
+        return super()._checked_conditions(conditions)
 
     @property
     def n_cells(self) -> int:
@@ -692,7 +734,7 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
             request,
             span=span,
             t_eval=t_eval,
-            rhs_key=(expressions, inlet_factor),
+            rhs_key=(expressions, inlet_factor, self._geometry_key(), self.conditions.n_locations),
         )
         profile = ys.reshape(ys.shape[0], *shape)
         return self._solution(ts, profile), self._read(S.reshape(*profile.shape, -1))
@@ -1046,6 +1088,8 @@ class DispersedFlowReactor(_AxialFlowReactor):
     """
 
     _kind = "dispersed_flow"
+    # The dispersion coefficient and number are worked out from the last two.
+    _fixed = ("grid", "geometry", "length", "velocity")
 
     @names_moved_settings
     def __init__(
@@ -1152,7 +1196,8 @@ class DispersedFlowReactor(_AxialFlowReactor):
         return self._dispersion / (self.velocity * self.length)
 
     def _geometry_key(self) -> tuple:
-        return (self.length, self.velocity, self.n_cells)
+        # The grid the fluxes close over, and not ``length``, which can be assigned.
+        return (self.velocity, self.grid.edges.tobytes())
 
 
 def _tanks_fluxes(n_tanks: int, velocity: float) -> Callable:

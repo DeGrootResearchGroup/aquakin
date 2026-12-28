@@ -26,6 +26,7 @@ paths.
 from __future__ import annotations
 
 import warnings
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import jax
@@ -36,7 +37,7 @@ from jax.flatten_util import ravel_pytree
 from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import influent_stream
-from aquakin.plant.streams import Stream, make_scalars
+from aquakin.plant.streams import FEED_T_SCALAR, Stream, make_scalars
 from aquakin.plant.units import FlowContext, ScheduledSetpointUnit, SignalFlowUnit
 
 if TYPE_CHECKING:
@@ -215,6 +216,72 @@ class RecycleResolver:
             )
             for k in keys
         }
+
+    def close_feed_temperature(
+        self, outputs, t, states, streams, seeded, params_full, signals
+    ) -> dict[tuple[str, str], Stream]:
+        """The outputs with the feed temperature solved around the recycles that carry it.
+
+        Digested sludge returned to a digester's own feed carries the temperature
+        that feed had (:data:`~aquakin.plant.streams.FEED_T_SCALAR`), which the
+        seeds above do not. It is mixed by flow like the temperature, so one sweep
+        is affine in the values on the recycle edges, and they are solved exactly,
+        as the recycle flows are. A recycle inside another may carry it only once the
+        other does, so they are solved again until a sweep's outputs show no more of
+        them. Where no recycle carries it, ``outputs`` is returned as it is.
+
+        Parameters
+        ----------
+        outputs : dict
+            The swept output streams.
+        t, states, streams, seeded, params_full, signals
+            The arguments of the sweep that gave them (``Plant._sweep_outputs``).
+            ``streams`` is updated in place, as by that sweep.
+
+        Returns
+        -------
+        dict
+            ``{(unit, port): Stream}``.
+        """
+        keys: list[tuple[str, str]] = []
+        while True:
+            carry = [k for k in self.plant._recycle_keys if FEED_T_SCALAR in outputs[k].scalars]
+            if carry == keys:
+                return outputs
+            keys = carry
+            outputs = self._solved_feed_temperature(
+                keys, outputs, t, states, streams, seeded, params_full, signals
+            )
+
+    def _solved_feed_temperature(
+        self, keys, outputs, t, states, streams, seeded, params_full, signals
+    ) -> dict[tuple[str, str], Stream]:
+        """A sweep with the feed temperature on the recycles ``keys``, which carry it
+        in ``outputs``, solved (:meth:`close_feed_temperature`)."""
+
+        def sweep(values, into):
+            held = dict(seeded)
+            for key, value in zip(keys, values, strict=True):
+                scalars = {**seeded[key].scalars, FEED_T_SCALAR: value}
+                held[key] = replace(seeded[key], scalars=scalars)
+            return self.plant._sweep_outputs(
+                t, states, into, held, params_full, passes=1, signals=signals
+            )
+
+        def returned(values):
+            swept = sweep(values, dict(streams))
+            return jnp.stack([swept[k].scalars[FEED_T_SCALAR] for k in keys])
+
+        n = len(keys)
+        constant = returned(jnp.zeros(n))
+        gain = jnp.stack([returned(unit) - constant for unit in jnp.eye(n)], axis=1)
+        # A loop fed nothing from outside has no feed temperature (I - gain is
+        # singular, to the EPS_Q in each mix): a small weight gives its streams
+        # their own temperature. It moves any other loop's by its share, 1e-6 K.
+        own = jnp.stack([outputs[k].scalars["T"] for k in keys])
+        weight = 1e-8
+        values = jnp.linalg.solve((1.0 + weight) * jnp.eye(n) - gain, constant + weight * own)
+        return sweep(values, streams)
 
     def _adaptive_recycle_refine(self, forward_full, keys, seed_Q, seed_C, seed_T, resolve_T):
         """Iterate the nonlinear recycle map to ``recycle_tol``, AD-safe.

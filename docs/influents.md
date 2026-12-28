@@ -14,9 +14,15 @@ model = aquakin.load_model("asm1")
 ```
 
 `model.influent({...}, Q=..., T=...)` gives a constant feed, and the BSM
-loaders read the benchmark load files (see
+loaders read the load files that come with aquakin: the benchmark's own for BSM1,
+ones synthesized to resemble them for BSM2 (see
 [Plant-wide simulation](plants.md)). The sections below build a feed from your
 own record, from a pattern, and from laboratory measurements.
+
+Each concentration is in the model's own unit for that species
+(`model.units_of("SALK")`). The unit of alkalinity differs between models: a feed
+with `"SALK": 7.0` (mol/m³) on ASM1 is `"SALK": 0.007` (kmol/m³) on ASM2d and
+ASM3. Given 7.0, those models take a thousand times too much and never run short.
 
 ## A measured record
 
@@ -133,10 +139,20 @@ together and cancel is refused although it is smooth:
 A solve ends a step on every time a `step` switches when its argument is a
 straight line in `t` (`step(t - 300)`, `step(t - t_on)` with `t_on` a named
 constant), so a short pulse such as `"step(t - 300) - step(t - 302)"` is not
-missed. Other switches are not located: an interval opened by `step(sin(t))`,
-or by `clip`, that is shorter than the solver's step can be stepped over. Write
-a short pulse as a straight-line `step`, a measured record (`InfluentSeries`) or
-a time `Event` instead.
+missed. A cycle written with `mod` or `floor` is found too, in every period, when
+its argument is a straight line between their jumps:
+`"step(on*P - mod(t, P))"` is 1 for the first fraction `on` of each period `P`. Each
+switch costs from one step to some 30, so a year of ten-minute cycles, with 105 000
+switches, needs a far larger `max_steps` than the default of 100 000. The error of a
+solve that runs out of steps says how many switches it had passed.
+Other switches are not located: `step(sin(t))`, a window such as
+`step(1 - abs(t - 3))`, or a pulse whose width drifts. An interval they open that
+is shorter than the solver's step can be stepped over, so a plant warns of them when
+it is put together (`plant.check()` lists them too), and a reactor when its inlet is
+given. Write such a pulse in one of the forms above (a window is
+`step(t - 2)*step(4 - t)`), as a measured record (`InfluentSeries`) or as a time
+`Event`. **A narrow `clip` ramp is not covered**: `clip((t - 3)/0.001, 0, 1)` can be
+stepped over too, and nothing warns of it.
 
 `t` is the plant's clock, and the expressions keep the clock they were written
 on (the model's, unless `time_unit=` names another), so one written for a plant
@@ -287,6 +303,11 @@ leaves too little for that, `XND` is set to zero with a warning.
 reads a time series, and its `column_map=` names your file's own columns, so a
 laboratory or SCADA export is read as it stands; aggregate columns are
 fractionated row by row.
+
+Measure the alkalinity rather than leave out or guess it. Nitrification uses
+about 7 mg CaCO3 per mg of ammonia N, and several models, `asm1` among them, do
+not slow down when it runs out: a negative alkalinity in a tank means that its
+ammonia cannot be trusted ([Model catalogue](model_catalog.md#activated-sludge-asm-family)).
 
 ```python
 from pathlib import Path

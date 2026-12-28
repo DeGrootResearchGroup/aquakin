@@ -22,8 +22,10 @@ materially change COD/N/P at this fidelity -- and reduce the **indicator-organis
 density carried on the stream** (``Stream.org``, the disinfection analogue of the
 temperature scalar), falling back to the unit's design ``inlet_density`` when the
 inlet carries none. So the indicator is tracked through the flowsheet (mixers
-flow-weight it) and the disinfection unit applies the log-inactivation, matching
-the behaviour of the commercial process simulators.
+flow-weight it over the inlets that carry one: water that bypasses the unit
+carries none and is left out, unless a ``UVUnit`` of ``intensity=0`` puts the
+untreated density on it) and the disinfection unit applies the log-inactivation,
+matching the behaviour of the commercial process simulators.
 
 The credit physics is exposed as pure, AD-clean functions (``uv_dose`` /
 ``uv_log_inactivation`` / ``ct_value`` / ``ct_log_removal`` / ``t10_from_baffling``
@@ -193,7 +195,9 @@ class UVUnit(StatelessUnit, SizedUnit):
         T10/HRT short-circuiting factor on the exposure time. Default 1.0.
     inlet_density : float
         Indicator density used when the inlet stream carries none (``org`` is
-        ``None``). Default 0.
+        ``None``). Default 0. Untreated water mixed back downstream needs one
+        too: pass the bypass through a unit of ``intensity=0`` with the same
+        density, or a mixer leaves it out of the count.
     size_parameters : bool
         Make ``volume`` the plant parameter ``"<unit>.volume"``, for a design
         study that sizes the reactor (default ``False``: a fixed size).

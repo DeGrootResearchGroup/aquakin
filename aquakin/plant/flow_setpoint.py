@@ -208,6 +208,17 @@ class ExpressionSetpoint:
         """
         return self._fn.switch_times({n: sp.resolve(flow_params) for n, sp in self.constants})
 
+    def repeating_switches(self, flow_params: jnp.ndarray) -> jnp.ndarray:
+        """The expression's switches that repeat, read as :meth:`switch_times` reads
+        them: rows of a time and a period on the plant's clock, shape ``(n, 2)``."""
+        return self._fn.repeating_switches({n: sp.resolve(flow_params) for n, sp in self.constants})
+
+    @property
+    def unlocated_switches(self) -> int:
+        """How many of the expression's calls switch at a time a solve cannot find
+        (:attr:`~aquakin.core.time_expr.ClockSwitches.unlocated`)."""
+        return self._fn.unlocated_switches
+
     @property
     def switch_constants(self) -> frozenset[str]:
         """The named constants that set when the expression switches or jumps
@@ -471,6 +482,26 @@ class FlowParameterized:
             if isinstance(sp, ExpressionSetpoint)
         ]
         return jnp.concatenate(times) if times else jnp.zeros((0,))
+
+    def setpoint_repeating_switches(self, params_unit) -> jnp.ndarray:
+        """The switches that repeat (:func:`~aquakin.core.time_expr.clock_switches`),
+        on the plant's clock: rows of a time and a period, shape ``(n, 2)``."""
+        flow_params = self._flow_params(params_unit)
+        rows = [
+            sp.repeating_switches(flow_params)
+            for sp in self._flow_setpoints().values()
+            if isinstance(sp, ExpressionSetpoint)
+        ]
+        return jnp.concatenate(rows) if rows else jnp.zeros((0, 2))
+
+    def unlocated_switches(self) -> list[str]:
+        """The setpoints' expressions that switch at a time a solve cannot find
+        (:class:`~aquakin.plant.units.UnlocatedSwitchUnit`)."""
+        return [
+            sp.expression
+            for sp in self._flow_setpoints().values()
+            if isinstance(sp, ExpressionSetpoint) and sp.unlocated_switches
+        ]
 
     def switch_constants(self) -> frozenset[str]:
         """The unit's named constants that set when a setpoint switches

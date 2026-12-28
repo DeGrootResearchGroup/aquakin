@@ -373,7 +373,9 @@ def scalar_sensitivity(s):
 
 # --- a fit and what is read from it ---------------------------------------------
 
-#: Measurement errors of S and NH, and the fixed noise of the data (g/m3).
+#: Measurement errors of S and NH, and the fixed noise of the data (g/m3). A study
+#: that reads a data table takes them in the units of its headings, which are these;
+#: any other call, in the model's (:func:`_sigma`).
 SIGMA = (0.4, 0.08)
 OBSERVED = ["S", "NH"]
 
@@ -818,7 +820,7 @@ def _evaluated(s: UnitSystem):
     settings = aquakin.EvaluationSettings(
         limits=[aquakin.Limit("effluent", "TKN", 20.0, basis="mean"),
                 aquakin.Limit("effluent", "TKN", 12.0, basis="max", period=float(s.plant_times(0.5))),
-                aquakin.Limit("effluent", "COD", float(s.plant_rate(40.0)), basis="load")],
+                aquakin.Limit("effluent", "COD", 40.0, basis="load")],
         indices=True, cost_factors=aquakin.CostFactors(), grid_factor=0.3, do_saturation=9.0,
         window=(float(s.plant_times(0.25)), float(s.plant_times(1.5))))
     return _numbers(_sludge(s).evaluate(_sludge_run(s), settings=settings).as_dict())
@@ -867,12 +869,15 @@ def balance(s):
             for k in ("inflow", "outflow", "gas", "accumulation")}
 
 
-@case("evaluate_bsm1", "effluent_averages", "effluent_quality_index", "aeration_energy", plant=True, group="sludge_plant", fast=("hour_plant",), amounts=())
+@case("evaluate_bsm1", "effluent_averages", "effluent_quality_index", "aeration_energy", "StreamSeries.reading",
+      "StreamSeries.load", plant=True, group="sludge_plant", fast=("hour_plant",), amounts=("smaller", "mixed_plant"))
 def metric_functions(s):
     out = _sludge(s).stream(_sludge_run(s), "effluent")
     kla = np.linspace(100.0, 200.0, 13)[:, None]
     clock = {"time_unit": s.call_unit or s.clock}
-    return {**aquakin.effluent_averages(out), "EQI": aquakin.effluent_quality_index(out, time_unit=s.clock),
+    return {**aquakin.effluent_averages(out),
+            **{f"reading/{n}": out.reading(n) for n in ("TSS", "COD", "BOD", "TKN", "NOx", "TN")},
+            **{f"load/{n}": out.load(n) for n in ("TSS", "TKN")}, "EQI": aquakin.effluent_quality_index(out, time_unit=s.clock),
             "aeration": aquakin.aeration_energy(out.t, kla / _per(clock["time_unit"]),
                                                 np.array([300.0]), 9.0, **clock)}
 
@@ -1006,7 +1011,7 @@ def _read_yaml(file: Path) -> dict:
 @case("run_study (calibrate)", "study_results", plant=True, group="studies", fast=("hour_plant", "celsius_cod"))
 def study_calibrate(s):
     out = _study(s, "fit", kind="calibrate", free=_names(s), observables=_CHANNELS, data="data.csv",
-                 sigma=_sigma(s).tolist(), laplace=True, use_priors=False, parameters=_start(s),
+                 sigma=list(SIGMA), laplace=True, use_priors=False, parameters=_start(s),
                  table=(_HEADS.format("effluent."), s.plant_times(DAYS)))
     f = _read_yaml(out / "fit.yaml")
     return {"rates": [s.per_day_of(f["fitted"][n]) for n in _names(s)],
@@ -1058,7 +1063,7 @@ def study_reactor(s):
     settings = dict(kind="calibrate", reactor={"model": "../../model.yaml", "conditions": {"T": s.temperature(T_RUN)},
                                                      "integrator": dict(_SOLVE)},
                     experiments=[{"data": "run.csv", "initial": dict(zip(s.model.species, s.state(START).tolist(), strict=True))}],
-                    observed=OBSERVED, free=FREE, sigma=_sigma(s).tolist(), laplace=True, use_priors=False,
+                    observed=OBSERVED, free=FREE, sigma=list(SIGMA), laplace=True, use_priors=False,
                     parameters=dict(zip(FREE, (float(s.rate(1.5)), float(s.rate(0.3))), strict=True)),
                     **s.in_unit)
     (folder / "study.yaml").write_text(yaml.safe_dump({"study": settings}), encoding="utf-8")
@@ -1071,7 +1076,7 @@ def study_reactor(s):
 @case("run_study (profile)", plant=True)
 def study_profile(s):
     out = _study(s, "profile", kind="profile", free=_names(s), observables=_CHANNELS, data="data.csv",
-                 sigma=_sigma(s).tolist(), use_priors=False, parameters=_start(s), profile=_names(s)[0],
+                 sigma=list(SIGMA), use_priors=False, parameters=_start(s), profile=_names(s)[0],
                  grid=[float(s.rate(v)) for v in (1.5, 1.8, 2.1)],
                  table=(_HEADS.format("effluent."), s.plant_times(DAYS)))
     curve = np.loadtxt(out / "profile.csv", delimiter=",", skiprows=1)
@@ -1115,6 +1120,8 @@ ELSEWHERE = {
     "Plant.add_influent": "unit/test_plant_time_unit.py::test_influents_are_put_on_the_plant_clock",
     "InfluentSeries.in_time_unit": "unit/test_plant_units_audit.py::"
                                    "test_influent_converts_amounts_and_times",
+    "InfluentExpression.repeating_switches": "integration/test_influent_expressions.py::"
+                                             "test_a_feeds_switches_are_on_the_plants_clock",
     "read_influent_table": "integration/test_spec_influent_clock.py::"
                            "test_a_table_feed_keeps_its_file_and_says_its_clock",
     "write_influent_table": "integration/test_spec_influent_clock.py::"
@@ -1142,7 +1149,8 @@ REASONS = {
         channel_name parameter_sets parse_measure parse_rate_expression parse_units plant_roles
         registered_rate_functions units_coverage units_match InfluentExpression.flow_varies
         InfluentSeries.flow_varies InfluentExpression.check_temperature_scale
-        InfluentExpression.recheck InfluentSeries.recheck conversion_factor""",
+        InfluentExpression.recheck InfluentSeries.recheck conversion_factor
+        InfluentExpression.unlocated_switches""",
     "builds, wires or changes an object; what it makes is solved by the cases": """
         CompiledModel.composition CompiledModel.condition_defaults CompiledModel.default_concentrations
         CompiledModel.default_conditions CompiledModel.default_parameters CompiledModel.concentrations
@@ -1221,6 +1229,8 @@ AMOUNTS_ELSEWHERE = {
                            "test_n2o_emission_reads_kg_per_m3_alike",
     "InfluentSeries.in_time_unit": "unit/test_plant_units_audit.py::"
                                    "test_influent_converts_amounts_and_times",
+    "derived_TKN": "integration/test_stream_readings.py::"
+                   "test_derived_tkn_reads_a_content_in_the_unit_it_declares",
     "Plant.add_influent": "unit/test_solids_basis_and_unit_translator.py::"
                           "test_add_influent_converts_into_a_unit_on_another_basis",
 }
@@ -1230,8 +1240,11 @@ AMOUNTS_REASONS = {
         blower_airflow_total carbon_mass ct_log_removal design_summary fit_dispersion
         fit_tanks_in_series heating_energy oxygen_saturation pumping_energy_bsm2 read_signal_record
         required_airflow size_activated_sludge storage_report t10_from_baffling t10_from_rtd time_average uv_dose
-        uv_log_inactivation write_signal_record""",
+        uv_log_inactivation write_signal_record
+        InfluentExpression.repeating_switches""",
     "its loss is not weighted, so it depends on the data's units by definition": """fit""",
+    "answers in the model's own unit; the same in g/m3, StreamSeries.reading, is in a case": """
+        derived_BOD derived_COD derived_TSS""",
     "reads adm1, which declares amounts without a unit, so no variant can be written": """
         Plant.digester_gas evaluate_bsm2""",
     "judges the units a model declares, so other units are other input": """
@@ -1242,13 +1255,10 @@ AMOUNTS_REASONS = {
         write_influent_table""",
 }
 
-#: Wait for these issues; #1915 and #1988 also keep some systems out of cases that
-#: run on others (:data:`AMOUNTS_AWAITING`).
+#: Wait for these issues.
 AMOUNTS_OPEN = {
     "CalibrationResult.predictive_band": 1971,
     "plant_profile_likelihood": 1992,
-    **dict.fromkeys(["derived_BOD", "derived_COD", "derived_TKN", "derived_TSS", "evaluate_bsm1",
-                     "effluent_averages", "effluent_quality_index", "aeration_energy"], 1988),
 }
 
 # --- the public names, for the temperature scale -----------------------------------
@@ -1270,7 +1280,8 @@ TEMPERATURE_REASONS = {
         check_model_units check_nitrogen composition_table ct_log_removal derived_BOD derived_COD
         derived_TKN derived_TSS design_summary fit_dispersion fit_tanks_in_series fractionate
         pumping_energy_bsm2 read_signal_record required_airflow size_activated_sludge storage_report
-        t10_from_baffling t10_from_rtd time_average uv_dose uv_log_inactivation write_signal_record""",
+        t10_from_baffling t10_from_rtd time_average uv_dose uv_log_inactivation write_signal_record
+        InfluentExpression.repeating_switches""",
     "writes and reads a file the study cases make, of a model in degrees Celsius": """
         Plant.to_spec Plant.from_spec""",
     "takes a temperature in a unit its documentation states, or keeps the one it is given": """
@@ -1286,8 +1297,4 @@ TEMPERATURE_OPEN = {
 }
 
 #: The ``(case, system)`` pairs that fail on an open bug, left out until it is fixed.
-AMOUNTS_AWAITING = {
-    ("balance", "smaller"): 1915,
-    ("evaluation", "mixed_plant"): 1915,
-    ("sludge", "mixed_plant"): 1915,
-}
+AMOUNTS_AWAITING: dict[tuple[str, str], int] = {}

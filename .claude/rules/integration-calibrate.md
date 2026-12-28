@@ -171,7 +171,7 @@ quantity loading on it above `null_loading_tol`, read in the fitted coordinates
 (`_directions_in_parameter_coordinates`, never on the scaled axes, which
 stretch a weakly informed parameter), gets an infinite std (calibrate warns),
 and `std()` raises `LinAlgError` itself (`np.linalg.inv` raises only on a zero
-pivot). Only `bound="full"` differs: it inverts the unit-column Jacobian by
+pivot). `_subset_information` inverts nuisances over their non-null directions. Only `bound="full"` differs: it inverts the unit-column Jacobian by
 SVD, never `F` (condition squared), null at `n * eps` (`_jacobian_inverse`).
 `ridge` is relative (`H + ridge diag(H)`); the FD step is `_fd_steps`.
 `fisher.py`'s `_FisherSetup` holds the static part (validation, reactors,
@@ -199,9 +199,9 @@ transforms and `FisherInformation` result, and `groups=` returning
 per-candidate matrices. `candidate_design.py`'s `design_from_candidates` scores
 a pool with `experiment_design.py`'s `_criterion` and `_subset_indices`, so its
 values agree with `design_criterion`; a singular base selects on a ridge
-(`rtol=0`). **Under modified-E (not monotone) the ridge must not choose**: the
-empty design scores best on it, so `_Scorer.ranking` compares the plain
-criterion once a design is determined, as the exhaustive branch does. The
+(`rtol=0`, relative to each parameter's information). **It must not choose
+between determined designs** (it reorders them by the parameters' units):
+`_Scorer.ranking`, `_best_enumerated` and `_best_design` use the plain criterion. The
 relaxed solver (D, Ds, A) is projected gradient with the Frank-Wolfe gap;
 `auto` enumerates up to `exhaustive_limit` designs (exchange alone stalls).
 `observation_units` (calibrate / profile, and `Plant.calibrate`) is applied

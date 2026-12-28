@@ -92,6 +92,10 @@ flowsheet holds the number the plant ran with. A feedback `DosingUnit`'s PI
 defaults, the headspace digester's `kla` and `k_p` and a settling model's
 `remix_rate` are read the same way.
 
+A feedback `DosingUnit`'s `Kp` is negative for a reagent that lowers what is
+measured (carbon for nitrate, iron for phosphate) and positive, the default, for
+one that raises it (alkalinity). With the wrong sign the dose stays at a limit.
+
 ## A pump a controller drives
 
 A `SetpointSplitter` pumps a fixed flow out of each port of `output_port_flows`;

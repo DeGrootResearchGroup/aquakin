@@ -60,12 +60,12 @@ def test_a_spelling_is_read_as_what_it_says(spelled, symbol, factor):
 
 
 @pytest.mark.parametrize("text", [
-    "mol%", "wt%", "%COD", "dl", "hl", "Ml", "mgl", "sl", "kgday", "hoursd", "dJ", "kPas",
+    "mol%", "wt%", "%COD", "Ml", "mgl", "sl", "dkl", "hls", "kgday", "hoursd", "dJ", "kPas",
     "mg NH4/L", "MGD", "ppm", "NTU", "fortnight",
 ])
 def test_a_spelling_is_not_looked_for_inside_another_word(text):
-    """``dl`` is a decilitre and ``mol%`` a mole percent: neither is a day times
-    a litre or a hundredth of a mole, so they stay unknown."""
+    """``sl`` is not a second times a litre, nor ``mol%`` a hundredth of a mole,
+    so they stay unknown."""
     assert parse_units(text) is None
 
 
