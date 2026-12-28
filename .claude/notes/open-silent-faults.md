@@ -1,6 +1,6 @@
 # Open faults that give a wrong result without a message
 
-28 December 2026, 05:15 UTC, `main` at f553b318 (#2228). First written on 27 December from
+28 December 2026, `main` with #2231. First written on 27 December from
 the text of every open issue; the rows whose issue has since been closed are gone.
 Each case was measured by the session that filed it, most of them on `main` in the
 last days before. Not run again here, except #2102 and #2124. An open issue can be cured in
@@ -64,11 +64,6 @@ part: its ticked steps say what is done.
 | #2224 | The editor's Save and Open can stay grey: not a wrong result, listed in the known limits | UU, next version |
 | #2160 | An operating cost takes default USD prices for what was not priced. It now lists and marks them (#2222) | the rest of #2160 |
 | **Gradients:** #2141, #2162, #2074, #2102, #2158, #2159 | A gradient, fit or uncertainty where something switches, or by a value that is exactly zero. The simulation is right | AD has part of #2074; SS looks at #2102 |
-
-## D. The fix is in an open PR
-
-#1887, #1888, #1889: #2231 (ZZ), green and cleared by the morning of 28 December or in the
-next version.
 
 Loud faults, which stop with an error, are left out: #1868, #1981, #2051, #2068,
 #2086, #2101, #2149, #2150, #2154.
