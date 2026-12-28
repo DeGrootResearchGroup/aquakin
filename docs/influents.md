@@ -411,7 +411,7 @@ with its particulates and prints the value the state should have:
 
 ```python
 asm3 = aquakin.load_model("asm3")
-feed = {"SS": 60.0, "SNH4": 25.0, "SALK": 7.0, "XI": 30.0, "XS": 120.0, "XH": 10.0}
+feed = {"SS": 60.0, "SNH4": 25.0, "SALK": 0.007, "XI": 30.0, "XS": 120.0, "XH": 10.0}
 
 def one_tank(feed):
     plant = aquakin.Plant("one_tank", time_unit="d")
