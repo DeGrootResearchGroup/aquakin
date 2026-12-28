@@ -136,7 +136,7 @@ def nox_loop(asm3_2step_n2o_nhx):
                                    aeration={"tank3": Aeration(kla=240.0, species="SO2"),
                                              "tank4": Aeration(kla=240.0, species="SO2"),
                                              "tank5": bsm1_do_aeration(species="SO2")})
-    feed = m.influent({"SS": 69.5, "SNH4": 31.56, "SALK": 7.0}, Q=BSM1_Q_AVG)
+    feed = m.influent({"SS": 69.5, "SNH4": 31.56, "SALK": 0.007}, Q=BSM1_Q_AVG)
     plant.add_influent("feed", feed, to=plant.influent_endpoint)
     return plant
 

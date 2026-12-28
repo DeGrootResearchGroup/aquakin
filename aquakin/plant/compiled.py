@@ -138,6 +138,7 @@ def compile_plant(self: Plant) -> CompiledPlant:
         self._compiled = None if _holds_tracer(inputs) else held
     compiled = held[1]
     compiled.influent_endpoint = self.influent_endpoint
+    compiled.design_flow = self.design_flow
     compiled.effluent_endpoint = self.effluent_endpoint
     return compiled
 
@@ -187,6 +188,7 @@ class CompiledPlant:
         self.named_streams = plant.named_streams
         self.labels = plant.labels
         self.influent_endpoint = plant.influent_endpoint
+        self.design_flow = plant.design_flow
         self.effluent_endpoint = plant.effluent_endpoint
 
         self._insertion_order = tuple(work._insertion_order)

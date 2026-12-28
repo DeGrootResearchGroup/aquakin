@@ -411,7 +411,7 @@ with its particulates and prints the value the state should have:
 
 ```python
 asm3 = aquakin.load_model("asm3")
-feed = {"SS": 60.0, "SNH4": 25.0, "SALK": 7.0, "XI": 30.0, "XS": 120.0, "XH": 10.0}
+feed = {"SS": 60.0, "SNH4": 25.0, "SALK": 0.007, "XI": 30.0, "XS": 120.0, "XH": 10.0}
 
 def one_tank(feed):
     plant = aquakin.Plant("one_tank", time_unit="d")
@@ -459,6 +459,14 @@ feed = model.influent({"SS": 0.06}, Q=760.0, T=15.0,
 print(feed.Q[0], feed.T[0], feed.C[0, model.species_index["SS"]])
 # 18240.0 288.15 60.0
 ```
+
+A wrong unit in the record itself is yours to catch: divide the mean flow and COD
+by the population served (roughly 200 L and 100 g per person per day), and the
+tanks' volume by the flow. The benchmark builders record the flow their pumps
+are sized for as `plant.design_flow`, and a feed whose mean is more than 5 times
+smaller or larger raises a `DesignFlowWarning`, in a solve and in
+`plant.check().warnings`. A flowsheet file keeps it as `design_flow:`; set it on a
+plant of your own to have the same check.
 
 Time goes to the model's time unit, flow to m³ per that unit, temperature to
 kelvin, and each species to the unit the model declares for it; `feed.units`

@@ -104,6 +104,7 @@ aquakin/
 │   │   ├── per_model.py             # per_model(): what is worked out once per model object
 │   │   ├── phases.py                # each species' phase (declared, else the X / S_gas_
 │   │   │                            #   name rule) -> CompiledModel.species_phases
+│   │   ├── plausibility.py          # a dissolved species above 1 mol/L (a unit slip) warns
 │   │   ├── populations.py           # populations: block -> CompiledModel.populations
 │   │   │                            #   (biomass, stores, substrates; metadata only)
 │   │   ├── positivity.py            # the positivity limiter: each species' threshold, each process' factor
@@ -297,6 +298,7 @@ aquakin/
 │   │   │                            #   events) and the jit builders
 │   │   ├── steady_solve.py          # Plant.steady_state (PTC + fallback ladder),
 │   │   │                            #   Plant.run_to_steady_state
+│   │   ├── design_flow.py           # DesignFlowWarning: a feed far from plant.design_flow
 │   │   ├── state_checks.py          # check_returned_state: the one check of a returned
 │   │   │                            #   steady state (store limits, digester producers, minerals)
 │   │   ├── misread_constants.py     # a builder's rate constants read at the wrong temperature
