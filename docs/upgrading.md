@@ -155,7 +155,10 @@ ammonia, which is what the default test now gives.
 
 A BSM1 flowsheet saved earlier keeps the earlier parameters, even when you run
 it again. For the benchmark's, start a new project from the `bsm1` template, or
-copy the `parameters:` of its `asm1` entry into your file.
+change your file in two places: put `parameter_set: bsm` in its `asm1` entry, in
+place of any `parameters:` there, and set `T` to 288.15 in the `conditions` of
+every tank. The set's constants hold at 15 °C, so tanks left at 293.15 K run them
+too fast (0.41 g N/m³ of ammonia, not 1.73).
 
 ### Sludge production and the OCI count stored solids
 

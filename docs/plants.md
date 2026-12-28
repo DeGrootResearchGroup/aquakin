@@ -47,10 +47,10 @@ bsm1_feed = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
 bsm1.add_influent("feed", model.influent(bsm1_feed, Q=18446.0))
 
 # build_bsm1 runs ASM1 with the benchmark's own parameter set, not the model's
-# 20 °C defaults (pass params=model.default_parameters() to a solve for those).
+# 20 °C defaults (pass params=model.default_parameters() to a solve for those). The set
+# holds at 15 °C: for a feed with a temperature, load_model("asm1", parameter_set="bsm").
 
-# Integrate until the plant settles: the solve stops itself once the plant is at
-# steady state (here by the strict test described below), so there is no horizon to guess.
+# Integrate until the plant is at steady state (here by the strict test described below).
 ss = bsm1.run_to_steady_state(tol=1e-7)
 print("converged:", ss.converged, "after", round(ss.time), "days")
 # converged: True after 145 days

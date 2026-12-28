@@ -91,6 +91,7 @@ from aquakin.integrate.seam import (
 from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.flow_setpoint import checked_settings, setting_limits
 from aquakin.plant.measures import channel_name, channel_unit, measure_map, weights_at
+from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.switch_constants import refuse_switch_parameters
 from aquakin.plant.units import DeclaredStateUnit, stream_model
 
@@ -1272,6 +1273,9 @@ def calibrate_plant(
         bounds=optimizer.bounds,
         use_model_bounds=optimizer.use_model_bounds,
     )
+    # The solves of a fit read traced parameters; a profile checks its own once.
+    if _sweep_point is None:
+        check_solve_start(plant, problem.p0_full)
 
     fm = _PlantForwardModel(
         plant=plant,
