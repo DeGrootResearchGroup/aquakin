@@ -262,11 +262,11 @@ Both methods report and stop on `residual`, the scaled residual
 `max_i |dy_i/dt| / max(|y_i|, scale_floor)`, with the same default `tol`.
 
 **`steady_state()` can find another steady state than the one the plant would
-reach**: one where the nitrifiers have washed out, or a digester has soured. It
-is a true steady state, so `converged` is `True` and `residual` is small. BSM1's
-closed loop with `asmn_n2o` has one: from the plant's own start `steady_state()`
-gives 42.4 g N/m³ of ammonia, and `run_to_steady_state()` settles at 1.3. Check
-with `run_to_steady_state()` when it matters, above all with nitrifiers or a digester.
+reach**: the nitrifiers washed out, or a digester soured. It is a true steady state,
+so `converged` is `True`. A start next to a healthy one can lead there: an `adm1`
+digester fed acetate soured when its start had 1e-9 of `S_cat` in place of 0. When it
+matters, above all with nitrifiers or a digester, compare the organisms in `state`
+with those of `run_to_steady_state()`, not the two `converged` flags.
 
 `criterion="norm"` (the norm of `dy/dt`) stops sooner, but not at steady
 state: on BSM1, at day 36 with effluent SNH 1.82 g N/m³ rather than 1.73.
