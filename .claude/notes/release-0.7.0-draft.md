@@ -1,8 +1,8 @@
 # Draft release notes for 0.7.0
 
-Drafted 2026-12-26 and brought up to `main` the merge of #2213 on 27 December: 390 fragments, about
+Drafted 2026-12-26 and brought up to `main` 990d4e58 on 28 December: 397 fragments, about
 25,500 words, in about 6,600. It is a proposal for the owner to edit: nothing here is
-released, and `CHANGELOG.md` and the fragments are untouched. What merges after #2213
+released, and `CHANGELOG.md` and the fragments are untouched. What merges after 990d4e58
 is listed under "Using this draft".
 
 **Version: 0.7.0.** It removes public settings and hooks, changes defaults and
@@ -48,7 +48,9 @@ ion pairing, and adding or removing species and reactions in the editor.
 
 *What now refuses or warns.*
 
-- Refused: a tank other than a digester running `adm1`, a header whose unit cannot be read, a temperature on the wrong scale, a
+- Refused: a setting a unit cannot run at, however it is given; a percentage typed for a
+  fraction; a feed below zero; a plant whose unit got a model its connections cannot read; a
+  tank other than a digester running `adm1`; a header whose unit cannot be read, a temperature on the wrong scale, a
   negative, missing or misspelt input, a file that is not UTF-8, an edit the plant
   would not solve, and a fit by a constant that sets when a rate switches.
 - Warned about: a digester without growing methane producers, solids that a plant's
@@ -133,6 +135,14 @@ steps. The main causes, and what to do:
   channels are now in g/m³, so data in kg must be converted. `adm1` and models that
   extend it were in g/m³ already. Your own copy of `asm2d` or `asm3` needs `lumped_tss: true`
   on its suspended-solids species, or its TSS is estimated from the COD.
+- **Values that cannot be right** are refused where they gave a result: an efficiency or a
+  fraction given in per cent (`blower_efficiency=60`), an unphysical or negative setting
+  assigned after building or given in a study, and an influent concentration below zero by
+  more than 1% of its peak. A measured feed can have one where a fraction was found by
+  difference: set it to 0.
+- **A unit given another model after it was connected**: a copy that changes only parameter
+  values works, and an ASM1-ADM1 interface now reads it, so numbers can move. A model with
+  other species, order or units is refused with a `WiringError`: connect the plant again.
 - **Conditions a model does not declare** are refused. Give a reactor or a unit only
   those its model has: `T` given to a model without temperature used to be accepted.
 - **A setting of the controller a plant makes** (`plant.units["tank_aeration"].setpoint`)
@@ -276,6 +286,13 @@ steps. The main causes, and what to do:
 - `Plant.evaluate`, load limits, studies and saved statistics give every load per day,
   whatever the plant's clock. The load of a sum of species, or of a species per litre,
   is converted and has its unit. ([#2059](https://github.com/DeGrootResearchGroup/aquakin/issues/2059))
+- Inputs that contradict themselves are refused, with what to give instead: a filtered COD
+  above its total, a percentage for a fraction, a `ref_T` in °C, `uvt` without `uvt_ref`, a
+  negative influent concentration, and a temperature given to a model that does not call its
+  own `T`. ([#2035](https://github.com/DeGrootResearchGroup/aquakin/issues/2035))
+- A plant is refused when a unit's model was replaced, after connecting, by one a connection
+  cannot read. It solved with wrong results: 1904 g N/m³ into a digester instead of 388 in
+  one case. ([#2103](https://github.com/DeGrootResearchGroup/aquakin/issues/2103))
 - A limit on a stream that discharged nothing is neither met nor exceeded: `passed` is
   `None`, `LimitResult.discharged` is `False`, and a study writes `no discharge`. ([#2083](https://github.com/DeGrootResearchGroup/aquakin/issues/2083))
 - Setting the controller that a plant makes from its units
@@ -522,6 +539,18 @@ steps. The main causes, and what to do:
 - A tank running `adm1` that is not an `ADM1DigesterUnit`, such as a `CSTRUnit`, is refused.
   It reported 1086 kg/d of methane where 321 is right, with no message. So is a model of
   your own that carries its gas as states. ([#2012](https://github.com/DeGrootResearchGroup/aquakin/issues/2012))
+- A setting that a unit's constructor refuses is refused however it is given: assigned
+  later, by name, in a study or in `params`. Such a plant made or lost material.
+  `Plant.calibrate` keeps each fitted setting where its unit can run. ([#2046](https://github.com/DeGrootResearchGroup/aquakin/issues/2046))
+- An ASM1-ADM1 interface and the mass balance read the models the plant runs. After a changed
+  copy was assigned to the units they could keep the old contents: 12% too much nitrogen into
+  the digester in one case. ([#2103](https://github.com/DeGrootResearchGroup/aquakin/issues/2103))
+- Digested sludge that passes a mixer, a splitter or a tank before `ADM1toASM1` keeps the
+  digester's pH and temperature; the reject's alkalinity was some 8% low. BSM2 is
+  unchanged. ([#2037](https://github.com/DeGrootResearchGroup/aquakin/issues/2037))
+- Two streams into one port, or one outlet into two units, are refused at a solve when
+  `plant.connections` was edited directly; flow was lost or doubled. A settler that reads
+  solids in moles as g/m³ warns at a solve. ([#2192](https://github.com/DeGrootResearchGroup/aquakin/issues/2192), [#2194](https://github.com/DeGrootResearchGroup/aquakin/issues/2194))
 - On a plant with several digesters, `plant.evaluate` and the mass balance add up all of
   them; they used the first. `plant.digester_gas` takes `digester="name"`. ([#1991](https://github.com/DeGrootResearchGroup/aquakin/issues/1991))
 - Storage tanks: one stays between its empty level and its volume, with the excess over
@@ -750,22 +779,14 @@ release-prep branch, replace the generated section of `CHANGELOG.md` with the
 one above, set the date, and add the `[0.7.0]` compare link. Then compare
 `changelog.d/` with the fragments listed here for anything merged since.
 
-Merged after #2213, or still to merge, and so not in it yet. Take each entry from the
+Merged after 990d4e58, or still to merge, and so not in it yet. Take each entry from the
 fragment that is in `main`:
 
-- In the queue in the night of 27 December: #2214 (#2158, #2064). Then #2211.
-- Being tested: #2211 (#2062).
-- Agreed by the owner on 27 December, late: #2218 refuses a negative concentration in a
-  feed (one below zero by more than 1% of the column's peak; #2035); #2219's three tests
-  for JAX 0.12.2 (no entry); #2098's warning, if cleared.
-- Waiting for #1964: #1966, AO's refusals (#2103, #2192, #2194), ZZ's limits (#2046, #2035)
-  and warnings (#1947, #1949, #1951), #2037.
+- In the queue on 28 December: #2220 (no entry), #2211 (#2062), #2223 (#2098), then #2214.
+- Last must-have: #1966. ZZ's warnings (#1947, #1949, #1951) if there is time.
 - AK's prices, #2222 (#2160).
 - After #1966: #1980 and #2200.
 
-Sentences in the section above that these make untrue; change them when they merge:
-
-- "Refused: a ... negative ... input" in the summary, if ZZ's branch adds to it.
 
 #2135 (derive the pattern instead of probing for it) is for after 0.7.0.
 
