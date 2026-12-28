@@ -12,6 +12,7 @@ import jax.numpy as jnp
 import pytest
 
 import aquakin
+from aquakin.plant.aeration_system import AerationSystem, required_airflow
 from aquakin.plant.bsm import (
     BSM2Evaluation,
     bsm2_constant_influent,
@@ -692,3 +693,31 @@ def test_the_bypassed_flow_is_followed_through_the_plants_connections():
         "outfall.out": [True, True],
         "bypass_split.to_plant": [False, False],
     }
+
+
+def test_the_settings_given_reach_the_bsm2_evaluation(bsm2_asm1, adm1):
+    """On a held state whose streams carry no temperature: the aeration energy is
+    proportional to the oxygen saturation given, the heating to the digester's
+    35 degC less the feed temperature given, and a blower design gives an air
+    flow, with its own energy in the correlation's place."""
+    plant = build_bsm2(bsm2_asm1, adm1)
+    plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1))
+    params = bsm2_parameters(bsm2_asm1, adm1)
+    y0 = bsm2_warm_start(plant)
+    held = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y0]), plant=plant, params=params)
+
+    default = evaluate_bsm2(plant, held, params)
+    assert default.air_flow is None
+    other = evaluate_bsm2(plant, held, params, do_saturation=9.0, digester_feed_T_C=25.0)
+    assert other.aeration_energy == pytest.approx(default.aeration_energy * 9.0 / 8.0, rel=1e-12)
+    assert other.heating_energy == pytest.approx(default.heating_energy * (35.0 - 25.0) / (35.0 - 15.0), rel=1e-9)
+
+    system = AerationSystem(depth=4.0)
+    blown = evaluate_bsm2(plant, held, params, aeration_system=system)
+    air = sum(
+        float(required_airflow(plant.units[n].oxygen_kla(), plant.units[n].volume, system))
+        for n in default.aerated_tanks
+    )
+    assert blown.air_flow == pytest.approx(air, rel=1e-9)
+    assert blown.oci - default.oci == pytest.approx(blown.aeration_energy - default.aeration_energy, rel=1e-6)
+    assert blown.aeration_energy != pytest.approx(default.aeration_energy, rel=1e-3)

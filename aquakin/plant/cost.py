@@ -22,13 +22,14 @@ from yaml.representer import Representer, SafeRepresenter
 # Days per year for annualising CAPEX and reporting annual OPEX.
 _DAYS_PER_YEAR = 365.0
 
-#: What each price of :class:`CostFactors` is for, and per which unit it is stated.
+#: What a report calls each price of :class:`CostFactors` (not as it calls the cost, which
+#: is a line of its own), and per which unit it is stated.
 PRICES = {
-    "energy_price": ("Energy", "kWh"),
-    "carbon_price": ("External carbon", "kg_COD"),
-    "sludge_disposal_price": ("Sludge disposal", "kg_TSS"),
-    "biogas_value": ("Biogas credit", "kg_CH4"),
-    "ghg_price": ("GHG carbon charge", "kg_CO2e"),
+    "energy_price": ("Energy price", "kWh"),
+    "carbon_price": ("External carbon price", "kg_COD"),
+    "sludge_disposal_price": ("Sludge disposal price", "kg_TSS"),
+    "biogas_value": ("Biogas value", "kg_CH4"),
+    "ghg_price": ("GHG carbon price", "kg_CO2e"),
     "capex_annual": ("Annual capital cost", "yr"),
 }
 

@@ -64,6 +64,11 @@ def warning_heading(warnings: list[dict] | None) -> str:
     return "" if n == 0 else "1 warning" if n == 1 else f"{n} warnings"
 
 
+#: The ``passed`` cell of a limit on a stream that never flowed, as
+#: ``compliance.csv`` writes it (``aquakin.study.common.NO_DISCHARGE``).
+NO_DISCHARGE = "no discharge"
+
+
 def fmt(value) -> str:
     """A value as the tables show it: four significant figures, thousands
     grouped, never an exponent between 0.001 and a billion (as the worker's
@@ -474,11 +479,19 @@ def _evaluate_view(results: dict, summary: dict, lines: list, tables: list) -> N
     passed = limits.get("passed") or []
     if passed:
         failed = passed.count("false")
-        lines.append(
-            "Every limit was met."
-            if not failed
-            else f"{failed} of {len(passed)} limits were not met."
-        )
+        dry = passed.count(NO_DISCHARGE)
+        judged = len(passed) - dry
+        if judged:
+            lines.append(
+                ("Every limit was met." if not dry else f"Every limit judged ({judged}) was met.")
+                if not failed
+                else f"{failed} of {judged} limits judged were not met."
+            )
+        if dry:
+            lines.append(
+                f"{dry} of {len(passed)} limits are on a stream that discharged nothing "
+                "in the window: neither met nor exceeded."
+            )
     effluent = ev.get("effluent") or {}
     if effluent:
         tables.append(
@@ -532,6 +545,12 @@ def _scenarios_view(results: dict, summary: dict, lines: list, tables: list) -> 
     verdicts = [row.get("compliant") for row in comparison.values()]
     if any(v is not None for v in verdicts):
         lines.append(f"{verdicts.count('true')} of {ran} met every limit.")
+        dry = verdicts.count(NO_DISCHARGE)
+        if dry:
+            lines.append(
+                f"{dry} of {ran} discharged nothing on the streams their limits are on: "
+                "neither met nor exceeded."
+            )
     tables.append(
         _table(
             "Scenarios",

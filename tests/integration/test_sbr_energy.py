@@ -15,7 +15,16 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from aquakin.plant import InterfaceSettling, Plant, SBRAeration, SBRPhase, SBRUnit
+from aquakin.plant import (
+    Aeration,
+    CSTRUnit,
+    InterfaceSettling,
+    Plant,
+    SBRAeration,
+    SBRPhase,
+    SBRUnit,
+)
+from aquakin.plant.aeration_history import kla_history, mixed_volumes, tank_volumes
 from aquakin.plant.bsm import direct_n2o_emission
 from aquakin.plant.influent import InfluentExpression
 from aquakin.plant.performance import (
@@ -25,6 +34,7 @@ from aquakin.plant.performance import (
     evaluate_streams,
     limit_inputs,
 )
+from tests.helpers import held_solution
 
 _KLA = 240.0
 _PERIOD = 0.65  # fill 0.1, react 0.3 (aerated), settle 0.1, decant 0.1, idle 0.05
@@ -105,6 +115,24 @@ def test_the_sbr_aeration_energy_is_its_phase_kla_integrated_over_its_volume(asm
     energy = plant.evaluate(sol).energy
     assert energy["aeration"] == pytest.approx(expected, rel=1e-12)
     assert energy["aerated_tanks"] == ["sbr"]
+
+
+def test_an_sbr_beside_a_tank_is_read_at_each_saved_time(asm1):
+    """The SBR before a tank of a fixed 800 m3 and kLa 60: at a time in the
+    fill, the react and the settle phase, the SBR's kLa is its phase's and its
+    volume its own; it is not stirred while it settles, the tank always is."""
+    plant = _plant(asm1, dict(SS=200.0), conditions={"T": 293.15})
+    plant.add_unit(CSTRUnit("after", asm1, 800.0, ["in"], conditions={"T": 293.15},
+                            aeration=Aeration(kla=60.0)))
+    plant.connect("sbr.effluent", "after.in")
+    sol = dataclasses.replace(held_solution(plant, 3), t=jnp.asarray([0.05, 0.2, 0.45]))
+    tanks, params = ["sbr", "after"], plant.default_parameters()
+    expected = [[0.0, 60.0], [_KLA, 60.0], [0.0, 60.0]]
+    np.testing.assert_allclose(kla_history(plant, sol, params, tanks), expected, rtol=1e-12)
+    np.testing.assert_allclose(tank_volumes(plant, sol, params, tanks), [[500.0, 800.0]] * 3, rtol=1e-12)
+    np.testing.assert_allclose(
+        mixed_volumes(plant, sol, params, tanks), [[500.0, 800.0], [500.0, 800.0], [0.0, 800.0]], rtol=1e-12
+    )
 
 
 def test_the_sbr_is_mixed_only_where_it_is_stirred_and_unaerated(asm1_sbr):
