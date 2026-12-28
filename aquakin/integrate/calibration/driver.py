@@ -161,7 +161,7 @@ def _run_fit(
     theta0, opt_bounds, starts = _initial_point(problem, optimizer.starts, ic_theta0)
 
     if cfg.check_finite:
-        _check_start_gradient(cfg, bundle, theta0)
+        _check_start_gradient(cfg, bundle, theta0, stable=fm.takes_stable_adjoint)
 
     extra = {} if progress is None else {"progress": progress}
     result = run_multistart(cfg, bundle, theta0, opt_bounds, starts=starts, **extra)

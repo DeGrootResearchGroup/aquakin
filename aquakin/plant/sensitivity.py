@@ -30,6 +30,7 @@ import logging
 import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -38,6 +39,7 @@ import numpy as np
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import DifferentiationConfig, IntegratorConfig
 from aquakin.integrate._solver import check_solve_result, validate_t_eval
+from aquakin.integrate.forward_sensitivity import parameter_scale
 from aquakin.integrate.screen_inputs import (
     InputDistribution,
     draw_screen_inputs,
@@ -1031,8 +1033,8 @@ def solve_sensitivity(
     (the correctors, the ``wrt`` indices, the ``operating`` specs, the
     ``wrt_initial`` slots, the ``t_eval`` shape, and the ``factormax``,
     ``dtmax``, ``max_steps`` and ``sens_error_control`` of ``settings``); the parameter
-    values, ``y0``, the ``t_span`` endpoints, the ``t_eval`` values and the
-    tolerances are runtime arguments, so repeated calls compile once.
+    values, ``y0``, the ``t_span`` endpoints, the ``t_eval`` values, the
+    tolerances and the parameter scales are runtime arguments, so repeated calls compile once.
 
     Parameters
     ----------
@@ -1076,7 +1078,8 @@ def solve_sensitivity(
         Initial state (defaults to :meth:`initial_state`); warm-start a stiff
         plant.
     settings : PlantSensitivitySettings, optional
-        The tolerances (``rtol``, ``atol``, ``sens_rtol``), the step settings
+        The tolerances (``rtol``, ``atol``, ``sens_rtol``, ``param_scale``), the
+        step settings
         (``sens_error_control``, ``factormax``, ``dtmax``, ``max_steps``) and
         the per-stage implicit solve (``corrector``, see above); see
         :class:`~aquakin.plant.PlantSensitivitySettings`.
@@ -1112,8 +1115,10 @@ def solve_sensitivity(
     ------
     ValueError
         If ``params`` or ``y0`` holds a NaN or an infinity (each entry is
-        named, as :meth:`solve` names it), or if ``t_eval`` is not 1-D, lies
-        outside ``t_span`` or is not strictly ascending.
+        named, as :meth:`solve` names it), if ``t_eval`` is not 1-D, lies
+        outside ``t_span`` or is not strictly ascending, or if
+        ``settings.param_scale`` is not positive and finite, or not one value or
+        one per ``wrt`` parameter.
     TypeError
         If ``corrector="staggered"`` is given traced ``params`` or ``y0``.
 
@@ -1160,20 +1165,13 @@ def solve_sensitivity(
     columns, theta_aug = _SensitivityColumns.build(
         plant, params_full, free_idx, operating, wrt_initial
     )
-    rtol = settings.rtol
-    atol = settings.atol
-    atol_arr = (
-        plant._default_atol(y0, atol_factor=rtol)
-        if atol is None
-        else jnp.asarray(atol, dtype=float)
-    )
-    atol_arr = jnp.broadcast_to(atol_arr, y0.shape)
+    tol = _Tolerances.resolve(plant, y0, columns.scales(theta_aug, settings.param_scale), settings)
     te = jnp.asarray([t1]) if t_eval is None else jnp.asarray(t_eval)
     # The Jacobian of the staggered corrector only steers its Newton iterations,
     # so the colored one is used whenever its start-state guard passes (dense
     # otherwise -- slower, never less accurate).
     root_finder = (
-        plant._colored.forward_root_finder(t0, y0, params_full, rtol, atol_arr)
+        plant._colored.forward_root_finder(t0, y0, params_full, settings.rtol, tol.atol)
         if corrector == "staggered"
         else None
     )
@@ -1210,9 +1208,7 @@ def solve_sensitivity(
             t0a,
             jnp.asarray(t1),
             te,
-            jnp.asarray(rtol, dtype=float),
-            atol_arr,
-            jnp.asarray(rtol if settings.sens_rtol is None else settings.sens_rtol, dtype=float),
+            tol,
         )
         ys, S, stats = check_solve_result(
             result, (ys, S, stats), max_steps=settings.max_steps, what="plant sensitivity solve"
@@ -1222,6 +1218,34 @@ def solve_sensitivity(
     if return_stats:
         return ts, ys, S, stats
     return ts, ys, S
+
+
+class _Tolerances(NamedTuple):
+    """The error control of one sensitivity solve: runtime arrays, so a change of
+    tolerance compiles nothing."""
+
+    rtol: jnp.ndarray  # ()
+    atol: jnp.ndarray  # (ndof,)
+    sens_rtol: jnp.ndarray  # ()
+    param_scale: jnp.ndarray  # (k,), one per sensitivity column
+
+    @classmethod
+    def resolve(cls, plant, y0, param_scale, settings: PlantSensitivitySettings) -> _Tolerances:
+        """``settings`` with its defaults filled in: the plant's per-component
+        floor for ``atol`` and the state's ``rtol`` for ``sens_rtol``."""
+        rtol = settings.rtol
+        atol = (
+            plant._default_atol(y0, atol_factor=rtol)
+            if settings.atol is None
+            else jnp.asarray(settings.atol, dtype=float)
+        )
+        sens_rtol = rtol if settings.sens_rtol is None else settings.sens_rtol
+        return cls(
+            rtol=jnp.asarray(rtol, dtype=float),
+            atol=jnp.broadcast_to(atol, y0.shape),
+            sens_rtol=jnp.asarray(sens_rtol, dtype=float),
+            param_scale=param_scale,
+        )
 
 
 @dataclass(frozen=True)
@@ -1263,6 +1287,26 @@ class _SensitivityColumns:
         theta = jnp.concatenate([params_full, jnp.ones(extra)]) if extra else params_full
         return cls(free, op_meta, initial, n_params), theta
 
+    def scales(self, theta, param_scale):
+        """The scale of every column's tolerance, shape ``(k,)``.
+
+        ``param_scale`` (``PlantSensitivitySettings.param_scale``) replaces the
+        default of the ``wrt`` columns; the operating scales and the shifts
+        keep theirs, 1."""
+        scale = parameter_scale(theta[jnp.asarray(self.free, dtype=int)])
+        if param_scale is None:
+            return scale
+        n_wrt = len(self.free) - len(self.op_meta) - len(self.initial)
+        given = np.asarray(param_scale, dtype=float)
+        if given.shape not in ((), (n_wrt,)):
+            raise ValueError(
+                "param_scale must be one value or one per wrt parameter "
+                f"({n_wrt}); got shape {given.shape}."
+            )
+        if not np.all(np.isfinite(given) & (given > 0.0)):
+            raise ValueError(f"param_scale must be positive and finite; got {param_scale}.")
+        return scale.at[:n_wrt].set(given)
+
     def operating_scales(self, theta):
         """The operating inputs' scales in ``theta``."""
         return theta[self.n_params : self.n_params + len(self.op_meta)]
@@ -1297,8 +1341,8 @@ def _build_sensitivity_solve(
 ):
     """Build the jit-compiled sensitivity solve for one static structure.
 
-    The returned function takes ``(y0, theta, t0, t1, t_eval, rtol, atol,
-    sens_rtol)`` -- all runtime arguments -- and returns ``(ys, S, stats,
+    The returned function takes ``(y0, theta, t0, t1, t_eval, tol)`` -- all runtime
+    arguments, ``tol`` a :class:`_Tolerances` -- and returns ``(ys, S, stats,
     result)``, the diffrax ``result`` for ``check_solve_result``, with
     ``S`` shape ``(n_t, ndof, k)`` and ``stats`` ``None`` for the simultaneous
     corrector. ``theta`` is laid out, and its sensitivity columns chosen, by
@@ -1335,7 +1379,7 @@ def _build_sensitivity_solve(
         )
 
         @jax.jit
-        def _solve(y0, theta, t0, t1, t_eval, rtol, atol, sens_rtol):
+        def _solve(y0, theta, t0, t1, t_eval, tol):
             rhs = make_rhs(y0, theta, t0)
             res = staggered_sensitivity_solve(
                 rhs,
@@ -1346,9 +1390,10 @@ def _build_sensitivity_solve(
                 t0,
                 t1,
                 t_eval,
-                rtol=rtol,
-                atol=atol,
-                sens_rtol=sens_rtol,
+                rtol=tol.rtol,
+                atol=tol.atol,
+                sens_rtol=tol.sens_rtol,
+                param_scale=tol.param_scale,
                 sens_error_control=sens_error_control,
                 control=control,
             )
@@ -1357,7 +1402,7 @@ def _build_sensitivity_solve(
         return _solve
 
     @jax.jit
-    def _solve(y0, theta, t0, t1, t_eval, rtol, atol, sens_rtol):
+    def _solve(y0, theta, t0, t1, t_eval, tol):
         _, ys, S, result = augmented_forward_sensitivity(
             make_rhs(y0, theta, t0),
             y0,
@@ -1366,9 +1411,10 @@ def _build_sensitivity_solve(
             t0=t0,
             t1=t1,
             t_eval=t_eval,
-            rtol=rtol,
-            atol_y=atol,
-            sens_rtol=sens_rtol,
+            rtol=tol.rtol,
+            atol_y=tol.atol,
+            sens_rtol=tol.sens_rtol,
+            param_scale=tol.param_scale,
             shared_factor=len(columns.free) > 1,
             integrator=IntegratorConfig(
                 order=3, factormax=factormax, dtmax=dtmax, max_steps=max_steps
@@ -1634,7 +1680,8 @@ def dynamic_sensitivity(
         variational solve (:meth:`solve_sensitivity`) -- finite and memory-light
         over long horizons. In forward mode ``**solve_kwargs`` are forwarded to
         :meth:`solve_sensitivity` (``max_steps``, ``dtmax``, ``factormax``,
-        ``rtol``, ``atol``, ``sens_rtol``, ``sens_error_control``, ``corrector``),
+        ``rtol``, ``atol``, ``sens_rtol``, ``param_scale``, ``sens_error_control``,
+        ``corrector``),
         not to :meth:`solve`.
     y0 : jnp.ndarray, optional
         Initial plant state (e.g. a warm-start steady state).
