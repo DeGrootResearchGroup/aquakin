@@ -191,6 +191,12 @@ the earlier numbers, pass `biofilm_initial=model.default_concentrations()`.
 same state of the plant, because it now uses raw sewage's BOD factor and not the
 effluent's. For `build_bsm1()` it is 2.2 times, as the parameters changed too.
 
+`plant.evaluate(...)` with a `grid_factor` counts the N₂O that the tanks strip, so
+the footprint, and a cost with a `ghg_price`, rise on a plant whose `Aeration` strips
+`SN2O`. On any other plant they are as before, but `ev.carbon.direct_n2o` is `None`
+where it was 0, and a study's figures no longer list `carbon.direct_n2o` and
+`carbon.direct_n2o_co2e` ([what counts](plant_evaluation.md#cost-and-carbon)).
+
 In `uv_h2o2`, `products` no longer includes what OH makes of H₂O₂, which is now the
 species `HO2`. At the defaults it falls from 2.4e-6 to 9.9e-8 mol/L after 300 s,
 while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed from

@@ -316,7 +316,7 @@ svg = to_svg(spec)
 With prices, the evaluation also gives the operating cost (the energy, the
 dosed carbon and the sludge at their prices, less the digester's methane at
 its value); with the grid's carbon intensity (kg CO₂e per kWh), the carbon
-footprint of the energy:
+footprint of the energy and of the N₂O the tanks strip:
 
 ```python
 settings = aquakin.EvaluationSettings(
@@ -330,6 +330,30 @@ print(f"{ev.cost.total_per_day:.0f} {ev.cost.currency}/d, "
 
 % invisible-code-block: python
 %     assert f"{ev.cost.total_per_day:.0f} {ev.carbon.total_co2e:.0f}" == "473 270"
+
+The N₂O counts where the model holds it (`SN2O`) and the tank's `Aeration` strips it
+(`stripped={"SN2O": 1.0}`), as kg N₂O-N/d in `ev.carbon.direct_n2o`; its CO₂ equivalent
+is for the gas, 44/28 of that. Otherwise, as on this ASM1 plant, `direct_n2o` is `None`
+and the breakdown says "not counted: the model makes no N2O", or that no tank strips it;
+a note names a tank that holds N₂O and does not strip it. N₂O that leaves dissolved in
+the effluent is not counted.
+
+**With widely spaced saves an SBR's N₂O is approximate:** most of it leaves in the first
+minutes of aeration, so hourly saves can give several times too much. `plant.solve(...,
+balance=True)` gives the exact figure, integrated on the solver's own steps. Without it
+a note warns of most such cases, not of all; save more often. A solution rebuilt from a
+study's files does not hold that integral, so there only more saves help. No note can
+tell when the saves miss the change altogether: use `balance=True` where a law or a
+timer switches the air on and off, and do not save at the same hour of every day.
+
+On an N₂O model this figure can outweigh the energy's many times over, and at the
+shipped constants it is uncalibrated for a mainstream plant: [fit them to the plant's
+own data](model_catalog.md) before using it, and compare the emission with the influent
+nitrogen: measured plants report 0.01 to more than 10 % of it (Spérandio et al. 2016,
+*Bioprocess Biosyst. Eng.* 39, 493–510,
+[doi:10.1007/s00449-015-1532-2](https://doi.org/10.1007/s00449-015-1532-2)). An emission
+near zero can also mean that the plant has stopped nitrifying, which shows as a high
+effluent TKN.
 
 `print(ev.cost)` and `print(ev.carbon)` give the breakdowns. A price not given
 keeps its `CostFactors` default. A carbon price (`ghg_price`, zero by default)

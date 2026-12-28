@@ -371,6 +371,8 @@ aquakin/
 │   │   │                            #   what it measures (n first-order lags, noise, a range clip)
 │   │   ├── time_record.py           # TimeRecord: samples (t, value) interpolated in time,
 │   │   │                            #   read from and written to a two-column table
+│   │   ├── n2o.py                   # the N2O aeration strips: direct_n2o_emission, and
+│   │   │                            #   what evaluate's footprint counts
 │   │   ├── noise.py                 # NoiseRecord: a sensor's noise, a TimeRecord
 │   │   ├── recorded_signal.py       # RecordedSignal: replays a SignalRecord (a logged
 │   │   │                            #   control signal) on the signal bus
