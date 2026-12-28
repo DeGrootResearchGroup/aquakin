@@ -27,6 +27,7 @@ import warnings
 from collections.abc import Iterable, Mapping
 
 from aquakin.core.model import CompiledModel
+from aquakin.core.plausibility import warn_implausible
 from aquakin.core.temperature import ZERO_CELSIUS, refuse_temperature_on_other_scale
 from aquakin.integrate._common import default_atol as default_atol
 from aquakin.plant import addressing as _addressing
@@ -57,7 +58,7 @@ from aquakin.plant.errors import (
 from aquakin.plant.flow_setpoint import (
     parameter_owners,
 )
-from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.influent import InfluentSeries, influent_peaks
 from aquakin.plant.layout import (
     Connection,
     ParameterLayout,
@@ -261,6 +262,7 @@ class Plant:
         # a plant whose builder did not set them.
         self.influent_endpoint: str | None = None
         self.effluent_endpoint: str | None = None
+        self.design_flow: float | None = None  # what its pumps were sized for (design_flow.py)
         # "<model>.<param>" -> a builder's default in place of the model's (BSM1's set).
         self._parameter_defaults: dict[str, float] = {}
         self._misread_defaults: tuple = ()  # misread_constants.Misread of each such default
@@ -316,8 +318,7 @@ class Plant:
         # one invalidate() so a condition/topology mutator cannot clear one cache
         # and forget another (see aquakin.plant.solve_cache). A structure change
         # drops it with the other structure-derived state (_structure_changed).
-        # The ``_jit_cache`` / ``_steady_jit_cache`` properties below are thin
-        # views onto it.
+        # ``_jit_cache`` / ``_steady_jit_cache`` below are thin views onto it.
         self._solve_cache = SolveCache()
         self._params_unit_cache: tuple | None = None  # plant/engine.py
         # The plant this one is a solution's copy of (aquakin.plant.solved_plant).
@@ -454,6 +455,7 @@ class Plant:
         series.recheck()
         self._influents_added[name] = series
         put_influent(self, name, self._declared_time_unit)
+        warn_implausible(series.model, influent_peaks(series), f"influent '{name}'")
         if to is not None:
             translator = self._default_translator(
                 series.model,

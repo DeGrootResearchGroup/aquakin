@@ -354,7 +354,9 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   another biomass nitrogen content than BSM2's. The error then names the model
   parameter to set. Delete the setting afterwards.
 - **Flowsheets saved with this version** may not open in an earlier one. Keep a
-  copy of a file that someone still opens with 0.6.0.
+  copy of a file that someone still opens with 0.6.0. That includes a plant that knows
+  the flow it was designed for, such as BSM1: its file has the new entry
+  `design_flow:`, which 0.6.0 refuses. A file without it opens unchanged.
 - **Influent tables**: a header with an unknown or repeated column is refused.
   Rename or remove the column, or say what it is with `column_map=`. A unit aquakin
   cannot read, as in `Q [MGD]`, is refused too: give that column's unit with `units=`.
