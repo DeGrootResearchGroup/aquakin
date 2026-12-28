@@ -859,7 +859,8 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
     answer is right, but with every starting value moved by up to 1% it returned the failed
     digester from 3 of 30 starts, and with up to 20% from 13 of 30 (0.6.0: 2 and 16). And
     BSM1's closed loop with `asmn_n2o`, controlled on `NOx`, from its own start: effluent
-    ammonia 42.4 g N/m3, where the plant settles at 1.27.
+    ammonia 42.4 g N/m3, where the plant settles at 1.27. On its default loop it
+    does so from moved starts (7 of 40 at up to 20%; none of 6 at up to 1%).
   - Notice: no message. A group of organisms is at or near 0 in the state found.
   - Do: where the answer matters, compare the state with that of `run_to_steady_state()`,
     which follows the plant in time. Compare the states themselves: on the digester that run
