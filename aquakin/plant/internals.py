@@ -112,9 +112,17 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/design.py": frozenset({"_params_for_unit"}),
     # A unit's volume, read from the plant's parameter vector when it is one.
     "plant/sized.py": frozenset({"_coerce_params", "_params_for_unit"}),
+    # The solids a plant holds are read at each unit's own parameters (its volume).
+    "plant/solids_held.py": frozenset({"_params_for_unit"}),
     # The influent readers take an influent's offset and constants from its slots, padding
     # a kinetic-only vector as the solves do.
-    "plant/flow_setpoint.py": frozenset({"_coerce_params", "_parameter_layout"}),
+    "plant/flow_setpoint.py": frozenset(
+        {
+            "_coerce_params",
+            "_parameter_layout",
+            "_solve_cache",
+        }
+    ),
     # The dose-flow series reads a fixed dose's flow parameter from the unit's slice.
     "plant/dosing.py": frozenset({"_coerce_params", "_params_for_unit"}),
     # Identifiability pads a kinetic-only parameter vector as the solves do.

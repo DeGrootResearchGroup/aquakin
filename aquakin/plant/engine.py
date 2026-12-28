@@ -27,6 +27,7 @@ from aquakin.plant.streams import Stream
 from aquakin.plant.temperature import TEMPERATURE_KEY, with_own_temperature
 from aquakin.plant.translators import (
     apply_translator,
+    end_models,
     translated_scalars,
 )
 from aquakin.plant.unit_sweep import state_derivatives, unit_sweep
@@ -39,6 +40,7 @@ from aquakin.plant.units import (
     unit_as,
     unit_model,
 )
+from aquakin.plant.wiring import refuse_miswired
 
 
 def _params_for_unit(self, unit_name: str, params_full: jnp.ndarray) -> jnp.ndarray:
@@ -242,6 +244,7 @@ def outputs_at(
     dict
         ``{(unit_name, port_name): Stream}`` for every unit output.
     """
+    refuse_miswired(self)
     self._build_state_layout()
     self._build_parameter_layout()
     params_full = self.default_parameters() if params is None else self._coerce_params(params)
@@ -286,6 +289,7 @@ def derivative(
         ``dstate/dt``, shape ``(total_state_size,)`` -- the same layout as
         ``state``.
     """
+    refuse_miswired(self)
     self._build_state_layout()
     self._build_parameter_layout()
     params_full = self.default_parameters() if params is None else self._coerce_params(params)
@@ -394,6 +398,7 @@ def signals_at(
     dict
         ``{signal_name: scalar}`` for every published control signal.
     """
+    refuse_miswired(self)
     self._build_state_layout()
     self._build_parameter_layout()
     params_full = self.default_parameters() if params is None else self._coerce_params(params)
@@ -547,6 +552,7 @@ def _collect_inputs(
             digester_pH,
             params_full,
             self._parameter_layout.model_param_blocks,
+            end_models(self, conn),
         )
         inputs[conn.to_port] = replace(
             src, C=C, scalars=translated_scalars(conn.translator, src.scalars)

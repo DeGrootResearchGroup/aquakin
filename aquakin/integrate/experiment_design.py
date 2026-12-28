@@ -398,9 +398,9 @@ class ExperimentDesignResult:
     success : bool
         Whether the optimiser reported convergence.
     message : str
-        The optimiser's status message.
+        The optimizer's message on its last search, which starts at the design.
     n_iter : int
-        Optimiser iterations.
+        Optimizer iterations, of all the searches the design took.
     """
 
     experiments: list[Experiment]
@@ -950,7 +950,17 @@ def _slsqp_design(program, x0, logarithmic, sign, layout, window, max_iter, tol)
         The optimized design vector, clipped to ``[0, 1]``.
     res : scipy.optimize.OptimizeResult
         SLSQP's result of the last search, which started at the design or found it.
+        Its ``nit`` counts the iterations of every search.
     """
+    iterations = 0
+
+    def _count(_x):
+        nonlocal iterations
+        iterations += 1
+
+    def _done(x, res):
+        res.nit = iterations
+        return x, res
 
     def _search(start, scale):
         def _objective(x):
@@ -965,6 +975,7 @@ def _slsqp_design(program, x0, logarithmic, sign, layout, window, max_iter, tol)
             bounds=[(0.0, 1.0)] * len(x0),
             constraints=_window_constraints(layout, len(x0), window.span, window.gap),
             options={"maxiter": max_iter, "ftol": tol},
+            callback=_count,
         )
         return res.fun * scale if np.isfinite(res.fun) else np.inf, res
 
@@ -991,13 +1002,13 @@ def _slsqp_design(program, x0, logarithmic, sign, layout, window, max_iter, tol)
             cost, start = move
         stays = start is x
         if stays and (settled or not np.isfinite(least) or res.status == _ITERATION_LIMIT):
-            return x, res
+            return _done(x, res)
         least, res = _best_from(start, sign * cost)
         if not least <= cost:
             least, res.x = cost, start
         settled = least >= cost - worthwhile
         if stays and settled:
-            return np.clip(res.x, 0.0, 1.0), res
+            return _done(np.clip(res.x, 0.0, 1.0), res)
 
 
 def _designed_experiments(exps, n_base, tobs, C0s):

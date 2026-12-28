@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.plant import Aeration, CSTRUnit, Plant
 from aquakin.utils.composition import canonical_content
 from tests.helpers import dosed_tank_plant, single_cstr_plant
 
@@ -110,6 +111,38 @@ def test_integrated_inflow_is_the_closed_form(sbr_model):
     content = canonical_content(sbr_model, "COD", electron_acceptor_cod=False)
     assert mb["COD"].inflow == pytest.approx(10.0 * 1.0 * float(content[0]) * 50.0, rel=1e-12)
     assert abs(mb["COD"].relative_imbalance) < 1e-8
+
+
+def test_the_window_starts_at_the_first_saved_time(sbr_model):
+    """Saved from 20 of a solve that starts at 0, the balance is of the 30 s
+    between the first and the last saved time: 300 g of the 500 fed."""
+    plant = single_cstr_plant(sbr_model)
+    sol = plant.solve(t_span=(0.0, 50.0), t_eval=jnp.asarray([20.0, 35.0, 50.0]), balance=True)
+    mb = plant.mass_balance(sol, components=("COD",))
+    assert mb.window == (20.0, 50.0)
+    assert mb["COD"].inflow == pytest.approx(300.0, rel=1e-12)
+    assert abs(mb["COD"].relative_imbalance) < 1e-8
+
+
+def test_the_gas_stripped_in_the_solve_is_its_transfer_times_the_volume(asm1):
+    """A 100 m3 tank whose aeration strips ammonia at ``0.05 kLa``: the nitrogen
+    that leaves as gas with it is ``int 0.05 kLa [SNH] V dt`` g, integrated by
+    hand over 1601 saves, and the integrated balances close with it."""
+    plant = Plant("stripping", time_unit="d")
+    aeration = Aeration(kla=100.0, stripped={"SNH": 0.05})
+    plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}, aeration=aeration))
+    feed = asm1.influent({"SS": 60.0, "SNH": 40.0, "SALK": 7.0}, Q=200.0, base="zero")
+    plant.add_influent("feed", feed, to="tank.in")
+    t = jnp.linspace(0.0, 1.0, 1601)
+    sol = plant.solve(t_span=(0.0, 1.0), t_eval=t, balance=True)
+    mb = plant.mass_balance(sol, components=COMPONENTS)
+    # The trapezoid is off by 7.6e-6 here, and by four times that at half the saves.
+    ammonia = np.asarray(sol.C_named("tank", "SNH"))
+    stripped = float(np.trapezoid(0.05 * 100.0 * ammonia * 100.0, t))
+    assert mb.gas_detail["stripped_N"] == pytest.approx(stripped, rel=2e-5)
+    assert stripped > 0.1 * mb["N"].inflow
+    for q in COMPONENTS:
+        assert abs(mb[q].relative_imbalance) < 1e-6, q
 
 
 @pytest.mark.parametrize("feed", ["continuous", "batch"])

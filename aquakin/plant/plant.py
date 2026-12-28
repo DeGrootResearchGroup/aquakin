@@ -89,6 +89,7 @@ from aquakin.plant.solve_cache import (
     check_structure,
     plant_edited,
     put_influent,
+    refuse_impossible_settings,
     settle_structure,
     structure_changed,
 )
@@ -101,6 +102,7 @@ from aquakin.plant.temperature import (
     AlgebraicTemperature,
     TemperatureModel,
 )
+from aquakin.plant.temperature_check import refuse_unread_temperatures
 from aquakin.plant.translators import (
     IdentityTranslator,
     StateTranslator,
@@ -122,7 +124,7 @@ from aquakin.plant.units_check import (
     warn_unit_advisories,
 )
 from aquakin.plant.unlocated_switches import warn_unlocated_switches
-from aquakin.utils.units import check_time_unit, units_match
+from aquakin.utils.units import check_time_unit
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
 
@@ -529,7 +531,8 @@ class Plant:
         refuse_temperature_on_other_scale(celsius, "celsius", what="Plant.set_temperature's T")
         kelvin = float(celsius) + ZERO_CELSIUS
         targets: list[TemperatureSettable] = []
-        if units is None:
+        chosen = None if units is None else list(units)
+        if chosen is None:
             targets = [
                 u
                 for u in self.units.values()
@@ -537,13 +540,14 @@ class Plant:
                 and "T" in getattr(u.model, "conditions_required", ())
             ]
         else:
-            for name in units:
+            for name in chosen:
                 if name not in self.units:
                     raise UnknownUnitError(f"Unknown unit '{name}'.")
                 unit = self.units[name]
                 if not isinstance(unit, TemperatureSettable):
                     raise WiringError(f"Unit '{name}' does not support set_temperature.")
                 targets.append(unit)
+        refuse_unread_temperatures(self, chosen, f"set_temperature({celsius:g})")
         for unit in targets:
             unit.set_temperature(kelvin)
         # The compiled solves bake in the (now-changed) condition values, so they
@@ -707,31 +711,9 @@ class Plant:
         with a different species list, or with a species declared in other
         units, silently scrambles or rescales the stream. A different *instance*
         with the same species and units is accepted."""
-        for side, declared, actual in (
-            ("source", getattr(translator, "source_model", None), source_model),
-            ("target", getattr(translator, "target_model", None), target_model),
-        ):
-            if declared is None or actual is None or declared is actual:
-                continue
-            if list(declared.species) != list(actual.species):
-                raise WiringError(
-                    f"Connection {src_label} -> {dst_label}: the translator's "
-                    f"{side} model is '{declared.name}', but the {side} of this "
-                    f"connection uses model '{actual.name}' with a different "
-                    f"species list. Build the translator with the models it "
-                    f"connects."
-                )
-            for species in actual.species:
-                built = declared.species_units.get(species, "")
-                used = actual.species_units.get(species, "")
-                if units_match(built, used) is False:
-                    raise WiringError(
-                        f"Connection {src_label} -> {dst_label}: the translator "
-                        f"was built for a {side} model declaring '{species}' in "
-                        f"'{built}', but the {side} of this connection declares "
-                        f"it in '{used}'. Build the translator with the models it "
-                        f"connects."
-                    )
+        problem = _wiring.translator_mismatch(translator, source_model, target_model)
+        if problem:
+            raise WiringError(f"Connection {src_label} -> {dst_label}: {problem}")
 
     def _finalize_topology(self) -> None:
         """Compute the RHS evaluation order and the recycle (back-edge) set.
@@ -848,6 +830,7 @@ class Plant:
         fill_plant(self)
         _control_loops.refuse_lost_controller_edits(self)
         _unit_group.refuse_lost_group_edits(self)
+        refuse_impossible_settings(self)
 
     def _build_connection_index(self) -> None:
         """Group the connections by destination unit for the RHS hot paths

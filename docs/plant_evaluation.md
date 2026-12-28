@@ -70,7 +70,7 @@ for note in ev.notes:
 # effluent TN 41.6 g_N/m³, 162 kg_N/d
 # energy 2704 kWh/d, 0.68 kWh/m³
 # oxygen transferred 1538 kg O2/d
-# sludge 423 kg TSS/d, SRT 14.2 d
+# sludge 424 kg TSS/d, SRT 14.2 d
 # effluent TP: the model 'asm1' does not give it
 # pumping energy: no stream named ['internal_recycle']; counted as no flow
 ```
@@ -79,7 +79,7 @@ for note in ev.notes:
 %     assert f"{tn['mean']:.1f} {tn['load']:.0f}" == "41.6 162"
 %     assert f"{ev.energy['total']:.0f} {ev.energy['per_m3']:.2f}" == "2704 0.68"
 %     assert f"{ev.oxygen['transferred']:.0f}" == "1538"
-%     assert f"{ev.sludge['production']:.0f} {ev.sludge['SRT']:.1f}" == "423 14.2"
+%     assert f"{ev.sludge['production']:.0f} {ev.sludge['SRT']:.1f}" == "424 14.2"
 %     assert ev.notes == [
 %         "effluent TP: the model 'asm1' does not give it",
 %         "pumping energy: no stream named ['internal_recycle']; counted as no flow",
@@ -108,13 +108,24 @@ saved time to the next, so save an SBR several times within each aerated phase. 
 whose `Aeration` moves another species is left out, and a note names it.
 `ev.sludge` holds the sludge production, the sludge age, the hydraulic
 retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
-solids. A plant with digesters also gets their methane and heating
+solids. The sludge age counts the solids in the reactors and in each settler
+they feed; a thickener on the wasted sludge holds solids that have already left,
+so it is not counted. Nor is a settler fed only from beyond the wastage whose
+sludge returns to the reactors (a reaeration loop): the streams are not traced
+that far. A plant with digesters also gets their methane and heating
 (`ev.digester`), added up over all of them; `plant.digester_gas(sol,
 digester="name")` gives the biogas of one. A digester cooler than its feed needs
 no heating, and the heat it gives off is not credited. A plant with dosing units
 gets the carbon they add (`ev.dosing`).
 `indices=True` adds the benchmark EQI and OCI, which compare plants scored the
 same way.
+
+The sludge production is the benchmark's: the solids `wasted` plus
+`storage_change`, the rate at which the solids held in the plant grow over the
+evaluated time. The change is negative in a week of rain that washes solids out, and
+zero at a steady state, as for any solution of one saved time. For an SBR,
+evaluate whole cycles: over part of one, the solids of a fill or a decant count
+as stored.
 
 **The sludge age counts the sludge in the clarifier** as well as in the tanks, over
 the solids wasted and lost with the effluent. A `TakacsClarifier` with a deep
@@ -244,7 +255,14 @@ Each result gives the statistic the limit states (`value`), whether it was met
 and by what `margin` (negative when exceeded), the start of the worst period
 (`worst_start`), how many whole periods were counted and the fraction of the
 time the channel was over the limit. Periods are counted from the start of the
-window. A concentration whose mean is negative meets no limit, and the `notes`
+window, and each is averaged over its whole length, the solution drawn straight
+between saves; a note says when periods hold fewer than two saves, whose means
+are then mostly that line. Only what the stream discharges is judged: the times it does not flow
+(an SBR's outlet between decants, a bypass that is closed) are left out, and the
+time over a limit is a share of the time it flows. A limit on a stream that
+discharged nothing in the window is neither met nor exceeded: its `passed`,
+`value` and `margin` are `None`, a note says so, and `compliant` does not count
+it. A concentration whose mean is negative meets no limit, and the `notes`
 say so: the figure is wrong, often because
 [a feed leaves out its suspended solids](influents.md#suspended-solids-in-a-feed).
 
@@ -319,6 +337,11 @@ charges the footprint, so it needs the `grid_factor` too; what each price and fa
 [Greenhouse gases, cost and scenarios](plants.md#greenhouse-gases-cost-and-scenarios).
 `ev.as_dict()` gives the whole evaluation as plain data, with the unit of every
 figure under `units`, ready to write to a file or a table.
+
+The sludge in the cost is the `wasted` sludge, since a hauler charges for what
+leaves, while the OCI counts the benchmark's production, stored solids included.
+Over a period in which the plant gains or loses solids the two differ; at a
+steady state they agree.
 
 ## In a project: the `evaluate` study
 

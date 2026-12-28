@@ -1,5 +1,7 @@
 """Tests for the BSM2 Otterpohl–Freund primary clarifier."""
 
+import math
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -67,6 +69,56 @@ def test_removal_efficiency_matches_otterpohl(asm1):
     out = _outputs(unit, asm1, 21000.0, state)
     i = asm1.species_index["XI"]
     assert float(out["effluent"].C[i]) == pytest.approx(100.0 * (1 - n_x), rel=1e-6)
+
+
+def _removal(Q, volume=900.0, f_corr=0.65, f_X=0.85):
+    """The Otterpohl-Freund removal of particulate COD, as a share, written out
+    with BSM2's constants (as the open-source bsm2-python's primclar_bsm2.py
+    has them): the retention time in minutes, a COD removal in percent, over
+    the particulate share of the COD."""
+    minutes = 1440.0 * volume / (Q + 0.001)
+    n_cod = f_corr * (2.88 * f_X - 0.118) * (1.45 + 6.15 * math.log(minutes))
+    return min(max(n_cod / f_X, 0.0), 100.0) / 100.0
+
+
+@pytest.mark.parametrize(
+    ("Q", "settings"),
+    [
+        (21000.0, {}), (60000.0, {}), (900.0, {}),
+        (21000.0, {"f_corr": 0.5, "f_X": 0.7}),
+        (2.0e6, {}),  # under a minute: no removal, not a negative one
+        (1.0, {"f_corr": 1.0}),  # so long that all of it settles, not more
+    ],
+)
+def test_the_outlets_follow_the_removal_correlation(asm1, Q, settings):
+    """Every particulate leaves the effluent at ``1 - n_X`` of the tank and the
+    sludge with what was removed, in 0.7 % of the flow."""
+    unit = PrimaryClarifier(name="pc", model=asm1, volume=900.0, **settings)
+    unit.set_time_unit("d")
+    state = _state(asm1, {"XS": 200.0, "XI": 90.0, "SS": 60.0})
+    out = _outputs(unit, asm1, Q, state)
+    n_x = _removal(Q, **settings)
+    for species in ("XS", "XI"):
+        i, c = asm1.species_index[species], float(state[asm1.species_index[species]])
+        assert float(out["effluent"].C[i]) == pytest.approx((1.0 - n_x) * c, rel=1e-12, abs=0)
+        thickened = (1.0 - n_x + n_x / 0.007) * c
+        assert float(out["underflow"].C[i]) == pytest.approx(thickened, rel=1e-12)
+
+
+def test_the_tank_turns_over_at_its_flow_and_passes_the_feeds_temperature(asm1):
+    """9000 m3/d through 900 m3 moves the tank a tenth of the way per 0.01 d;
+    two feeds of 6000 at 10 C and 3000 at 16 C leave both outlets at 12 C."""
+    unit = PrimaryClarifier(name="pc", model=asm1, volume=900.0, input_port_names=["a", "b"])
+    state = _state(asm1, {"SS": 40.0})
+    feeds = {
+        name: Stream(Q=jnp.asarray(Q), C=_state(asm1, {"SS": 70.0}), model=asm1, scalars={"T": jnp.asarray(T)})
+        for name, Q, T in (("a", 6000.0, 283.15), ("b", 3000.0, 289.15))
+    }
+    rate = unit.rhs(jnp.asarray(0.0), state, feeds, jnp.zeros((0,)))
+    assert float(rate[asm1.species_index["SS"]]) == pytest.approx(300.0, rel=1e-12)
+    out = unit.compute_outputs(jnp.asarray(0.0), state, feeds, jnp.zeros((0,)))
+    for port in ("effluent", "underflow"):
+        assert float(out[port].scalars["T"]) == pytest.approx(285.15, rel=1e-12)
 
 
 def test_mixing_rhs_relaxes_to_inlet(asm1):

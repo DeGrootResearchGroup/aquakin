@@ -23,6 +23,7 @@ from aquakin.plant.bsm import direct_n2o_emission
 from aquakin.plant.cstr import CSTRUnit, aeration_transfer, delivered_kla
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.plant import Plant
+from aquakin.plant.results import PlantSolution
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "stripped_gas_model.yaml"
 
@@ -424,6 +425,28 @@ def test_direct_n2o_emission_estimates_gas_the_solve_did_not_strip(
     assert expected > 0.1
     got = direct_n2o_emission(plant, sol, kla_ratio=kla_ratio)
     assert got == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize("unit, per_g", [("g_N/m3", 1.0), ("kg_N/m3", 1e-3)])
+def test_an_estimated_emission_is_driven_by_the_excess_over_saturation(tmp_path, unit, per_g):
+    """At 0.5 g N/m3 over a saturation of 0.1, a ratio of 0.5 strips
+    ``0.5 kLa (0.5 - 0.1) V`` g N/d, whichever unit the model holds N2O in."""
+    path = tmp_path / "gas.yaml"
+    old = '{name: SN2O, units: "g_N/m3"'
+    text = FIXTURE.read_text()
+    assert old in text
+    path.write_text(text.replace(old, f'{{name: SN2O, units: "{unit}"'))
+    model = aquakin.load_model_from_file(path)
+    plant = _plant(model, Aeration(kla=KLA, stripped={"SN2O": (RATIO, 0.1 * per_g)}))
+    state = plant.initial_state().at[model.species_index["SN2O"]].set(0.5 * per_g)
+    held = PlantSolution(
+        t=jnp.asarray([0.0, 1.0]),
+        state=jnp.tile(state, (2, 1)),
+        plant=plant,
+        params=plant.default_parameters(),
+    )
+    expected = 0.5 * KLA * (0.5 - 0.1) * V * 1e-3
+    assert direct_n2o_emission(plant, held, kla_ratio=0.5) == pytest.approx(expected, rel=1e-12)
 
 
 def test_direct_n2o_emission_closed_loop_so2_equals_stripped_n(asm3_2step_n2o):

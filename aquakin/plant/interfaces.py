@@ -270,6 +270,15 @@ class _NitrogenReader:
         return _NitrogenContents(**values)
 
 
+def _nitrogen_problem(asm_model, adm_model, owner: str) -> str | None:
+    """What :class:`_NitrogenReader` refuses these models for, or ``None``."""
+    try:
+        _NitrogenReader(asm_model, adm_model, owner)
+    except ValueError as refused:
+        return str(refused)
+    return None
+
+
 def nitrogen_contents(kind: str, source: tuple, target: tuple) -> _NitrogenContents:
     """
     The nitrogen contents an interface reads from its connected models.
@@ -518,6 +527,10 @@ class ASM1toADM1:
         ut_SS = ut_SS + ut_SI  # leftover SI COD -> monosaccharides
         return inertS, ut_SS, ut_SND, ut_XND, ut_SNH
 
+    def models_problem(self, source_model, target_model) -> str | None:
+        """Why the interface cannot read these models' nitrogen contents."""
+        return _nitrogen_problem(source_model, target_model, "ASM1toADM1")
+
     def translate(self, C_source: jnp.ndarray, digester_pH=None) -> jnp.ndarray:
         """Map an ASM1 concentration vector to ADM1, with the models' default
         nitrogen contents (see :meth:`translate_with_parameters`)."""
@@ -695,6 +708,10 @@ class ADM1toASM1:
         if feed_T is not None:
             scalars["T"] = feed_T
         return scalars
+
+    def models_problem(self, source_model, target_model) -> str | None:
+        """Why the interface cannot read these models' nitrogen contents."""
+        return _nitrogen_problem(target_model, source_model, "ADM1toASM1")
 
     def translate(self, C_source: jnp.ndarray, digester_pH=None) -> jnp.ndarray:
         """Map an ADM1 concentration vector to ASM1, with the models' default

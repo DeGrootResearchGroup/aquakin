@@ -107,6 +107,7 @@ def copy_plant(plant: Plant, copy_unit: Callable) -> Plant:
     out._parameter_defaults = dict(plant._parameter_defaults)
     # Its own programs, patterns and verdicts.
     out._solve_cache = SolveCache()
+    out._solve_cache.accepted = dict(plant._solve_cache.accepted)
     out._colored = ColoredJacobianManager(out)
     out._recycle = RecycleResolver(out)
     out.__dict__.pop("_params_unit_cache", None)

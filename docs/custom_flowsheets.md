@@ -235,7 +235,7 @@ after `add_unit`, is refused, saying where to make it. But if a later plant take
 first, the edit is lost to the earlier one: use a tank per plant. Two more are not seen:
 
 - **A change inside a model, or an object of your own class,** that a unit holds.
-  Assign a changed copy of it to the unit instead: the next solve sees that.
+  Assign a changed copy instead: the next solve uses it, or refuses one a connection cannot read.
 - **A `params` or `y0` vector you keep across an edit** that adds or reorders
   units. Build it again (`plant.parameter_values`, `plant.state_from_named`).
 

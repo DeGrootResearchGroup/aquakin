@@ -173,6 +173,33 @@ def test_input_validation(decay_reactor, decay_params):
         aquakin.fisher_information(decay_reactor, _design(reactor=other), ["A_to_B.k"])
 
 
+def test_a_prior_on_one_parameter_adds_nothing_to_another(zero_order_pair):
+    """Of two estimated rates only ``k2`` has a prior, of standard deviation 2: it
+    adds ``1 / 2^2`` there and nothing to ``k1``, which the data see
+    ``sum t^2 / sigma^2`` of."""
+    _model, reactor = zero_order_pair
+    t_obs = np.linspace(1.0, 5.0, 9)
+    ex = Experiment(jnp.zeros(2), t_obs, sigma=10.0, observed_species=["B", "D"])
+    fim = aquakin.fisher_information(
+        reactor,
+        ex,
+        ["r1.k1", "r2.k2"],
+        params=jnp.asarray([1.3, 2.0]),
+        transforms={"r1.k1": "none", "r2.k2": "none"},
+        priors=aquakin.PriorConfig(extra={"r2.k2": (1.0, 2.0)}),
+    )
+    data = np.sum(t_obs**2) / 10.0**2
+    np.testing.assert_allclose(fim.matrix, np.diag([data, data + 0.25]), rtol=1e-8, atol=1e-10)
+
+
+def test_one_pool_that_is_not_positive_is_refused(zero_order_pair):
+    """A pool of zero has no logarithm to estimate, whatever the others are."""
+    _model, reactor = zero_order_pair
+    ex = Experiment(jnp.asarray([1.0, 0.0]), T_OBS, sigma=1.0, observed_species=["B"])
+    with pytest.raises(ValueError, match="must be positive in C0"):
+        aquakin.fisher_information(reactor, ex, ["r1.k1"], free_ic=FreeICConfig(["B", "D"]))
+
+
 def test_priors_on_fixed_parameters_are_ignored(zero_order_pair):
     """A prior on a parameter that is not estimated contributes nothing: the
     information about ``k1`` alone is the closed form ``sum t^2 / sigma^2``.

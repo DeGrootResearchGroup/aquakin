@@ -380,23 +380,133 @@ def _srt_ports(plant, effluent_port=None, waste_port=None):
     Unit-name matching (a ``settler`` / ``clarifier`` overflow, a clarifier
     underflow split, a dewatering cake) is only the fallback, so a custom plant
     whose primary clarifier happens to be named ``settler`` still resolves to
-    its recorded effluent. A recorded effluent that is a mixer outlet is a
-    combined final effluent (an influent bypass rejoining the clarified
-    stream), whose untreated bypass solids are not an activated-sludge loss, so
-    it is tried after the secondary-clarifier names.
+    its recorded effluent. The effluent found is then narrowed to the
+    activated-sludge effluent (:func:`activated_sludge_effluent`), leaving out
+    an influent bypass that rejoins it.
     """
     recorded = getattr(plant, "effluent_endpoint", None)
-    if recorded is None:
-        eff_candidates = _EFFLUENT_CANDIDATES
-    elif isinstance(plant.units.get(recorded.split(".", 1)[0]), MixerUnit):
-        eff_candidates = _EFFLUENT_CANDIDATES[:-1] + (recorded,) + _EFFLUENT_CANDIDATES[-1:]
-    else:
-        eff_candidates = (recorded,) + _EFFLUENT_CANDIDATES
+    eff_candidates = (
+        _EFFLUENT_CANDIDATES if recorded is None else (recorded,) + _EFFLUENT_CANDIDATES
+    )
     named_waste = getattr(plant, "named_streams", {}).get("wastage")
     w_candidates = _WASTE_CANDIDATES if named_waste is None else (named_waste,) + _WASTE_CANDIDATES
     eff_port = _pick_endpoint(plant, effluent_port, eff_candidates, "effluent")
+    if effluent_port is None:
+        eff_port = activated_sludge_effluent(plant, eff_port)
     w_port = _pick_endpoint(plant, waste_port, w_candidates, "wastage")
     return eff_port, w_port
+
+
+def activated_sludge_effluent(plant, effluent: str) -> str:
+    """The stream by which activated sludge leaves in a plant's effluent.
+
+    A final effluent that mixes streams (an influent bypass rejoining the
+    clarified stream, or parallel trains joined) is traced back through each
+    of its inlets: an inlet that reaches an activated-sludge reactor, or a
+    clarifier fed from one, is treated; one that reaches an influent or any
+    other unit with a state of its own (a primary clarifier, a storage tank)
+    is not. The mixer's outlet is the answer when every inlet is treated (the
+    joined trains), the one treated inlet when the others are not (the
+    bypass's solids are untreated influent, not lost sludge). A mixer whose
+    only inlet carrying activated sludge comes from another mixer that also
+    takes untreated flow (a final mixer after the bypass's) is answered by
+    that mixer.
+
+    Parameters
+    ----------
+    plant : Plant
+    effluent : str
+        The final effluent, ``"unit.port"``.
+
+    Returns
+    -------
+    str
+        The endpoint whose solids are the activated sludge the effluent
+        carries: ``effluent`` itself unless it is a mixer outlet with an
+        untreated inlet.
+
+    Raises
+    ------
+    ValueError
+        If the effluent mixes more than one treated stream with an untreated
+        one, which no single endpoint separates: name the effluent port.
+    """
+    unit_name = effluent.split(".", 1)[0]
+    if not isinstance(plant.units.get(unit_name), MixerUnit):
+        return effluent
+    reactors = set(plant.activated_sludge_reactors(require_volume=False))
+    inlets = [c for c in plant.connections if c.to_unit == unit_name]
+    treated = {c: _reaches_activated_sludge(plant, c, reactors, set()) for c in inlets}
+    if all(t is True for t in treated.values()):
+        return effluent
+    sources = [f"{c.from_unit}.{c.from_port}" for c, t in treated.items() if t is True]
+    if len(sources) == 1 and all(t is False for c, t in treated.items() if t is not True):
+        return sources[0]
+    # One inlet mixes both and the rest are untreated: when it comes from
+    # another mixer (the bypass's, ahead of this one), that mixer separates them.
+    mixed = [c for c, t in treated.items() if t is None]
+    if (
+        not sources
+        and len(mixed) == 1
+        and isinstance(plant.units.get(mixed[0].from_unit), MixerUnit)
+    ):
+        return activated_sludge_effluent(plant, f"{mixed[0].from_unit}.{mixed[0].from_port}")
+    raise ValueError(
+        f"the effluent {effluent!r} mixes activated sludge with untreated streams in a way "
+        "no single port separates; name the clarified effluent as effluent_port="
+    )
+
+
+def _reaches_activated_sludge(plant, conn, reactors, seen, wastage=None) -> bool | None:
+    """Whether the stream on ``conn`` comes from an activated-sludge reactor
+    (``True``), from untreated flow only (``False``), or from both (``None``):
+    traced back through stateless units (mixers, splitters, an ideal
+    clarifier) to the first unit with a state, or an influent. Sludge that
+    has passed the ``wastage`` endpoint (``"unit.port"``) has left the
+    system, so a stream drawn from it counts as untreated."""
+    source = conn.from_unit
+    if source is None or f"{source}.{conn.from_port}" == wastage:
+        return False
+    if source in reactors:
+        return True
+    unit = plant.units[source]
+    if unit.state_size > 0 and not isinstance(unit, SettledSolidsUnit):
+        return False
+    seen = seen | {source}
+    # A feed from a unit already on this path closes a loop of stateless
+    # units, which brings no flow of its own: it is left out.
+    feeds = {
+        _reaches_activated_sludge(plant, c, reactors, seen, wastage)
+        for c in plant.connections
+        if c.to_unit == source and c.from_unit not in seen
+    }
+    if feeds == {True}:
+        return True
+    if feeds <= {False}:
+        return False
+    return None
+
+
+def _activated_sludge_settlers(plant, reactors, wastage: str) -> dict[str, SettledSolidsUnit]:
+    """The settlers whose sludge blanket is part of the activated-sludge
+    inventory: every stateful :class:`SettledSolidsUnit` save one whose feed
+    reaches no activated-sludge reactor without first passing the ``wastage``
+    endpoint (a thickener on the wasted sludge, whose solids have already
+    left the system). A settler fed from both sides counts. Whether sludge
+    drawn beyond the wastage comes back to the reactors (a reaeration loop)
+    is not traced: a settler fed only from beyond it is left out."""
+    reactors = set(reactors)
+    return {
+        name: unit
+        for name, unit in plant.units.items()
+        if unit.state_size > 0
+        and isinstance(unit, SettledSolidsUnit)
+        and any(
+            _reaches_activated_sludge(plant, c, reactors, {name}, wastage) is not False
+            for c in plant.connections
+            if c.to_unit == name
+        )
+    }
 
 
 def _reactor_units(plant, explicit):
@@ -571,22 +681,19 @@ def sludge_metrics(
         X = solution.unit_state(name)[:, : model.n_species]
         reactor_solids = reactor_solids + reading(X, model, "TSS") * volumes[name]
 
+    eff_port, w_port = _srt_ports(plant, effluent_port, waste_port)
     clarifier_solids = jnp.zeros_like(t)
-    for name, unit in plant.units.items():
-        # Any stateful separator that can report its sludge blanket (the Takács
-        # clarifier); the stateless IdealClarifier holds ~0 inventory.
-        if isinstance(unit, SettledSolidsUnit) and unit.state_size > 0:
-            states = solution.unit_state(name)  # (n_t, state_size)
-            params_unit = plant._params_for_unit(name, params_full)
-            solids = jax.vmap(lambda s, u=unit, p=params_unit: u.solids_mass(s, p))(states)
-            clarifier_solids = clarifier_solids + solids
+    for name, unit in _activated_sludge_settlers(plant, reactors, w_port).items():
+        states = solution.unit_state(name)  # (n_t, state_size)
+        params_unit = plant._params_for_unit(name, params_full)
+        solids = jax.vmap(lambda s, u=unit, p=params_unit: u.solids_mass(s, p))(states)
+        clarifier_solids = clarifier_solids + solids
 
     system_solids = reactor_solids + clarifier_solids  # (n_t,) g
     inventory_mean = float(time_average(system_solids, t))  # g
     reactor_solids_mean = float(time_average(reactor_solids, t))  # g
 
     # ----- Solids leaving via wastage + effluent (g/d). -----
-    eff_port, w_port = _srt_ports(plant, effluent_port, waste_port)
     eff = plant.stream(solution, eff_port, params_full)
     waste = plant.stream(solution, w_port, params_full)
     # The flows are per the plant's clock; every rate below is per day.

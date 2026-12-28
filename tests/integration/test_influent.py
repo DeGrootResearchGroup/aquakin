@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from aquakin.plant.influent import (
+    InfluentSeries,
     _influent_from_text,
     _looks_like_header,
     _tokenize,
@@ -1079,3 +1080,15 @@ def test_a_title_padded_to_the_width_of_the_data_states_no_unit(asm1, tmp_path):
         read_influent_csv(path, asm1)
     path.write_text("time [h]" + "," * 14 + f"\n{row}\n")
     assert float(read_influent_csv(path, asm1).t[0]) == pytest.approx(1.0)
+
+
+def test_a_constant_influent_starts_from_the_base_asked_for(asm1):
+    """A species not named is absent by default, and at the model's own default
+    with ``base="defaults"``; the one named is at its value in both."""
+    default = np.array(asm1.default_concentrations())
+    i = asm1.species_index["SS"]
+    absent = InfluentSeries.constant(asm1, {"SS": 60.0}, Q=10.0).at(jnp.asarray(5.0))
+    based = InfluentSeries.constant(asm1, {"SS": 60.0}, Q=10.0, base="defaults").at(jnp.asarray(5.0))
+    default[i] = 60.0
+    np.testing.assert_array_equal(based.C, default)
+    np.testing.assert_array_equal(absent.C, np.where(np.arange(default.size) == i, 60.0, 0.0))
