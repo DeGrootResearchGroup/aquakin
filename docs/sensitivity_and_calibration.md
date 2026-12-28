@@ -177,11 +177,10 @@ as for `plant.solve`. Its tolerances and step settings are one
 - `sens_error_control=False` chooses the steps on the state's error alone. The
   sensitivity is still solved at every step, but its error is no longer bounded:
   use it for a screening run, or one that would otherwise be very long.
-- `param_scale=` gives the typical size of each `wrt` parameter, one value or one
-  per parameter: a sensitivity's absolute tolerance is the state's divided by it.
-  The default is the parameter's value, or 1 if that is exactly 0. Give it for one
-  close to 0 only because it is nearly switched off, whose sensitivity can otherwise
-  be far off without a warning. A reactor takes it in its `SensitivityConfig`.
+- `param_scale=` gives the typical size of each `wrt` parameter, one value or one per
+  parameter; the default is its value, or 1 if that is exactly 0. Give it for one close
+  to 0 only because it is nearly switched off: its sensitivity can otherwise be far
+  off without a warning. A reactor takes it in its `SensitivityConfig`.
 - `corrector="simultaneous"` (instead of the default `"staggered"`) solves the
   state and sensitivity together in a form you can differentiate again. It is
   much slower, and `sens_error_control=False` needs the default corrector.
