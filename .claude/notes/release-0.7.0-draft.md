@@ -1068,6 +1068,8 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
 
 ## Notes on the limits, for us
 
+- BSM1 on plain `asm1` at 15 °C: the owner kept the warning and the documented limit for 0.7.0
+  (28 December), knowing that 0.6.0 gave 1.90.
 - #2095 is out: #2185 cured it. #2070 is out: #2163 cured it (MM: exactly 0 for
   3000 d with the default solver, `order=5` and `forward_fast=True`).
 - Not run by MM: #2102's model that divides by a store; #2217 (UU ran it on
@@ -1117,7 +1119,8 @@ Texts by AB, who ran both faults and both ways round them (27 December).
    the release.
 2. #2081 item 1, #2145, #2075's code, #2098's refusal, #2100 step 2, QQ's
    `profile-limits-2` (c3392ee5, ready, cures two of the profile limits, needs full-ci), #2076 (#2193), #2217, #2224, #2225 (BSM2's default parameters: the owner chooses), #2226 (BSM2 against the published 364-day results), #2077's default with #2198.
-3. #2175, then the order agreed before: #2136, the rest of #1627 step 3, #2137, the rest
+3. Show the warnings of a run in the editor, `ParameterSetWarning` above all (#1900, #1960; the
+   owner, 28 December). Then #2175, then the order agreed before: #2136, the rest of #1627 step 3, #2137, the rest
    of #1985, #2135.
 
 Branches not to delete (the owner agreed): `keep-one-tss-reading-2019` (62e80d9b) and
