@@ -1,8 +1,8 @@
 # Draft release notes for 0.7.0
 
-Drafted 2026-12-26 and brought up to `main` #1966 on 28 December: 405 fragments, about
+Drafted 2026-12-26 and brought up to `main` f553b318 on 28 December: 405 fragments, about
 25,500 words, in about 6,600. It is a proposal for the owner to edit: nothing here is
-released, and `CHANGELOG.md` and the fragments are untouched. What merges after #1966
+released, and `CHANGELOG.md` and the fragments are untouched. What merges after it
 is listed under "Using this draft".
 
 **Version: 0.7.0.** It removes public settings and hooks, changes defaults and
@@ -795,11 +795,11 @@ release-prep branch, replace the generated section of `CHANGELOG.md` with the
 one above, set the date, and add the `[0.7.0]` compare link. Then compare
 `changelog.d/` with the fragments listed here for anything merged since.
 
-Merged after #1966, or still to merge, and so not in it yet. Take each entry from the
+Merged after #2228 (f553b318), or still to merge, and so not in it yet. Take each entry from the
 fragment that is in `main`:
 
-- ZZ's warnings (#1947, #1949, #1951) if there is time.
-- After #1966: #1980 and #2200.
+- ZZ's warnings, #2231 (`1887`, `1888`, `1889`), if it is green and cleared in the morning.
+- #2228 (#1980, #2200) is in `main` and has no entry: both faults came after 0.6.0.
 
 
 #2135 (derive the pattern instead of probing for it) is for after 0.7.0.
@@ -1093,25 +1093,6 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   28.13 ten times, 35.24 five times, 43.47 five times and 46.89 four times. On 0.6.0 13
   starts stopped with an error, 9 gave `success=False` and 2 `success=True` (25.64 and
   35.25). "Best" is the best found. Only E was run; the docs name `modified_E` too.
-
-## Limits to add only if their pull request misses the release
-
-Texts by AB, who ran both faults and both ways round them (27 December).
-
-- **#1980, an edited value can have no effect in the editor's Model tab.** New since 0.6.0,
-  which had no parameter sets.
-  - Who: anyone who edits a parameter that the flowsheet's published parameter set gives.
-    A new BSM1 project uses such a set, for 19 constants.
-  - Notice: the save dialog says which edited values will not be used.
-  - Do: add the value to the model's entry in `flowsheet.yaml`, for example
-    `parameters: {muH: 5.0}` under `models: asm1_bsm1:`. It goes on top of the set.
-- **#2200, a changed unit in the Model tab can leave a flowsheet that does not load.** New
-  since 0.6.0.
-  - Who: anyone who gives a parameter of the set a unit of another size (`g_COD/m3` to
-    `kg_COD/m3`, or `1/d` to `1/h`).
-  - Notice: an error on loading that names the parameter and says that its value is outside
-    its bounds.
-  - Do: put the old unit back in the project's `models/<name>.yaml`.
 
 ## First for the next version
 
