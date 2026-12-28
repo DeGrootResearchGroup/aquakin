@@ -349,7 +349,7 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
             what=f"TakacsClarifier '{self.name}': particulate species",
         )
         if self.tss_factors is None:
-            self._own_tss_factors()
+            self.tss_factors = self._own_tss_factors()
         self._part_tss_factors = [self.tss_factors.get(sp, 1.0) for sp in self.particulate_species]
         self._unconverted_tss: list = []
         if self.settling_params == _BSM1_TAKACS_DEFAULTS and not self.tss_factors_per_model_unit:
@@ -377,13 +377,13 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
         ]
         self._n_sol = len(self._soluble_indices)
 
-    def _own_tss_factors(self) -> None:
+    def _own_tss_factors(self) -> dict[str, float]:
         """The model's own TSS, for a settler given no factors."""
         try:
             weights = tss_weights(self.model)
         except ValueError:  # a model with no TSS: every listed solid counts alike
             weights = dict.fromkeys(self.particulate_species, 1.0)
-        self.tss_factors = {s: weights.get(s, 0.0) for s in self.particulate_species}
+        return {s: weights.get(s, 0.0) for s in self.particulate_species}
 
     def _equal_solids_per_tss(self) -> np.ndarray:
         """Per-species concentration share per unit TSS when defaults hold no solids."""
