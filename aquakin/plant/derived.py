@@ -22,6 +22,7 @@ import functools
 import hashlib
 import inspect
 import types
+import warnings
 from collections import deque
 from collections.abc import Callable
 from typing import Any, TypeVar
@@ -267,6 +268,55 @@ def fields_snapshot(unit) -> object:
         Equal to the snapshot of a unit with the same settings.
     """
     return snapshot(settings(unit))
+
+
+def builds_from_settings(unit: Any) -> bool:
+    """Whether ``unit``'s constructor can be called with its :func:`settings` alone.
+
+    Not for a unit that is not a dataclass, a subclass with a constructor of its
+    own, or one that takes an ``InitVar`` with no default, which it does not keep.
+    """
+    if not dataclasses.is_dataclass(unit):
+        return False
+    given = {f.name for f in dataclasses.fields(unit) if f.init}
+    taken = inspect.signature(type(unit)).parameters
+    needed = {n for n, p in taken.items() if p.default is p.empty}
+    return needed <= given <= taken.keys()
+
+
+def check_constructible(unit: Any, changes: Callable[[], dict] = dict) -> None:
+    """Refuse settings ``unit``'s constructor refuses, by building it with them.
+
+    A setting assigned on a unit, or given as a plant parameter, skips the checks
+    the constructor makes. This makes them again: it builds a copy, which is
+    dropped. A unit that cannot be built from its settings
+    (:func:`builds_from_settings`) is not checked.
+
+    Parameters
+    ----------
+    unit : Any
+        The unit, with its settings as they now are. It is not changed.
+    changes : callable, optional
+        Gives the settings to check in place of the unit's own, by field name; a
+        setting object it builds is checked by its own constructor.
+
+    Raises
+    ------
+    ValueError
+        With the constructor's message, and the unit's name when it lacks it.
+    """
+    name = unit.name
+    if not builds_from_settings(unit):
+        return
+    try:
+        # Concrete also when the caller is inside a traced solve.
+        with jax.ensure_compile_time_eval(), warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the unit itself warned, or will when it is read
+            dataclasses.replace(unit, **changes())  # type: ignore[type-var]  # an instance, not a class
+    except ValueError as exc:
+        if type(exc) is not ValueError or name in str(exc):
+            raise
+        raise ValueError(f"unit '{name}': {exc}") from exc
 
 
 def public_attributes(unit) -> dict:

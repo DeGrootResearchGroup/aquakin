@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -193,6 +194,13 @@ class RatioSplitter(_SplitterBase):
                 f"which would leave port '{last}' a negative flow."
             )
 
+    def check_setting_alone(self, name: str, value: float) -> None:
+        """Refuse a fraction outside ``[0, 1]``. Within it the others can give way."""
+        if not 0.0 <= value <= 1.0:
+            raise ValueError(
+                f"RatioSplitter '{self.name}' fraction '{name}' must be in [0, 1]; got {value}."
+            )
+
     def _ratios(self, params) -> dict[str, jnp.ndarray]:
         """Each port's fraction at the unit's parameter vector ``params`` (its own
         when ``None``). The last port's is its given fraction less the others'
@@ -315,6 +323,12 @@ class SetpointSplitter(_SplitterBase, NamedConstantsUnit):
     def _setpoint_values(self) -> dict[str, float | str]:
         """The per-port setpoint flows, keyed by output port."""
         return dict(self.output_port_flows)
+
+    def settings_at(self, values: Mapping[str, float]) -> dict[str, object]:
+        """The pumps' flows put in ``output_port_flows``, with the unit's own settings."""
+        flows = {p: q for p, q in values.items() if p in self.output_port_flows}
+        changed = {"output_port_flows": {**self.output_port_flows, **flows}} if flows else {}
+        return {**super().settings_at(values), **changed}
 
     @property
     def output_ports(self) -> list[str]:

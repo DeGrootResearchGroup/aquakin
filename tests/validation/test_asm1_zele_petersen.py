@@ -39,7 +39,8 @@ Four inputs are not published or need a choice, stated here rather than tuned:
   S_I - SNH, XND = TKN - i_NXI X_I - SKN. Where SND comes out negative (a
   sample whose ammonium exceeds its soluble Kjeldahl nitrogen estimate: 41 of
   the 72) it is set to zero and XND takes the difference, so each sample keeps
-  its measured TKN.
+  its measured TKN. XND itself comes out negative in one sample (-0.86 g N/m3) and
+  is set to zero, which moves the effluent by 0.4 % of a peak at most (rounded).
 - **i_NXI** is 3 % during the rain and 1 % after (p. 29), applied to the
   influent split only, as the authors did.
 - **The tracer test** (Fig. 4) gives the mean residence time, 2.6 h, but not
@@ -184,6 +185,9 @@ def characterize_influent() -> Influent:
     # eq. (16), written as the TKN balance (13) so that a clipped SND keeps the
     # sample's TKN: identical to TKN - i_NXI X_I - SKN wherever SND >= 0.
     xnd = tkn - i_nxi * xi - ref.I_NSI * si - snh - snd
+    # One sample (t = 5.25 d) measured nearly all of its TKN as ammonium, and leaves
+    # -0.86 g N/m3 of XND: 0.05 % of the campaign's XND load, set to 0.
+    xnd = np.maximum(xnd, 0.0)
     C = {"SI": si, "SS": ss, "XI": xi, "XS": xs, "SNH": snh, "SND": snd, "XND": xnd}
     return Influent(t=t, C=C, clipped=clipped)
 
