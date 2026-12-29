@@ -326,6 +326,7 @@ _PTC_SHRINK = 0.2  # least factor on dt after an accepted step
 _PTC_RETRY = (0.1, 0.5)  # least and largest factor on dt after a rejected one
 _PTC_DT_MIN = 1e-14  # floor so a rejected dt cannot underflow to zero
 _PTC_REFINE = 2  # Newton steps taken from a converged state
+_PTC_LARGEST_FALL = 0.95  # share of its value a clamped state may lose in a step
 #: The pseudo-time term of a state is kept at least this many times its
 #: Jacobian diagonal where that is positive (a growing population), so the
 #: step's diagonal stays positive and the step follows the growth instead of
@@ -376,6 +377,12 @@ def _euler_step(carry, problem: _PTCProblem):
     state is held and ``dt`` cut. The next ``dt`` follows from the error, which is of
     second order in ``dt``.
 
+    A positive state that is clamped at zero falls by at most ``_PTC_LARGEST_FALL`` of
+    its value in a step, each on its own, so that one near zero does not hold the others.
+    Taken to exactly zero, a species such as the oxygen of an anaerobic tank, whose rates
+    turn on a small half-saturation, sees no uptake in the next step, comes back, and
+    alternates for ever.
+
     The time term ``1/dt`` of a growing state is held at least ``_PTC_GROWTH_GUARD``
     times its positive Jacobian diagonal ``J_ii`` (its growth rate). Below that the
     step's diagonal turns negative and the step reverses the growth, which lands on the
@@ -397,7 +404,11 @@ def _euler_step(carry, problem: _PTCProblem):
     y, Fy, dt, r, k = carry
     J = problem.jac(y)
     A = jnp.diag(jnp.maximum(1.0 / dt, _PTC_GROWTH_GUARD * jnp.diagonal(J))) - J
-    y_trial = clamp_nonneg(y + problem.solve(A, Fy), problem.nonneg)
+    dy = problem.solve(A, Fy)
+    if problem.nonneg is not None:
+        falls = problem.nonneg & (y > 0.0)
+        dy = jnp.where(falls, jnp.maximum(dy, -_PTC_LARGEST_FALL * y), dy)
+    y_trial = clamp_nonneg(y + dy, problem.nonneg)
     F_trial = problem.F(y_trial)
     size = jnp.maximum(jnp.maximum(jnp.abs(y), jnp.abs(y_trial)), problem.scale_floor)
     local = problem.solve(A, 0.5 * (F_trial - Fy)) / size

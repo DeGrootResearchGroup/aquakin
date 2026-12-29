@@ -1055,16 +1055,16 @@ def test_ptc_retries_a_step_that_overshoots():
     np.testing.assert_allclose(np.asarray(res.state), [1.0], atol=1e-8)
 
 
-def test_ptc_clamps_one_state_without_holding_the_others():
+def test_ptc_limits_one_states_fall_without_holding_the_others():
     # A state driven hard below zero must not throttle the rest of the step (issue #627).
     # State 0 sits at 1e-6 with a constant sink, state 1 relaxes to its root 2. State 0
-    # is clamped at zero, and state 1 gets there all the same.
+    # loses at most 95 % of its value per step, and state 1 gets there all the same.
     def rhs(y, p):
         return jnp.array([-1.0 + 0.0 * y[0], 2.0 - y[1]])
 
     y, _, k, converged = ptc_forward(rhs, None, jnp.array([1e-6, 1.0]), max_iter=40, scale_floor=1.0)
     assert int(k) == 40 and not bool(converged)  # state 0's rate never vanishes
-    assert float(y[0]) == 0.0
+    assert 0.0 <= float(y[0]) < 1e-20
     np.testing.assert_allclose(float(y[1]), 2.0, rtol=1e-6)
 
 
