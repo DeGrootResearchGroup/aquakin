@@ -11,6 +11,7 @@ measured channels, the mass balance) reads it through
 
 from __future__ import annotations
 
+import math
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -169,11 +170,12 @@ def _content_unit(content, species_unit: str, parameter_units: dict[str, str]):
     try:
         factor = conversion_factor_from(dimension, expected)
     except ValueError:
-        if _molar_mass_form(tree, dimension, expected):
+        number = _number_of(tree)
+        if number is not None and _is_per_mole(dimension, expected):
             issue = _molar_mass_issue(dimension, expected)
-            # A molar mass multiplies a content in mol/g: one a number divides
-            # (``C_su / 12``, ``12 * C_su / 1000``) is not in grams.
-            if issue is not None or not _divided_by_a_number(tree):
+            # No molar mass is below 1 g/mol, so with a content in mol/g numbers
+            # that come to less (``C_su / 12``, ``0.012 * C_su``) give no grams.
+            if issue is not None or not 0.0 < number < 1.0:
                 return 1.0, issue
         return 1.0, f"whose unit is {dimension}, where {expected} is expected"
     return (1.0 if factor is None else float(factor)), None
@@ -184,13 +186,9 @@ def _per_mole(expected: str) -> str:
     return "mol/g" if expected == "g/g" else "mol/mol"
 
 
-def _molar_mass_form(tree, dimension, expected: str) -> bool:
-    """Whether ``tree`` is the molar-mass form: numbers times a content per
-    mole of the measure (``12 * C_su`` with ``C_su`` in ``kmol/kg``, or
-    ``12 * C_su / 1000``), whose number is a molar mass."""
-    numbers: list = []
-    if not (_numbers_and_parameters(tree, numbers) and numbers):
-        return False
+def _is_per_mole(dimension, expected: str) -> bool:
+    """Whether ``dimension`` is a content per mole of the measure (``kmol/kg``),
+    which a molar mass, a number with no unit, turns into the ``expected`` one."""
     try:
         conversion_factor_from(dimension, _per_mole(expected))
     except ValueError:
@@ -223,27 +221,33 @@ def _molar_mass_issue(dimension, expected: str) -> str | None:
     )
 
 
-def _numbers_and_parameters(tree, numbers: list) -> bool:
-    """Whether ``tree`` multiplies and divides numbers and parameters only;
-    the numbers met are appended to ``numbers``."""
-    if isinstance(tree, ConstantNode):
-        numbers.append(tree)
-        return True
-    if isinstance(tree, ParamNode):
-        return True
-    if isinstance(tree, (MultiplyNode, DivideNode)):
-        return all(_numbers_and_parameters(c, numbers) for c in tree.children())
-    return False
+def _number_of(tree) -> float | None:
+    """What the numbers of a product or quotient of numbers and parameters come
+    to (``12 * C_su / 1000`` gives 0.012).
 
+    Returns
+    -------
+    float or None
+        ``None`` when ``tree`` holds no number, is no such product, or divides
+        by zero.
+    """
+    numbers: list[float] = []
 
-def _divided_by_a_number(tree) -> bool:
-    """Whether a product or quotient of numbers and parameters has a number in a divisor."""
-    if isinstance(tree, DivideNode):
-        _, divisor = tree.children()
-        numbers: list = []
-        if _numbers_and_parameters(divisor, numbers) and numbers:
+    def collect(node, power: int) -> bool:
+        if isinstance(node, ConstantNode):
+            value = float(node.value)
+            if power < 0 and value == 0.0:
+                return False
+            numbers.append(value**power)
             return True
-    return any(_divided_by_a_number(c) for c in tree.children())
+        if isinstance(node, MultiplyNode):
+            return all(collect(c, power) for c in node.children())
+        if isinstance(node, DivideNode):
+            over, under = node.children()
+            return collect(over, power) and collect(under, -power)
+        return isinstance(node, ParamNode)
+
+    return math.prod(numbers) if collect(tree, 1) and numbers else None
 
 
 def compile_declared_composition(

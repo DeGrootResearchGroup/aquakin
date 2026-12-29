@@ -489,6 +489,54 @@ def test_a_content_in_mol_per_gram_divided_by_a_number_warns(tmp_path, content):
     assert canonical_content(model, "N")[model.species_index["X"]] < 0.6  # read as written: right is 84
 
 
+@pytest.mark.parametrize(
+    ("content", "read", "warns"),
+    [
+        ("14 * i_N", 84.0, False),
+        ("14 * i_N / Y", 84.0, False),  # a yield, say: a parameter's value is not judged
+        ("14000 * i_N / 1000", 84.0, False),
+        ("i_N / 14", 0.006 / 14e-3, True),
+        ("1 / 14 * i_N", 0.006 / 14e-3, True),
+        ("14 * i_N / 1000", 0.084, True),
+        ("14 * (i_N / 1000)", 0.084, True),
+        ("0.001 * 14 * i_N", 0.084, True),
+        ("14 * 0.001 * i_N", 0.084, True),
+        ("i_N * 14 * 0.001", 0.084, True),
+        ("0.014 * i_N", 0.084, True),
+        ("i_N / (1000 / 14)", 0.084, True),
+    ],
+)
+def test_numbers_below_any_molar_mass_warn_with_a_content_in_mol_per_gram(
+    tmp_path, content, read, warns
+):
+    """0.006 mol N per g COD is 0.084 g N, 84 per kg of the biomass, with a molar
+    mass of 14 g/mol. Every content is read as written; numbers that come to less
+    than 1 g/mol, below hydrogen, cannot be a molar mass, however they are
+    spelled (#2145)."""
+    import warnings
+
+    text = _CONTENT_UNITS_MODEL.format(value=0.006, unit="mol_N/g_COD", content=content).replace(
+        "parameters:\n", 'parameters:\n  Y: {value: 1.0, units: "-"}\n'
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        model = aquakin.load_model_from_file(write_yaml(tmp_path, text))
+    found = [str(w.message) for w in caught if issubclass(w.category, aquakin.ModelFileWarning)]
+    assert len(found) == warns
+    if warns:
+        assert "whose unit is N.mol/COD.g, where g/g is expected" in found[0]
+    assert canonical_content(model, "N")[model.species_index["X"]] == pytest.approx(read, rel=1e-12)
+
+
+@pytest.mark.parametrize("content", ["14 * i_N / 0", "i_N * Y"])
+def test_a_content_per_mole_with_no_usable_number_warns(content):
+    """A division by zero, and a content with no molar mass at all."""
+    from aquakin.core.declared_composition import content_unit_issue
+
+    units = {"i_N": "mol_N/g_COD", "Y": "-"}
+    assert "where g/g is expected" in content_unit_issue(content, "kg_COD/m3", units)
+
+
 def test_a_molar_mass_given_as_a_parameter_in_grams_per_mole_converts(tmp_path):
     """The way out the warning names: ``M * i_N`` with ``M`` in g/mol and
     ``i_N`` in mmol/g is converted by its declared units, with no warning, to
