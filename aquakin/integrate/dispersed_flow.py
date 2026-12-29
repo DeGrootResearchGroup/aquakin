@@ -811,6 +811,10 @@ class _AxialFlowReactor(
         is differentiable with respect to ``params``, the dispersion, the
         inlet and the condition fields through the implicit function theorem.
 
+        Nothing here checks that the profile found is the one the reactor reaches from
+        ``guess``: one with an organism washed out can be found where a long
+        :meth:`solve` keeps it (:meth:`aquakin.Plant.steady_state` checks for that).
+
         Parameters
         ----------
         inlet : array-like or mapping, optional

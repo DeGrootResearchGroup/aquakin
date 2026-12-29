@@ -97,6 +97,19 @@ def test_transfer_of_each_declared_gas_equals_the_hand_calculation(plantwide_cor
     assert set(unit.stripped_gases) == set(PUBLISHED)
 
 
+def test_a_site_above_sea_level_lowers_every_gases_saturation(plantwide_core):
+    """At 0.8 of sea-level pressure each gas is driven toward 0.8 of its
+    saturation, oxygen toward 0.8 of ``do_sat``."""
+    unit = _tank(plantwide_core, pressure_factor=0.8)
+    C = jnp.zeros(plantwide_core.n_species)
+    inlet = Stream(Q=jnp.asarray(10.0), C=C, model=plantwide_core)
+    term = np.asarray(unit.aeration_term(C, {"inlet": inlet}, plantwide_core.default_parameters(), None))
+    idx = plantwide_core.species_index
+    for sp in PUBLISHED:
+        assert term[idx[sp]] == pytest.approx(0.8 * _hand_transfer(sp, 0.0), rel=1e-9)
+    assert term[idx["SO2"]] == pytest.approx(KLA * 0.8 * 8.0, rel=1e-12)
+
+
 def _single_tank_plant(core, feed, conditions, aeration):
     plant = Plant("aerated", time_unit="d")
     plant.add_unit(

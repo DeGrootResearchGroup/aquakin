@@ -23,6 +23,7 @@ from aquakin.plant import (
 )
 from aquakin.plant.bsm import bsm2_asm1_model, build_bsm1, build_bsm1_closed_loop
 from aquakin.plant.misread_constants import misread_constants, warn_misread_constants
+from aquakin.plant.spec import check_spec
 
 FEED = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
         "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}  # fmt: skip
@@ -287,6 +288,22 @@ def test_a_set_tank_temperature_warns_where_a_solve_starts():
     (warning,) = _temperature_warnings(lambda: _short(plant))
     assert "tank5 are set to run at 15 °C" in str(warning.message)
     assert warning.filename == __file__
+
+
+@pytest.mark.parametrize("settings", [{"T": 288.15}, {"conditions": {"T": 288.15}}], ids=["influent", "tanks"])
+def test_the_check_says_before_a_run_what_the_run_would_warn_of(settings):
+    """``Plant.check`` and, of the flowsheet as saved, ``check_spec`` give the solve's
+    message. It is a warning: the plant is still sound."""
+    plant = _plant("asm1", **settings)
+    (warning,) = _temperature_warnings(lambda: _short(plant))
+    checked = plant.check()
+    assert checked.ok and checked.warnings == [str(warning.message)]
+    assert str(warning.message) in check_spec(plant.to_spec())["warnings"]
+
+
+@pytest.mark.parametrize("route, T", [("asm1", None), *((r, 288.15) for r in AT_15)])
+def test_the_check_says_nothing_where_the_constants_are_read_right(route, T):
+    assert _plant(route, T=T).check().warnings == []
 
 
 def test_a_run_given_constants_of_its_own_is_judged_by_those():

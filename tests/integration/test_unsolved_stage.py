@@ -105,10 +105,10 @@ def test_the_lean_solve_returns_on_time_too(refed, ks):
     assert float(sol.state[-1, 0]) == pytest.approx(RIGHT, rel=1e-3)
 
 
-def _stage(limit):
+def _stage(limit, rounding=0.0):
     """Solve ``x = 1`` from 0 with a factorization 1e8 times too large."""
     lu = jax.scipy.linalg.lu_factor(jnp.array([[1e8]]))
-    return forward_solve._stage_solve(lambda x: x - 1.0, jnp.zeros(1), lu, forward_solve._StageTest(jnp.ones(1), limit))
+    return forward_solve._stage_solve(lambda x: x - 1.0, jnp.zeros(1), lu, forward_solve._StageTest(jnp.ones(1), limit, rounding))
 
 
 def test_a_small_correction_of_an_unsolved_equation_fails_the_stage():
@@ -122,6 +122,25 @@ def test_a_small_correction_of_an_unsolved_equation_fails_the_stage():
 def test_a_residual_within_its_limit_does_not_hold_a_stage():
     _, _, converged, iterations = _stage(limit=jnp.full(1, 2.0))
     assert bool(converged) and int(iterations) == 1
+
+
+def test_a_correction_that_is_only_rounding_does_not_hold_a_stage():
+    """The residual of two fast opposite rates is the rounding of their difference: large,
+    and no correction reduces it, but the one it asks for is lost in the state's own
+    rounding. A solve of a reversible reaction at 1e14 per day stopped on it."""
+    _, _, converged, iterations = _stage(limit=jnp.full(1, 1e-3), rounding=jnp.full(1, 1e-7))
+    assert bool(converged) and int(iterations) == 1
+
+
+@pytest.mark.parametrize("correction, held", [(1e-9, True), (1e-16, False)])
+def test_the_default_solver_counts_a_residual_only_above_rounding(correction, held):
+    """The same rule in the default solver's stage iteration. Over a step of 0.1 d a residual
+    of 1, as large as the one before it, would move the state of 10 by far more than its
+    tolerance; it holds the stage where its correction moves the state visibly."""
+    chord = build_implicit_solver(1e-6, 1e-6).root_finder
+    one = jnp.ones(1)
+    args = (jnp.asarray(1), 0.4, None, lambda slope, dt: slope * dt, 0.0, 10.0 * one, None, 0.1)
+    assert bool(chord._held(one, 10.0 * correction * one, one, args)) is held
 
 
 class _CostlyTerm(diffrax.ODETerm):

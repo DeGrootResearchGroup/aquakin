@@ -100,7 +100,9 @@ be in g/m3. A shipped composition
 for such a model sets the TSS state with `with_lumped_tss`, never by hand. TSS
 from a weight vector is `tss_concentration(C, tss_vec)`; the Q-weighted multi-inlet
 feed is `mixed_feed(inputs, names)` and the total inflow `total_flow(...)` (the
-flow siblings of `mixed_scalars`, in `plant/streams.py`); and the ideal secondary
+flow siblings of `mixed_scalars`, in `plant/streams.py`), and a full tank dilutes with
+`feed_dilution(...)`, never with the mixed concentration, whose derivative by a closed
+inflow is wrong (a bounded flow is `at_least` or `within`, not `jnp.maximum` or `jnp.clip`, which halve the derivative on the bound); and the ideal secondary
 clarifier's fixed-capture-fraction partition is `split_by_capture(...)`, which
 sends an outlet's share to the other when that outlet has no flow (an outflow
 without flow cannot carry mass). The
