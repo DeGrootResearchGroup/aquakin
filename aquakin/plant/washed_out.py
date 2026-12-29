@@ -53,10 +53,9 @@ def washed_out(plant: Plant, start: Any, state: Any) -> list[LostOrganism]:
 
     A unit has lost an organism when its largest concentration there is below
     :data:`~aquakin.core.populations.WASHED_OUT_FRACTION` of its largest in ``start``,
-    over every state entry that is its concentration: a tank's liquid, a biofilm's
-    layers, a settler's layers held by species. Units are read one by one, so that one
-    of two digesters or parallel tanks is not hidden by the other. Only units where
-    reactions run are read
+    over every state entry that is its concentration (a tank's liquid, a biofilm's
+    layers). Units are read one by one, so that one of two digesters or parallel tanks
+    is not hidden by the other. Only units where reactions run are read
     (:class:`~aquakin.plant.units.ReactionBalanceUnit`): elsewhere, as in a primary
     clarifier, organisms only pass through, and go when their feed holds none.
 
