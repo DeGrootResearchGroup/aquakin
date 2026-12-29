@@ -523,7 +523,7 @@ jobs:
           retention-days: 3
 
   integration:
-    name: integration tests (py${{ matrix.python-version }} shard ${{ matrix.group }}/6)
+    name: integration tests (py${{ matrix.python-version }} shard ${{ matrix.group }}/9)
     # Same triggers as `unit` (see there).
     if: >-
       github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
@@ -542,7 +542,7 @@ jobs:
         # oldest supported Python runs these tests nightly (`nightly.yml`), and
         # 3.12 and 3.15 run `unit` and `ui` here (see `unit`).
         python-version: ["3.14"]
-        group: [1, 2, 3, 4, 5, 6]
+        group: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v7
 
@@ -594,7 +594,7 @@ jobs:
         run: >-
           pytest tests/integration -m "$FAST_MARKERS" -v -rs -n 2
           -o faulthandler_timeout=120
-          --splits 6 --group ${{ matrix.group }}
+          --splits 9 --group ${{ matrix.group }}
           --durations-path "$RUNNER_TEMP/count-split-not-durations.json"
           --cov --cov-report=xml
           --durations=15 --timeout=600 --timeout-method=thread
@@ -1623,7 +1623,7 @@ jobs:
       || (github.event_name == 'pull_request' && github.event.action == 'labeled'
           && github.event.label.name == 'refresh-durations')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
@@ -1632,22 +1632,31 @@ jobs:
             select: tests/unit
             workers: 4
           - name: integration-1
-            select: tests/integration --splits 6 --group 1
+            select: tests/integration --splits 9 --group 1
             workers: 2
           - name: integration-2
-            select: tests/integration --splits 6 --group 2
+            select: tests/integration --splits 9 --group 2
             workers: 2
           - name: integration-3
-            select: tests/integration --splits 6 --group 3
+            select: tests/integration --splits 9 --group 3
             workers: 2
           - name: integration-4
-            select: tests/integration --splits 6 --group 4
+            select: tests/integration --splits 9 --group 4
             workers: 2
           - name: integration-5
-            select: tests/integration --splits 6 --group 5
+            select: tests/integration --splits 9 --group 5
             workers: 2
           - name: integration-6
-            select: tests/integration --splits 6 --group 6
+            select: tests/integration --splits 9 --group 6
+            workers: 2
+          - name: integration-7
+            select: tests/integration --splits 9 --group 7
+            workers: 2
+          - name: integration-8
+            select: tests/integration --splits 9 --group 8
+            workers: 2
+          - name: integration-9
+            select: tests/integration --splits 9 --group 9
             workers: 2
     steps:
       - uses: actions/checkout@v7
@@ -1670,7 +1679,7 @@ jobs:
         # Same selection as the fast gate (`$FAST_MARKERS`); the slow/validation
         # tests are recorded by `refresh-durations` under their own shards'
         # configuration.
-        timeout-minutes: 37
+        timeout-minutes: 57
         run: >-
           pytest ${{ matrix.select }} -m "$FAST_MARKERS" -q -n ${{ matrix.workers }}
           --store-durations --durations-path durations-${{ matrix.name }}.json

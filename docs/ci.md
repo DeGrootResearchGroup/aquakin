@@ -185,12 +185,16 @@ nor concentrating it in a few files makes the whole suite fast.
     container one job took 252 s against 214 s for the slower of the two
     shards, so it finishes a little later but takes 40 % less runner time and
     one install fewer, and it stays well inside the integration shards' time.
-  - **`integration`**: `tests/integration`, `--splits 6` at `-n 2`, **sharded
-    for memory, not speed**, and **even by count on
+  - **`integration`**: `tests/integration`, `--splits 9` at `-n 2`, **sharded
+    for memory first**, and **even by count on
     purpose**. The run step points `--durations-path` at a file that does not
     exist, so the count split holds whatever `.test_durations` records. A
     worker's memory follows the number of solves it compiles, not their wall
     time, and a duration split could pile many quick solves into one shard.
+    There were six shards until shard 2 was stopped by a time limit in three
+    different jobs in three days, with no test failing (#2189). From the times of
+    the run of 8468643c, nine shards take the longest from 19 to 13 min of tests,
+    and more than nine gains nothing: the slow tests sit together in the order.
     The workers take tests one at a time (xdist's default `--dist load`).
     `--dist loadscope`, which keeps a module on one worker so its module
     fixtures are built once, was measured and not adopted: on Python 3.14
@@ -236,7 +240,7 @@ nor concentrating it in a few files makes the whole suite fast.
     full shard and trip the memory watchdog (below) with no assertion failing.
     This happened on several PRs in a row.
 
-  The integration set is now its own 6 shards, and **every worker drops its
+  The integration set is now its own shards, and **every worker drops its
   compiled programs after each test module** (`tests/jit_maps.py`, the
   module-scoped autouse fixture in `tests/conftest.py`) and has glibc return
   the freed heap (`malloc_trim`; glibc otherwise keeps it, and a worker's
@@ -382,7 +386,7 @@ nor concentrating it in a few files makes the whole suite fast.
   runs with the weekly slow/validation refresh (`refresh-durations`, Mondays,
   or a manual `workflow_dispatch`). It uses the same
   selection and workers as the fast jobs (nothing splits by them: `unit` is
-  one job and the integration shards split by count), and its results are merged into the
+  one job and the integration shards split by count, in the same nine), and its results are merged into the
   same `.test_durations` by `commit-durations`. That job then runs
   `scripts/check_fast_tier_budget.py` on the fresh times: it fails (after the
   refresh PR is opened, so the refresh is never held up) on a fast-tier test
@@ -797,7 +801,8 @@ the command each caller runs.
 **Nightly checks (`.github/workflows/nightly.yml`).** The integration and slow
 tiers on the oldest supported Python, 3.12, every night at 05:13 UTC and on
 demand; CI runs them on 3.14. The selection, workers and timeouts are CI's,
-without coverage, which CI measures on 3.14. The slow tier has a fixed 12 shards
+without coverage, which CI measures on 3.14. The integration tier has CI's nine
+shards. The slow tier has a fixed 12 shards
 here, with 57 min each (with 8, one took 46 min). A failed
 shard keeps its log, and a final job reports them all to the issue labelled
 `nightly-oldest-python`, which the next clean night closes. Nightly rather than
