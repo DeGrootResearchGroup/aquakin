@@ -250,7 +250,8 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
     def held_water(self, state: jnp.ndarray, inputs: dict[str, Stream], params):
         """The liquid volume held (m³) and the inflow stored, the bypass left out."""
         V = state[self.model.n_species]
-        return jnp.maximum(V, _EPS_V), self._flow_split(V, inputs[self.input_port].Q, params).stored
+        flows = self._flow_split(V, inputs[self.input_port].Q, params)
+        return self._mixed_volume(V, params), flows.stored
 
     def held_shares(self, state: jnp.ndarray, inputs: dict[str, Stream], params) -> dict:
         """The part of the bypass that the tank held: what a level above full
@@ -275,6 +276,11 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         )
         V0 = jnp.asarray([self.initial_fraction * float(self.volume)])
         return jnp.concatenate([C0, V0])
+
+    def _mixed_volume(self, V: jnp.ndarray, params) -> jnp.ndarray:
+        """The water (m³) the feed mixes with: the level, at least
+        :data:`_MIXING_FLOOR` of the tank."""
+        return jnp.maximum(V, _MIXING_FLOOR * self._size("volume", params))
 
     def _release_request(self, V: jnp.ndarray, params=None) -> jnp.ndarray:
         """The requested release flow: fixed, or the level-control law, at the
@@ -360,7 +366,6 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         C_tank = state[: self.model.n_species]
         V = state[-1]
         flows = self._flow_split(V, s_in.Q, params)
-        V_mixed = jnp.maximum(V, _MIXING_FLOOR * self._size("volume", params))
-        dC = flows.stored / V_mixed * (s_in.C - C_tank)
+        dC = flows.stored / self._mixed_volume(V, params) * (s_in.C - C_tank)
         dV = jnp.reshape(flows.rise, (1,))
         return jnp.concatenate([dC, dV])
