@@ -263,11 +263,11 @@ Both methods report and stop on `residual`, the scaled residual
 `max_i |dy_i/dt| / max(|y_i|, scale_floor)`, with the same default `tol`.
 
 **`steady_state()` can find another steady state than the one the plant would
-reach**, with the nitrifiers washed out or a digester soured, and `converged` is still
-`True`: it is a true steady state. BSM1's closed loop with `asmn_n2o` and a digester
-fed acetate do so at or near their usual start; BSM2 did from starts moved by up to
-50%, not 20%. When it matters, above all with nitrifiers or a digester, compare the
-organisms in `state` with those of `run_to_steady_state()`, not the `converged` flags.
+reach**, with `converged` `True`, since it is a true one. If an organism `y0` held is lost, it
+runs the plant forward to check (seconds to minutes) and gives a `WashedOutWarning` unless
+that run loses it too; `check_washout=False` skips this. Not checked, so compare with a long
+solve: a model without a `populations:` block, a state wrong in some other way, a call under
+`jit` or `grad`, and the steady states of `BiofilmReactor` and the dispersed-flow reactors.
 
 `criterion="norm"` (the norm of `dy/dt`) stops sooner, but not at steady
 state: on BSM1, at day 36 with effluent SNH 1.82 g N/m³ rather than 1.73.
