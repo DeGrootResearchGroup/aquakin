@@ -8,6 +8,7 @@ correction is tiny while the stage equation is off by as much as the net supply,
 test of the correction alone kept ``A`` at zero past ``t = 60``, with no message.
 """
 
+import diffrax
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -15,6 +16,7 @@ import pytest
 
 import aquakin
 from aquakin.integrate import forward_solve
+from aquakin.integrate._solver import build_implicit_solver
 from aquakin.plant import CSTRUnit, InfluentSeries, Plant
 
 END, ONSET, RIGHT = 100.0, 60.0, 80.0
@@ -120,3 +122,30 @@ def test_a_small_correction_of_an_unsolved_equation_fails_the_stage():
 def test_a_residual_within_its_limit_does_not_hold_a_stage():
     _, _, converged, iterations = _stage(limit=jnp.full(1, 2.0))
     assert bool(converged) and int(iterations) == 1
+
+
+class _CostlyTerm(diffrax.ODETerm):
+    """A term diffrax takes to be expensive, for which it poses the stage equation in the
+    increment ``k = f(y) dt`` instead of the slope ``f(y)``."""
+
+    def is_vf_expensive(self, t0, t1, y, args):
+        return True
+
+
+@pytest.mark.parametrize("term, ks", [(diffrax.ODETerm, 1e-11), (_CostlyTerm, 1e-5)])
+def test_both_forms_of_the_stage_equation_and_a_state_in_parts(term, ks):
+    """The same substrate as a state of two arrays, one for the clock. No solve of the
+    package poses the equation in the increment; for the smaller ``ks`` that form runs out
+    of steps, with or without the test of the residual."""
+
+    def rhs(t, y, args):
+        a, clock = y
+        supply = 1.0 + 0.1 * jnp.maximum(clock - 50.0, 0.0)
+        held = jnp.maximum(a, 0.0)
+        return supply - 2.0 * held / (ks + held), jnp.ones(1)
+
+    controller = diffrax.PIDController(rtol=1e-4, atol=1e-3)
+    sol = diffrax.diffeqsolve(
+        term(rhs), build_implicit_solver(1e-4, 1e-3, order=3), 0.0, END, 0.01, (jnp.zeros(1), jnp.zeros(1)),
+        stepsize_controller=controller, max_steps=20_000)
+    assert float(sol.ys[0][-1, 0]) == pytest.approx(RIGHT, rel=1e-3)
