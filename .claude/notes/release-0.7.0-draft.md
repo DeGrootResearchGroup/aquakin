@@ -1,5 +1,9 @@
 # Draft release notes for 0.7.0
 
+**Released on 28 December 2026** as `v0.7.0` (fc4eb93e; #2236). The published text is the
+`[0.7.0]` section of `CHANGELOG.md`; this file is kept for its lists: the limits, and what
+comes first in the next version.
+
 Drafted 2026-12-26 and brought up to `main` with #2231 on 28 December: 407 fragments, about
 25,500 words, in about 7,900. It is a proposal for the owner to edit: nothing here is
 released, and `CHANGELOG.md` and the fragments are untouched. What merges after it
