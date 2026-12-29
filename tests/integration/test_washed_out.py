@@ -188,6 +188,17 @@ def test_a_true_washout_is_silent(tank, asm1):
         assert _check(tank, asm1, lambda run=run: run) == []
 
 
+@pytest.mark.parametrize("settled, said", [
+    (True, "the plant settles with A (XB_A), so it does not reach the state returned"),
+    (False, "still held A (XB_A) after 50 d, though it had not settled"),
+])
+def test_an_organism_the_plant_keeps_is_named(tank, asm1, settled, said):
+    """Heterotrophs, which neither state loses, are not."""
+    run = SteadyStateResult(state=_state(tank, asm1, 80.0), converged=settled, time=50.0)
+    (warned,) = _check(tank, asm1, lambda: run)
+    assert said in str(warned.message) and "XB_H" not in str(warned.message)
+
+
 def test_a_forward_run_that_fails_is_reported(tank, asm1):
     def fails():
         raise StepBudgetError("out of steps")
