@@ -36,6 +36,8 @@ import lineax as lx
 import numpy as np
 import optimistix as optx
 
+from aquakin.integrate.exact_zeros import ExactZeros
+
 #: Most iterations of one stage. Each costs one right-hand side and one
 #: back-substitution, far less than a Jacobian.
 MAX_ITERATIONS = 7
@@ -258,7 +260,8 @@ def _implicit(residual, root):
     def tangent(linear, b):
         # Dense and exact, as diffrax's is. A colouring that missed an entry
         # would only slow an iteration, but here it would bias the derivative.
-        return jnp.linalg.solve(jax.jacfwd(linear)(jnp.zeros_like(b)), b)
+        matrix = lx.MatrixLinearOperator(jax.jacfwd(linear)(jnp.zeros_like(b)))
+        return lx.linear_solve(matrix, b, ExactZeros()).value
 
     return lax.custom_root(residual, root, lambda _, k: k, tangent)
 

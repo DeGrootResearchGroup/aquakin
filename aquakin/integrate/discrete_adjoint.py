@@ -76,6 +76,7 @@ from aquakin.integrate._common import (
     build_step_controller,
     validate_t_eval,
 )
+from aquakin.integrate._config import LOW_MEMORY_NOT_REUSE
 from aquakin.integrate._solver import (
     StepRecorder,
     check_solve_result,
@@ -887,11 +888,7 @@ def _esdirk_problem(rhs, y0, t_span, options: _EsdirkOptions):
             f"{type(solver).__name__} is not one. Use low_memory=False."
         )
     if options.low_memory and isinstance(solver, ReusedJacobianKvaerno3):
-        raise ValueError(
-            "adjoint_low_memory=True (low_memory=True) replays each step from its "
-            "start, which reuse_jacobian=True does not allow: a step also depends on "
-            "the Jacobian kept from earlier ones. Drop one of the two."
-        )
+        raise ValueError(LOW_MEMORY_NOT_REUSE)
     forward = _ForwardSolve(
         primal,
         _recording_step_start(solver) if options.low_memory else solver,

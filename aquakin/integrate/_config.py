@@ -362,6 +362,12 @@ PERSISTENT_NEWTON_REACTOR_SETTINGS = (
 PERSISTENT_NEWTON_PLANT_INTEGRATOR = "integrator=aquakin.IntegratorConfig(persistent_newton=True)"
 #: What follows them, for a solve that runs with the setting they exclude.
 PERSISTENT_NOT_REUSE = "(in place of reuse_jacobian=True, if that is set)"
+#: Why a solve that keeps its Jacobian cannot have the low-memory adjoint.
+LOW_MEMORY_NOT_REUSE = (
+    "adjoint_low_memory=True (low_memory=True) replays each step from its "
+    "start, which reuse_jacobian=True does not allow: a step also depends on "
+    "the Jacobian kept from earlier ones. Drop one of the two."
+)
 #: The reverse-mode setting that differentiates *through* the solve (the JAX
 #: adjoint, which a ``dtmax`` cap applies to), as opposed to the stable method.
 THROUGH_SOLVE_DIFF = 'diff=aquakin.DifferentiationConfig(method="through_solve")'
@@ -468,6 +474,12 @@ class SolverSettings:
     same name, so a settings value always holds the tolerances its reactor
     runs with.
 
+    Raises
+    ------
+    ValueError
+        If ``integrator`` sets ``reuse_jacobian`` and ``diff`` the
+        low-memory stable adjoint.
+
     Examples
     --------
     >>> settings = aquakin.SolverSettings(
@@ -484,6 +496,9 @@ class SolverSettings:
         rtol, atol = self.integrator.tolerances(self.rtol, self.atol)
         object.__setattr__(self, "rtol", rtol)
         object.__setattr__(self, "atol", atol)
+        stable = self.diff.gradient_backend() == "stable_adjoint" and not self.diff.forms_jacfwd()
+        if stable and self.diff.adjoint_low_memory and self.integrator.reuse_jacobian:
+            raise ValueError(LOW_MEMORY_NOT_REUSE)
 
 
 # --- AD-mode helpers (hide the diffrax adjoint plumbing) ---------------------

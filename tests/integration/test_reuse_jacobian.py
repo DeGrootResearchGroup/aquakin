@@ -274,6 +274,15 @@ def test_the_low_memory_adjoint_refuses_it(make_cstr_plant):
         jax.grad(lambda k: _tank_end(plant, k, integrator=REUSE, diff=diff))(0.1)
 
 
+def test_reactor_settings_refuse_the_low_memory_adjoint():
+    """A reactor's ``solve`` never reads ``adjoint_low_memory``, so nothing after
+    this would refuse the pair. A derivative through the solve ignores it."""
+    with pytest.raises(ValueError, match=r"does not allow.*Drop one of the two"):
+        SolverSettings(integrator=REUSE, diff=DifferentiationConfig(adjoint_low_memory=True))
+    through = DifferentiationConfig(method="through_solve", adjoint_low_memory=True)
+    assert SolverSettings(integrator=REUSE, diff=through).diff is through
+
+
 def test_a_reactors_solve_sensitivity_refuses_it(simple_model, uniform_conditions):
     reactor = _reactor(simple_model, uniform_conditions)
     with pytest.raises(ValueError, match="solve_sensitivity cannot reuse the Jacobian"):
