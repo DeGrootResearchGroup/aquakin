@@ -57,7 +57,7 @@ if TYPE_CHECKING:  # pragma: no cover
 # The least volume the feed mixes with, as a fraction of ``Vmax``. A tank that starts
 # empty takes up its feed's concentrations at ``Q_in/V``, which has no bound as ``V``
 # rises from 0: at a floor near zero no step can follow the first inflow. At this
-# one the tank misses less than 1e-6 of the mass it holds once a third full.
+# one the tank misses less than 1e-6 of the mass it holds once half full.
 _MIXING_FLOOR = 1e-6
 
 #: The level band, as a fraction of a holding volume, over which a release pump
@@ -179,7 +179,13 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         Release pump capacity (m³/d); caps the controlled release. Default
         unbounded.
     initial_fraction : float, optional
-        Initial liquid volume as a fraction of ``volume`` (default 0.5).
+        Initial liquid volume as a fraction of ``volume`` (default 0.5). A tank
+        that starts empty reports its ``initial_concentrations`` until water has
+        come in: the feed mixes with at least a millionth of ``volume``, so with
+        ``V`` held the tank is still ``volume / (2.7e6 V)`` of the way from the
+        feed's concentrations to the initial ones. Given 60 g/m³ and fed 100, a
+        1000 m³ tank is 16 % short of its feed at 0.9 L, 0.1 % at 127 L and
+        0.0015 % at 10 m³. The volume is not affected.
     full_fraction, empty_fraction : float, optional
         Upper / lower safety levels as fractions of ``volume`` (defaults 0.9 /
         0.1) at which the bypass engages / the release falls to the inflow (over

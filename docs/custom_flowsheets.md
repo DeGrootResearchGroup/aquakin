@@ -303,7 +303,7 @@ Every one documents its settings in the [API reference](api.md).
 | `PrimaryClarifier` | a primary clarifier with a flow-dependent removal correlation |
 | `IdealThickener` | an ideal solids separator: thickener or dewatering |
 | `MixerUnit`, `RatioSplitter`, `SetpointSplitter`, `ThresholdSplitter` | joining and splitting streams |
-| `StorageTank`, `HydraulicDelayUnit` | variable-volume storage with an overflow bypass, and a first-order hydraulic lag |
+| `StorageTank`, `HydraulicDelayUnit` | variable-volume storage with an overflow bypass (one that starts empty reports its initial concentrations until about 0.01 % of its volume has come in), and a first-order hydraulic lag |
 | `DosingUnit` | inline chemical dosing of a `Reagent` (fixed, feedback-controlled, or read from a signal) |
 | `UVUnit`, `ChlorineContactUnit` | disinfection |
 | `PIController` | a proportional-integral controller with anti-windup |
