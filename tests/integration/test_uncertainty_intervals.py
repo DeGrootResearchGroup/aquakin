@@ -347,6 +347,41 @@ def test_parameters_that_cancel_in_what_is_measured_are_unseen(chain, method):
         assert prof.delta == pytest.approx(_one_output_threshold(5, 1))
 
 
+def _precise_fit(chain, observed, free, **options):
+    """A fit of the chain's own solution, with each output off by a noise of its own."""
+    solution = chain.solve(chain.model.default_concentrations(), (0.0, float(CHAIN_T[-1])), CHAIN_T)
+    wobble = np.array([1.0, -1.5, 1.0, 0.5, -1.0])
+    obs = [np.asarray(solution.C_named(s)) + size * np.roll(wobble, i) for i, (s, size) in enumerate(observed.items())]
+    return aquakin.calibrate(
+        chain, chain.model.default_concentrations(), np.column_stack(obs), CHAIN_T, free,
+        observed_species=list(observed), laplace=LaplaceConfig(method="gauss_newton"),
+        transforms=dict.fromkeys(free, "positive_log"), **{**ESTIMATE, **options},
+    )  # fmt: skip
+
+
+def test_precise_data_leave_an_unseen_parameter_its_prior(chain):
+    """The data see nothing of k3, and are so precise that what its prior says of it is
+    little beside them. Its standard deviation is the prior's all the same."""
+    prior = aquakin.PriorConfig(use_model=False, extra={"k3": (0.2, 0.2)})
+    fit = _precise_fit(chain, {"A": 1e-7}, ["k1", "k3"], priors=prior)
+    assert fit.params_named_std["k3"] == pytest.approx(0.2, rel=1e-6)
+    assert fit.degrees_of_freedom["k1"] == pytest.approx(4.0)
+
+
+def test_a_precise_output_does_not_hide_what_a_noisy_one_sees(chain):
+    """Only B sees k2, with much more noise than A has. A fixes k1, so the standard
+    deviation of k2 is the one of a fit of B in k2 alone, in closed form."""
+    fit = _precise_fit(chain, {"A": 2e-8, "B": 0.8}, ["k1", "k2"])
+
+    def b(k2):
+        return 0.1 / (k2 - 0.1) * (np.exp(-0.1 * CHAIN_T) - np.exp(-k2 * CHAIN_T))
+
+    k2 = fit.params_named["k2"]
+    slope = (b(k2 + 1e-6) - b(k2 - 1e-6)) / 2e-6
+    noise_b = float(fit.sigma_estimate[1]) * np.sqrt(5.0 / 4.0)
+    assert fit.params_named_std["k2"] == pytest.approx(noise_b / np.linalg.norm(slope), rel=1e-3)
+
+
 def test_an_unseen_parameter_changes_nothing_with_several_outputs(chain):
     """A and B do not depend on k3, but changing it changes the solver's steps, which
     finite differences of the solve would take for an effect."""

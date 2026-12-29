@@ -340,7 +340,7 @@ def _residual_jacobian(
 
 
 #: A quantity is unseen when changing it by its own size changes the observed outputs by
-#: less than this part of them, and by less than the noise. The solver is not that
+#: less than this part of every one, and by less than the noise. The solver is not that
 #: accurate, and a quantity that cancels in what is measured leaves round-off (about
 #: 1e-17), not an exact zero.
 _NO_EFFECT = 1e-7
@@ -348,6 +348,9 @@ _NO_EFFECT = 1e-7
 
 def _unseen(problem: _CalibrationProblem, theta, sigma_hat, information) -> np.ndarray:
     """Which coordinates of ``theta`` the data do not see.
+
+    One with a prior of its own is never among them: what the prior says of it is not
+    to be dropped, and round-off beside that does no harm.
 
     Parameters
     ----------
@@ -358,7 +361,8 @@ def _unseen(problem: _CalibrationProblem, theta, sigma_hat, information) -> np.n
     sigma_hat : np.ndarray
         The noise level of each output.
     information : np.ndarray
-        The diagonal of the information (or Hessian) on the leading coordinates.
+        The diagonal of the information (or Hessian) on the leading coordinates, of all
+        outputs together.
 
     Returns
     -------
@@ -368,12 +372,25 @@ def _unseen(problem: _CalibrationProblem, theta, sigma_hat, information) -> np.n
     for times, _tspan, _loss, residual in problem.dataset_static:
         minus_y = np.asarray(residual(jnp.zeros((times.shape[0], problem.n_observed))))
         observed += np.sum(minus_y.reshape(-1, problem.n_observed) ** 2, axis=0)
-    with np.errstate(divide="ignore"):
-        whole = float(np.sum(observed / np.asarray(sigma_hat, dtype=float) ** 2))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        relative = np.nan_to_num(observed / np.asarray(sigma_hat, dtype=float) ** 2)
+    # The effect is known over all outputs only, so the limit is that of the output with
+    # the most noise: a precise one beside it must not raise it. Data smaller than their
+    # noise count as large as it, and data fitted exactly have next to no noise, so there
+    # the noise is the smaller limit.
+    limit = min(_NO_EFFECT**2 * max(float(np.min(relative)), 1.0), 1.0)
     size = _fd_steps(problem, theta[: problem.n_rate], int(theta.shape[0]), 1.0)
-    # Data fitted exactly have next to no noise, so there the noise is the smaller limit.
     effect = np.abs(information) * size[: len(information)] ** 2
-    return effect <= min(_NO_EFFECT**2 * whole, 1.0)
+    return (effect <= limit) & ~_has_own_prior(problem, len(information))
+
+
+def _has_own_prior(problem: _CalibrationProblem, n: int) -> np.ndarray:
+    """Which of the leading ``n`` fitted coordinates (rates, then pools) have a prior."""
+    rates = np.asarray(problem.prior_mask) != 0 if problem.has_priors else False
+    pools = bool(problem.m_ic and problem.ic_prior_log_std)
+    held = np.full(max(n, problem.n_rate), pools)
+    held[: problem.n_rate] = rates
+    return held[:n]
 
 
 def _fd_residual_jacobian(
