@@ -17,11 +17,13 @@ import aquakin
 from aquakin import OptimizerConfig
 from aquakin.plant import (
     CSTRUnit,
+    IdealClarifier,
     IFASUnit,
     Plant,
     PrimaryClarifier,
     RatioSplitter,
     SetpointSplitter,
+    TakacsClarifier,
     ThresholdSplitter,
 )
 from aquakin.plant.digester import ADM1DigesterUnit
@@ -32,6 +34,8 @@ from aquakin.plant.streams import Stream
 
 CORE = Path(__file__).parents[2] / "examples" / "plantwide" / "models" / "plantwide_core.yaml"
 TWO = ["in", "side"]
+PUMPS = ("underflow_Q", "overflow_Q", "q", "a", "waste_flow", "output_flow", "output_flow_bias")
+LAYERS = {"area": 1500.0, "height": 4.0}
 T20, T35 = {"T": 293.15}, {"T": 308.15}
 
 TANKS = {
@@ -91,6 +95,8 @@ def test_a_closed_feed_of_a_plant_has_the_derivative_of_one_barely_open(asm1):
 
 
 SPLITTERS = {
+    "clarifier": lambda m: IdealClarifier("u", m, underflow_Q=0.0, particulate_species=[],
+                                             overflow_port="a", underflow_port="b"),
     "pump": lambda m: SetpointSplitter("u", m, {"a": 0.0}, "b"),
     "threshold": lambda m: ThresholdSplitter("u", m, 0.0, "a", "b"),
 }
@@ -101,16 +107,16 @@ def test_a_splitter_with_nothing_to_split_keeps_the_flow_derivative(kind, simple
     """A closed feed is a tie of the flow and its bound: each outlet has the derivative
     it has at a feed barely open, not half of it, and the two rules agree."""
     unit = SPLITTERS[kind](simple_model)
-    params = jnp.asarray(unit.flow_param_defaults(), dtype=float)
+    params = jnp.concatenate([simple_model.default_parameters(), jnp.asarray(unit.flow_param_defaults())])
     C = simple_model.default_concentrations()
 
     def material(Q):
-        feed = {"in": Stream(Q=Q, C=C, model=simple_model)}
+        feed = {unit.input_ports[0]: Stream(Q=Q, C=C, model=simple_model)}
         out = unit.compute_outputs(jnp.asarray(0.0), None, feed, params)
         return jnp.stack([out["a"].Q, out["b"].Q])
 
     def flows(Q):
-        out = unit.flow_outputs({"in": Q}, params)
+        out = unit.flow_outputs({unit.input_ports[0]: Q}, params)
         return jnp.stack([out["a"], out["b"]])
 
     open_feed = np.asarray(jax.jacfwd(material)(1e-6))
@@ -140,3 +146,58 @@ def test_a_fit_that_starts_at_a_flow_of_zero_leaves_it(simple_model):
     )
     fitted = [float(fit.params[plant.parameter_index(n)]) for n in names]
     assert fitted == pytest.approx([0.4, 0.1], abs=1e-4)
+
+
+CLOSED_PUMPS = {
+    "clarifier underflow": lambda m, Q: IdealClarifier("u", m, underflow_Q=Q),
+    "clarifier overflow": lambda m, Q: IdealClarifier("u", m, overflow_Q=Q),
+    "clarifier expression": lambda m, Q: IdealClarifier("u", m, underflow_Q="q*(1 + 0*t)", constants={"q": Q}),
+    "takacs underflow": lambda m, Q: TakacsClarifier("u", m, underflow_Q=Q, **LAYERS),
+    "splitter pump": lambda m, Q: SetpointSplitter("u", m, {"a": Q}, "b"),
+    "mbr waste": lambda m, Q: MBRUnit("u", m, 100.0, waste_flow=Q, conditions=T20),
+    "storage release": lambda m, Q: StorageTank("u", m, volume=100.0, output_flow=Q),
+    "storage level control": lambda m, Q: StorageTank(
+        "u", m, volume=100.0, output_flow=1.0, output_flow_bias=Q, level_gain=0.0, level_setpoint=50.0),
+}
+
+
+@pytest.mark.parametrize("kind", CLOSED_PUMPS)
+def test_a_pump_that_is_off_has_the_derivative_of_one_barely_on(kind, asm1):
+    """What each outlet's flow gains from the pump, with a feed of 50: at 0 as at 1e-6."""
+    def by_the_pump(Q):
+        unit = CLOSED_PUMPS[kind](asm1, Q)
+        params = jnp.concatenate([asm1.default_parameters(), jnp.asarray(unit.flow_param_defaults())])
+        i = asm1.n_params + next(k for k, n in enumerate(unit.flow_param_local_names()) if n in PUMPS)
+        feed = {unit.input_ports[0]: Stream(Q=jnp.asarray(50.0), C=asm1.default_concentrations(), model=asm1)}
+        state = unit.initial_state()
+
+        def outlets(q):
+            out = unit.compute_outputs(jnp.asarray(0.0), state, feed, params.at[i].set(q))
+            return jnp.stack([out[port].Q for port in unit.output_ports])
+
+        return np.asarray(jax.jacfwd(outlets)(params[i])), np.asarray(jax.jacrev(outlets)(params[i]))
+
+    on = by_the_pump(1e-6)[0]
+    assert np.abs(on).max() == 1.0
+    for off in by_the_pump(0.0):
+        np.testing.assert_allclose(off, on, atol=1e-12)
+
+
+@pytest.mark.parametrize("level", [0.03, 0.05, 0.095, 0.3])
+def test_an_idle_storage_tank_releases_what_it_holds_and_not_a_feed_that_starts(asm1, level):
+    """Neither fed nor pumped, at the bottom, in the ramp above it, and above that. The
+    release by the pump and by the feed are those of a pump and of a feed barely open."""
+    unit = StorageTank("u", asm1, volume=100.0, output_flow=0.0, initial_fraction=level)
+    state = unit.initial_state()
+
+    def release(demand, feed):
+        params = jnp.concatenate([asm1.default_parameters(), jnp.asarray([demand, *rest])])
+        inlet = {"in": Stream(Q=feed, C=asm1.default_concentrations(), model=asm1)}
+        return unit.compute_outputs(jnp.asarray(0.0), state, inlet, params)["out"].Q
+
+    assert unit.flow_param_local_names()[0] == "output_flow"
+    rest = unit.flow_param_defaults()[1:]
+    small = 1e-6
+    np.testing.assert_allclose(
+        jax.grad(release, (0, 1))(0.0, 0.0),
+        [release(small, 0.0) / small, release(0.0, small) / small], atol=1e-9)

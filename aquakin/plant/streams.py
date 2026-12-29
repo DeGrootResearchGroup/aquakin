@@ -216,6 +216,24 @@ def at_least(x, bound: float) -> jnp.ndarray:
     return jnp.where(x < bound, bound, x)
 
 
+def within(x, low, high) -> jnp.ndarray:
+    """``clip(x, low, high)``, whose derivative is ``x``'s on either bound too.
+
+    The two-sided :func:`at_least`: a pump that is off, or that takes the whole feed.
+
+    Parameters
+    ----------
+    x, low, high : jax.typing.ArrayLike
+        The value and its bounds, ``low <= high``.
+
+    Returns
+    -------
+    jnp.ndarray
+        The bounded value.
+    """
+    return jnp.where(x < low, low, jnp.where(x > high, high, x))
+
+
 def _feeds(inputs: dict[str, Stream], names) -> list[tuple[jnp.ndarray, jnp.ndarray]]:
     """Each named inlet's flow and concentrations, in the model's own units."""
     return [(s.Q, s.C) for s in (inputs[n] for n in names)]
