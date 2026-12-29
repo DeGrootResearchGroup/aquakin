@@ -631,7 +631,7 @@ def steady_state_sensitivity(
         caller can assess its conditioning without recomputing it, as
         :meth:`steady_state_dgsm` does to flag near-singular operating points).
     **steady_kwargs
-        Forwarded to :meth:`steady_state` (e.g. ``max_iter``).
+        Forwarded to :meth:`steady_state` (e.g. ``max_iter``, ``check_washout``).
 
     Returns
     -------
@@ -887,7 +887,7 @@ def steady_state_dgsm(
         unless the caller enables INFO logging, e.g.
         ``logging.basicConfig(level=logging.INFO)``.
     **steady_kwargs
-        Forwarded to :meth:`steady_state` (e.g. ``max_iter``).
+        Forwarded to :meth:`steady_state` (e.g. ``max_iter``, ``check_washout``).
 
     Returns
     -------
