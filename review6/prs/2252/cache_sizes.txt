@@ -1,0 +1,90 @@
+2209eddf|integration tests (py3.14 shard 6/9)|Cache Size: ~1344 MB;Sent 1468035399 of 1468035399 (100;|5e12f46c||866.73s
+2209eddf|unit tests (py3.15)|Cache Size: ~132 MB;Sent 144879323 of 144879323 (100;|5e12f46c||
+2209eddf|unit tests (py3.12)|Cache Size: ~96 MB;Sent 107902109 of 107902109 (100;|5e12f46c||
+2209eddf|ui tests (py3.15)|Cache Size: ~4 MB;Sent 6041692 of 6041692 (100;|5e12f46c||
+2209eddf|ui tests (py3.12)|Cache Size: ~8 MB;Sent 11199300 of 11199300 (100;|5e12f46c||
+2209eddf|docs examples|Cache Size: ~149 MB;Sent 182456658 of 182456658 (100;|5e12f46c||
+2209eddf|integration tests (py3.14 shard 4/9)|Cache Size: ~1801 MB;Sent 1940499964 of 1940499964 (100;|5e12f46c||702.79s
+2209eddf|integration tests (py3.14 shard 2/9)|Cache Size: ~989 MB;Sent 1104129436 of 1104129436 (100;|5e12f46c||1320.74s
+2209eddf|integration tests (py3.14 shard 8/9)|Cache Size: ~37 MB;Sent 78434454 of 78434454 (100;|5e12f46c||784.22s
+2209eddf|integration tests (py3.14 shard 3/9)|Cache Size: ~379 MB;Sent 525948055 of 525948055 (100;|5e12f46c||1956.01s
+2209eddf|docs examples (slow pages)||||
+2209eddf|integration tests (py3.14 shard 9/9)|Cache Size: ~66 MB;Sent 140783169 of 140783169 (100;|5e12f46c||1185.65s
+2209eddf|integration tests (py3.14 shard 7/9)|Cache Size: ~75 MB;Sent 158748443 of 158748443 (100;|5e12f46c||1351.42s
+2209eddf|integration tests (py3.14 shard 5/9)|Cache Size: ~246 MB;Sent 314516653 of 314516653 (100;|5e12f46c||669.98s
+2209eddf|integration tests (py3.14 shard 1/9)|Cache Size: ~2097 MB;Sent 2230996348 of 2230996348 (100;|5e12f46c||664.67s
+5e12f46c|unit tests (py3.15)|Cache Size: ~126 MB;Sent 138262502 of 138262502 (100;|f2b32d46||
+5e12f46c|ui tests (py3.15)|Cache Size: ~2 MB;Sent 3695614 of 3695614 (100;|d860af73||
+5e12f46c|integration tests (py3.14 shard 4/9)|Cache Size: ~1750 MB;Sent 1888423816 of 1888423816 (100;|7d935af9||949.85s
+5e12f46c|docs examples (slow pages)||||
+5e12f46c|integration tests (py3.14 shard 5/9)|Cache Size: ~184 MB;Sent 258400159 of 258400159 (100;|7d935af9||806.21s
+5e12f46c|integration tests (py3.14 shard 3/9)|Cache Size: ~254 MB;Sent 397835480 of 397835480 (100;|7d935af9||1552.72s
+5e12f46c|integration tests (py3.14 shard 9/9)|Cache not found for;Sent 69243018 of 69243018 (100;|||1174.00s
+5e12f46c|integration tests (py3.14 shard 7/9)|Cache not found for;Sent 78815558 of 78815558 (100;|||1141.98s
+5e12f46c|docs examples|Cache Size: ~137 MB;Sent 156184088 of 156184088 (100;|d860af73||
+5e12f46c|integration tests (py3.14 shard 2/9)|Cache Size: ~923 MB;Sent 1036534850 of 1036534850 (100;|f2b32d46||1320.55s
+5e12f46c|integration tests (py3.14 shard 1/9)|Cache Size: ~2067 MB;Sent 2198549526 of 2198549526 (100;|7d935af9||658.10s
+5e12f46c|unit tests (py3.12)|Cache Size: ~89 MB;Sent 100558508 of 100558508 (100;|7d935af9||
+5e12f46c|integration tests (py3.14 shard 6/9)|Cache Size: ~1287 MB;Sent 1408811423 of 1408811423 (100;|7d935af9||705.47s
+5e12f46c|integration tests (py3.14 shard 8/9)|Cache not found for;Sent 38458231 of 38458231 (100;|||451.46s
+5e12f46c|ui tests (py3.12)|Cache Size: ~6 MB;Sent 8612663 of 8612663 (100;|d860af73||
+d860af73|integration tests (py3.14 shard 2/6)|Cache Size: ~923 MB;|f2b32d46||
+d860af73|unit tests (py3.15)|Cache Size: ~126 MB;Sent 138614248 of 138614248 (100;Sent 214246566 of 214246566 (100;|f2b32d46||
+d860af73|docs examples|Cache Size: ~125 MB;Sent 143731364 of 143731364 (100;|7d935af9||
+d860af73|ui tests (py3.12)|Cache Size: ~4 MB;Sent 6449827 of 6449827 (100;|7d935af9||
+d860af73|integration tests (py3.14 shard 5/6)|Cache Size: ~184 MB;|7d935af9||
+d860af73|integration tests (py3.14 shard 6/6)|Cache Size: ~1287 MB;Sent 1383457682 of 1383457682 (100;|7d935af9||757.17s
+d860af73|unit tests (py3.12)|Cache Size: ~89 MB;Sent 100665225 of 100665225 (100;|7d935af9||
+d860af73|integration tests (py3.14 shard 3/6)|Cache Size: ~254 MB;|7d935af9||
+d860af73|integration tests (py3.14 shard 4/6)|Cache Size: ~1750 MB;|7d935af9||
+d860af73|docs examples (slow pages)||||
+d860af73|ui tests (py3.15)|Cache not found for;Sent 1988517 of 1988517 (100;|||
+d860af73|integration tests (py3.14 shard 1/6)|Cache Size: ~2067 MB;|7d935af9||
+7d935af9|unit tests (py3.15)|Cache Size: ~84 MB;Sent 132100158 of 132100158 (100;|f196b17d||
+7d935af9|ui tests (py3.15)|Cache Size: ~4 MB;Sent 5444603 of 5444603 (100;|f2b32d46||
+7d935af9|ui tests (py3.12)|Cache Size: ~4 MB;Sent 4297271 of 4297271 (100;|f196b17d||
+7d935af9|docs examples (slow pages)||||
+7d935af9|integration tests (py3.14 shard 1/6)|Sent 2167452152 of 2167452152 (100;|f196b17d||1201.10s
+7d935af9|integration tests (py3.14 shard 3/6)|Cache Size: ~170 MB;Sent 266699265 of 266699265 (100;|f196b17d||1164.89s
+7d935af9|integration tests (py3.14 shard 2/6)|Cache Size: ~924 MB;Sent 1134719545 of 1134719545 (100;|8468643c||2566.34s
+7d935af9|docs examples|Cache Size: ~125 MB;Sent 131464747 of 131464747 (100;|f196b17d||
+7d935af9|integration tests (py3.14 shard 5/6)|Cache Size: ~92 MB;Sent 193301842 of 193301842 (100;|8468643c||1021.41s
+7d935af9|integration tests (py3.14 shard 4/6)|Cache Size: ~1750 MB;Sent 1834536789 of 1834536789 (100;|8468643c||996.63s
+7d935af9|integration tests (py3.14 shard 6/6)|Cache Size: ~1283 MB;Sent 1349227678 of 1349227678 (100;|f196b17d||663.85s
+7d935af9|unit tests (py3.12)|Cache Size: ~89 MB;Sent 93103076 of 93103076 (100;|f196b17d||
+f2b32d46|unit tests (py3.12)|Cache Size: ~89 MB;Sent 93106547 of 93106547 (100;|f196b17d||
+f2b32d46|ui tests (py3.12)|Cache Size: ~4 MB;Sent 6256825 of 6256825 (100;|f196b17d||
+f2b32d46|unit tests (py3.15)|Cache Size: ~84 MB;Sent 132147997 of 132147997 (100;|f196b17d||
+f2b32d46|docs examples (slow pages)||||
+f2b32d46|ui tests (py3.15)|Cache Size: ~2 MB;Sent 3790480 of 3790480 (100;|f196b17d||
+f2b32d46|docs examples|Cache Size: ~125 MB;Sent 157783917 of 157783917 (100;|f196b17d||
+f2b32d46|integration tests (py3.14 shard 1/6)|Sent 2130854801 of 2130854801 (100;|f196b17d||855.62s
+f2b32d46|integration tests (py3.14 shard 3/6)|Cache Size: ~170 MB;Sent 265978330 of 265978330 (100;|f196b17d||1016.09s
+f2b32d46|integration tests (py3.14 shard 5/6)|Cache Size: ~92 MB;Sent 96836488 of 96836488 (100;|8468643c||570.65s
+f2b32d46|integration tests (py3.14 shard 4/6)|Cache Size: ~1750 MB;Sent 1850404350 of 1850404350 (100;|8468643c||1081.74s
+f2b32d46|integration tests (py3.14 shard 2/6)|Cache Size: ~924 MB;Sent 967723205 of 967723205 (100;|8468643c||1182.51s
+f2b32d46|integration tests (py3.14 shard 6/6)|Cache Size: ~1285 MB;Sent 1345641337 of 1345641337 (100;|8468643c||620.43s
+f196b17d|ui tests (py3.12)|Cache Size: ~2 MB;Sent 4264664 of 4264664 (100;|8468643c||
+f196b17d|ui tests (py3.15)|Cache Size: ~2 MB;Sent 1972018 of 1972018 (100;|8468643c||
+f196b17d|integration tests (py3.14 shard 2/6)|Cache Size: ~924 MB;Sent 975086251 of 975086251 (100;|8468643c||1613.67s
+f196b17d|integration tests (py3.14 shard 6/6)|Cache Size: ~1285 MB;Sent 1345651019 of 1345651019 (100;|8468643c||1039.33s
+f196b17d|docs examples (slow pages)||||
+f196b17d|docs examples|Cache Size: ~125 MB;Sent 131466981 of 131466981 (100;|8468643c||
+f196b17d|integration tests (py3.14 shard 4/6)|Cache Size: ~1750 MB;Sent 1834573333 of 1834573333 (100;|8468643c||1062.78s
+f196b17d|unit tests (py3.12)|Cache Size: ~44 MB;Sent 93188787 of 93188787 (100;|8468643c||
+f196b17d|integration tests (py3.14 shard 5/6)|Cache Size: ~92 MB;Sent 193418325 of 193418325 (100;|8468643c||1514.17s
+f196b17d|integration tests (py3.14 shard 3/6)|Cache Size: ~86 MB;Sent 177849825 of 177849825 (100;|8468643c||871.01s
+f196b17d|integration tests (py3.14 shard 1/6)|Sent 2130886289 of 2130886289 (100;|8468643c||790.34s
+f196b17d|unit tests (py3.15)|Cache Size: ~42 MB;Sent 88280677 of 88280677 (100;|8468643c||
+8468643c|integration tests (py3.14 shard 5/6)|Cache not found for;Sent 96837660 of 96837660 (100;|||898.91s
+8468643c|unit tests (py3.15)|Cache not found for;Sent 43972034 of 43972034 (100;|||
+8468643c|docs examples|Cache Size: ~100 MB;Sent 131477315 of 131477315 (100;|87c0910e||
+8468643c|docs examples (slow pages)||||
+8468643c|ui tests (py3.12)|Cache not found for;Sent 2100970 of 2100970 (100;|||
+8468643c|ui tests (py3.15)|Cache not found for;Sent 1971931 of 1971931 (100;Sent 214247894 of 214247894 (100;|||
+8468643c|unit tests (py3.12)|Cache not found for;Sent 46427629 of 46427629 (100;|||
+8468643c|integration tests (py3.14 shard 6/6)|Cache Size: ~1282 MB;Sent 1347013597 of 1347013597 (100;|87c0910e||650.89s
+8468643c|integration tests (py3.14 shard 3/6)|Cache not found for;Sent 89999662 of 89999662 (100;|||842.77s
+8468643c|integration tests (py3.14 shard 2/6)|Cache Size: ~923 MB;Sent 968863210 of 968863210 (100;|87c0910e||1011.86s
+8468643c|integration tests (py3.14 shard 1/6)|Sent 2130597271 of 2130597271 (100;|87c0910e||1196.06s
+8468643c|integration tests (py3.14 shard 4/6)|Cache Size: ~1740 MB;Sent 1834754595 of 1834754595 (100;|87c0910e||699.87s
