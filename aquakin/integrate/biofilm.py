@@ -1032,6 +1032,10 @@ class BiofilmReactor(
         maturation (``feed=...``, ``dilution_rate>0``) whose steady bulk is the
         predicted effluent and whose biofilm profile is a downstream batch IC.
 
+        Nothing here checks that the profile found is the one the reactor reaches from
+        ``C0``: one with an organism washed out can be found where a long
+        :meth:`solve` keeps it (:meth:`aquakin.Plant.steady_state` checks for that).
+
         Parameters
         ----------
         C0 : jnp.ndarray
