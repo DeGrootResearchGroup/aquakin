@@ -57,7 +57,7 @@ from aquakin.plant._constants import MOST_TRANSFER_FACTOR
 from aquakin.plant.clock_defaults import day_value, is_day_default
 from aquakin.plant.derived import check_constructible
 from aquakin.plant.influent import TEMPERATURE_OFFSET, InfluentExpression
-from aquakin.plant.streams import Stream, make_scalars
+from aquakin.plant.streams import Stream, make_scalars, within
 from aquakin.plant.units import unit_model
 
 #: The range a flow setpoint is clipped into when it is an expression.
@@ -192,7 +192,7 @@ class ExpressionSetpoint:
             t = jnp.asarray(0.0)
         values = {n: sp.resolve(flow_params) for n, sp in self.constants}
         lower, upper = self.value_range
-        return jnp.clip(jnp.asarray(self._fn(t, values), dtype=float), lower, upper)
+        return within(jnp.asarray(self._fn(t, values), dtype=float), lower, upper)
 
     def switch_times(self, flow_params: jnp.ndarray) -> jnp.ndarray:
         """The times at which the expression's ``step`` calls switch, its named

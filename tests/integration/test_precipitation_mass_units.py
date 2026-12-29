@@ -145,6 +145,22 @@ def test_equilibrium_mass_model_matches_the_molar_one_and_conserves(calcite):
     assert ic + x == pytest.approx(5.001, rel=1e-12)
 
 
+def test_a_mass_model_relaxes_to_the_equilibrium_amount_in_its_own_unit(calcite):
+    """``{Xeq_calcite}`` is in the solid's unit: at the rate 100 (Xeq - X) the model
+    in g/m3 ends with the moles of calcite that the projection onto equilibrium
+    gives, and starts at 100.09 times the molar model's rate."""
+    rates = {}
+    for mass in (False, True):
+        model = calcite[mass, True]
+        C, cond = model.concentrations(), model.default_conditions()
+        change = model.dCdt(C, model.default_parameters(), cond.fields, 0)
+        rates[mass] = float(change[model.species_index["X_calcite"]])
+    projected = model.precipitation_equilibrium(C, cond)
+    x = model.species_index["X_calcite"]
+    assert rates[True] == pytest.approx(100.0 * float(projected[x] - C[x]), rel=1e-9)
+    assert rates[True] == pytest.approx(_MW["X_calcite"] * rates[False], rel=1e-9)
+
+
 def test_equilibrium_gradient_in_mass_units_is_the_molar_one_rescaled(calcite):
     # d(Xeq in g/m3)/d(Ca in g/m3) = (100.09 / 40.078) * d(Xeq in mol)/d(Ca in mol):
     # a second route (the molar model) checks the value, not only finiteness.
