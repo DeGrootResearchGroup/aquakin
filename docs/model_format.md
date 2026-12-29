@@ -359,7 +359,7 @@ species' composition](adding_models.md#declaring-each-species-composition). The 
   of its own measure (quantity names are yours: `COD`, `N`, `P`, `S`, ...). A content is a number or an expression of parameters and
   numbers, as a stoichiometric coefficient is, and one written with parameters is read in the unit they declare (`g_N/kg_COD` is
   converted to grams per gram); write a molar mass times a content per mole (`12 * iC`) with that content in mol/g, or the mass as a
-  g/mol parameter, else loading warns. `{}` declares a species that carries none. A model declares it on every species or on none.
+  g/mol parameter, else loading warns (as it does when the numbers come to less than 1; a parameter's value is not judged). `{}` declares a species that carries none. A model declares it on every species or on none.
 - `auto` (or `?`) as a stoichiometric coefficient: solved at compile time from
   the balances named by `conserved_for:` (on the reaction, or model-level).
   Every species in the reaction needs numeric contents for those quantities,
