@@ -176,7 +176,9 @@ def cod_per_unit(units: str | None) -> float | None:
     >>> cod_per_unit("kg_COD/m3"), cod_per_unit("g_TSS/m3"), cod_per_unit("?")
     (1.0, 0.0, None)
     """
-    dim = parse_units(units or "")  # pragma: no mutate - any text that is no unit gives None
+    if units is None:
+        return None
+    dim = parse_units(units)
     if dim is None:
         return None
     if dim.as_dict().get("COD") != 1:
