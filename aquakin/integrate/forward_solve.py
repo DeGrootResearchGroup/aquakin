@@ -134,6 +134,7 @@ import jax.scipy.linalg as jsla
 
 from aquakin.integrate._solver import (
     RESIDUAL_HELD,
+    ROUNDING,
     SolveStatus,
     StepTimes,
     recorded_step,
@@ -405,7 +406,8 @@ def _stage_solve(residual, guess, lu, scale):
     tiny while the residual stays large. So a first correction is not accepted
     alone with an entry above ``limit``, and a later one fails the stage if it
     left such an entry above :data:`~aquakin.integrate._solver.RESIDUAL_HELD` of
-    itself. A bare ``scale`` tests ``f`` alone.
+    itself. An entry whose own correction is below ``rounding`` is not counted: it is the
+    rounding of two fast opposite rates, which no correction reduces. A bare ``scale`` tests ``f`` alone.
 
     Returns
     -------
@@ -419,7 +421,8 @@ def _stage_solve(residual, guess, lu, scale):
     iterations : jax.Array
         The number of iterations taken.
     """
-    scale, limit = scale if isinstance(scale, _StageTest) else (scale, jnp.inf)
+    test = scale if isinstance(scale, _StageTest) else _StageTest(scale, jnp.inf, 0.0)
+    scale = test.weight
     depth = _ANDERSON_DEPTH
     # The row count is spelled out rather than ``-1``, which is ambiguous for an
     # empty state (a plant of only stateless units).
@@ -448,9 +451,9 @@ def _stage_solve(residual, guess, lu, scale):
         )
         return f - correction.reshape(f.shape), dF, dX
 
-    def held(r, r_prev, it):
+    def held(r, f, r_prev, it):
         kept = (it == 0) | (r * r_prev > RESIDUAL_HELD * r_prev**2)
-        return jnp.any((jnp.abs(r) > limit) & kept)
+        return jnp.any((jnp.abs(r) > test.limit) & kept & (jnp.abs(f) > test.rounding))
 
     def cond(c):
         conv, div, it = c[8], c[9], c[5]
@@ -467,7 +470,7 @@ def _stage_solve(residual, guess, lu, scale):
         rate = jnp.where(it >= 1, d / (dprev + 1e-30), 0.0)
         eta = jnp.where(it >= 1, rate / jnp.maximum(1.0 - rate, _ETA_RATE_FLOOR), 1.0)
         small = (rate < 1.0) & (eta * d < _KAPPA)
-        unsolved = held(r, r_prev, it)
+        unsolved = held(r, f, r_prev, it)
         conv = small & ~unsolved
         div = ((it >= 1) & ((rate >= 1.0) | (small & unsolved))) | (~jnp.isfinite(d))
         dx, dF, dX = accelerate(f, x, f_prev, x_prev, dF, dX, it)
@@ -501,12 +504,13 @@ class _StageTest(NamedTuple):
     """What a stage iteration on the slope ``k`` is tested against."""
 
     weight: jnp.ndarray  # the norm scale of a correction (:func:`_stage_weight`)
-    limit: jnp.ndarray  # the residual that would move the state one tolerance over the step
+    limit: Any  # the residual that would move the state one tolerance over the step
+    rounding: Any  # the largest correction that is only rounding of the state
 
 
-def _stage_test(scale, h, day):
-    """The :class:`_StageTest` of a step ``h`` whose error test has ``scale``."""
-    return _StageTest(_stage_weight(scale, h, day), scale / h)
+def _stage_test(y, scale, h, day):
+    """The :class:`_StageTest` of a step ``h`` from ``y`` whose error test has ``scale``."""
+    return _StageTest(_stage_weight(scale, h, day), scale / h, ROUNDING * jnp.abs(y) / h)
 
 
 def _stages(k1, solve_stage):
@@ -593,7 +597,7 @@ def _state_attempt(rhs, jac, args, tol: _Tolerances):
     def attempt(t, y, h, k1):
         factor = _factor(jac, t, y, args, h)
         scale = tol.atol + tol.rtol * jnp.abs(y)
-        test = _stage_test(scale, h, tol.day)
+        test = _stage_test(y, scale, h, tol.day)
         ks, _, rate, conv = _state_stages(rhs, args, t, y, h, factor, test, k1)
         y1, err = _advance(y, ks, h)
         conv = conv & jnp.all(jnp.isfinite(y1))
@@ -627,7 +631,7 @@ def _staggered_attempt(rhs, jac, theta, tangents, tol: _Tolerances, sens_error_c
         k1, K1 = slope
         factor = _factor(jac, t, y, theta, h)
         scale_y = tol.atol + tol.rtol * jnp.abs(y)
-        test_y = _stage_test(scale_y, h, tol.day)
+        test_y = _stage_test(y, scale_y, h, tol.day)
         ks, Ys, rate_y, conv_y = _state_stages(rhs, theta, t, y, h, factor, test_y, k1)
         y1, err_y = _advance(y, ks, h)
         conv_y = conv_y & jnp.all(jnp.isfinite(y1))
@@ -635,7 +639,7 @@ def _staggered_attempt(rhs, jac, theta, tangents, tol: _Tolerances, sens_error_c
 
         def sensitivity(_):
             scale_S = tol.sens_atol + tol.sens_rtol * jnp.abs(S)
-            test_S = _stage_test(scale_S, h, tol.day)
+            test_S = _stage_test(S, scale_S, h, tol.day)
 
             def solve_stage(i, acc, guess):
                 # The sensitivity stage is linear in K: K = J(Y_i)(base + h*G*K)

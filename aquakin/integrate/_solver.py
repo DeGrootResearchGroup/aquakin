@@ -1072,6 +1072,10 @@ def _is_stage_equation(args) -> bool:
 RESIDUAL_HELD = 0.5
 #: The share of the stage tolerance that an unsolved residual may leave over the step.
 UNSOLVED = 0.1
+#: A correction that moves a state by less than this share of it is rounding, and so is the
+#: residual it comes from: the difference of two fast opposite rates, say. No correction
+#: reduces that, and it is not counted as unsolved.
+ROUNDING = 1e3 * float(np.finfo(np.float64).eps)
 
 
 class StageState(_VeryChordState):
@@ -1204,7 +1208,7 @@ class StageChord(diffrax.VeryChord):
             lambda a, tol: tol + self.rtol * jnp.abs(a), new_y, self._atol_like(new_y)
         )
         diffsize = self.norm(jax.tree.map(lambda d, s: d / s, diff, scale))
-        held = self._held(fx, state.residual, args)
+        held = self._held(fx, diff, state.residual, args)
         unsolved = (state.step > 0) & held
         new_state = StageState(
             linear_state=state.linear_state,
@@ -1218,23 +1222,24 @@ class StageChord(diffrax.VeryChord):
         )
         return new_y, new_state, aux
 
-    def _held(self, fx, before, args):
+    def _held(self, fx, diff, before, args):
         """Whether an entry of the residual was not reduced, and would leave the
         state off by more than ``UNSOLVED`` of the stage tolerance over the step."""
         if not _is_stage_equation(args):
             return jnp.array(False)
         if len(args) == 8:
             *_, prod, _, base, _, control = args
-            change = prod(fx, control)
+            change, moved = prod(fx, control), prod(diff, control)
         else:
             *_, base, _, _ = args
-            change = fx
+            change, moved = fx, diff
 
-        def entry(f, last, dy, y, tol):
-            scale = tol + self.rtol * jnp.abs(y)
-            return jnp.any((jnp.abs(dy) > UNSOLVED * scale) & (f * last > RESIDUAL_HELD * last**2))
+        def entry(f, last, dy, step, y, tol):
+            large = jnp.abs(dy) > UNSOLVED * (tol + self.rtol * jnp.abs(y))
+            kept = f * last > RESIDUAL_HELD * last**2
+            return jnp.any(large & kept & (jnp.abs(step) > ROUNDING * jnp.abs(y)))
 
-        held = jax.tree.map(entry, fx, before, change, base, self._atol_like(base))
+        held = jax.tree.map(entry, fx, before, change, moved, base, self._atol_like(base))
         return jnp.any(jnp.asarray(jax.tree.leaves(held)))
 
     def _atol_like(self, y):
