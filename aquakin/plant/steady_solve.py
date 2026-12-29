@@ -335,21 +335,16 @@ def _steady_scale_floor(self, y0: jnp.ndarray, scale_floor):
     (:func:`aquakin.core.tolerance.default_atol`), taken per unit so that each
     unit's floor is in that unit's own units (a digester's kg/m3 beside an
     aeration tank's g/m3). A state outside every unit (a plant-level
-    temperature block) keeps the system-wide floor. The floor sets the PTC
-    step damping, its step-size ramp and the convergence test alike, so a
-    state that starts at zero is neither stepped undamped nor held to a
-    residual far below what its unit can resolve. Shared by
+    temperature block) keeps the system-wide floor. The floor sets the size
+    a state's step error and its rate are measured against, so a state that
+    starts at zero is held to neither far below what its unit can resolve.
+    Shared by
     :meth:`steady_state` and :meth:`run_to_steady_state` so the two use the
     same criterion.
 
-    A flat scalar floor over-damps the small-magnitude states (gas fractions
-    ~1e-3, dissolved hydrogen ~1e-7), throttling their residual and so the
-    SER ramp, which roughly doubles the iteration count; the per-state floor
-    gives every state a magnitude-consistent scale -- ~half the iterations on
-    BSM2 (80 -> 38), neutral on BSM1, same root. A pure-``|y|`` relative scale
-    destabilizes the iteration, and a fixed absolute floor is in no
-    particular units: at 1e-6 a GAO pool that starts empty stepped undamped
-    and sent PTC off course on the A2O.
+    A fixed absolute floor is in no particular units: it is far too large for a
+    gas fraction or dissolved hydrogen, and far too small for a pool that starts
+    empty beside thousands of g/m3.
 
     Parameters
     ----------
@@ -945,11 +940,11 @@ def steady_state(
     Finds the root of the plant right-hand side ``F(y) = dy/dt = 0`` directly,
     rather than integrating forward until the dynamics die out
     (:meth:`run_to_steady_state`). Pseudo-transient continuation takes
-    damped-Newton steps ``(V/dt - J) dy = F`` with the exact AD Jacobian
-    ``J`` and a per-state pseudo-time ``V/dt`` that ramps from a stable
-    time-stepping move (far from the root) to a full Newton step (near it),
-    so it is robust on stiff plants (long-SRT digesters) where a plain
-    Newton root-find stalls. Typically reaches steady state ~10x faster than
+    steps ``(I/dt - J) dy = F`` with the exact AD Jacobian ``J``: far from the
+    root they follow the plant in time, coarsely, and near it they become full
+    Newton steps, so it is robust on stiff plants (long-SRT digesters) where a
+    plain Newton root-find stalls, and of several steady states it finds the one
+    the plant reaches from ``y0``. Typically reaches steady state ~10x faster than
     the forward solve and to a tighter residual; see
     :mod:`aquakin.plant.steady`.
 
@@ -974,20 +969,19 @@ def steady_state(
         residual. The steady state is only well defined for a constant load;
         for a time-varying influent this samples it at ``influent_time``.
     dt0, dt_max, growth_cap : float
-        Pseudo-transient controls: initial / maximum pseudo-timestep and the
-        per-step SER growth cap (see :func:`aquakin.plant.steady.ptc_forward`).
+        The first time step to try, the largest, and the largest factor by which
+        it grows from one step to the next; the steps in between follow from their
+        error (see :func:`aquakin.plant.steady.ptc_forward`).
     max_iter : int
         PTC iteration cap.
     tol : float
         Convergence tolerance on the scaled residual.
     scale_floor : float or array, optional
-        Floor on ``|y|`` in the per-state pseudo-time / residual scaling (so
-        near-zero states do not distort the damping or the convergence
-        criterion). Default ``None`` builds a **per-state** floor
+        Floor on ``|y|`` where a rate or a step's error is taken relative to a
+        state's size (so near-zero states do not distort the step length or the
+        convergence criterion). Default ``None`` builds a **per-state** floor
         ``max(|y0_i|, 1e-6 * max_{j in unit(i)} |y0_j|)``: each state scaled
-        by its own warm-start magnitude, which roughly halves the iteration
-        count on a stiff multi-model plant (a flat scalar floor over-damps
-        small-magnitude states), and a state that starts near zero floored at
+        by its own warm-start magnitude, and a state that starts near zero floored at
         a millionth of its unit's largest warm-start value, in that unit's own
         units. Pass a scalar or per-state array to override.
     nonneg : bool
@@ -1111,7 +1105,7 @@ def steady_state(
     params, y0, t = _steady_start(self, params, y0, influent_time, design)
     warn_if_outside_records(self.influents, float(influent_time), None, self.time_unit)
 
-    # Per-state pseudo-time / residual scaling (see ``_steady_scale_floor``).
+    # Per-state scaling of rates and errors (see ``_steady_scale_floor``).
     scale_floor = self._steady_scale_floor(y0, scale_floor)
 
     rhs, theta = _steady_rhs(self, float(influent_time), params, design)
