@@ -26,11 +26,12 @@ from aquakin.plant import (
     TakacsClarifier,
     ThresholdSplitter,
 )
+from aquakin.plant._flow_split import split_controlled_flows
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.mbr import MBRUnit
 from aquakin.plant.storage import StorageTank
-from aquakin.plant.streams import Stream
+from aquakin.plant.streams import Stream, within
 
 CORE = Path(__file__).parents[2] / "examples" / "plantwide" / "models" / "plantwide_core.yaml"
 TWO = ["in", "side"]
@@ -201,3 +202,12 @@ def test_an_idle_storage_tank_releases_what_it_holds_and_not_a_feed_that_starts(
     np.testing.assert_allclose(
         jax.grad(release, (0, 1))(0.0, 0.0),
         [release(small, 0.0) / small, release(0.0, small) / small], atol=1e-9)
+
+
+def test_a_bound_from_above_wins_where_the_two_cross():
+    """As in ``jnp.clip``: a clarifier with an inflow below 0 bounds its overflow to
+    between 0 and that, and the overflow carries it."""
+    for x in (-8.0, -5.0, -1.0, 0.0, 3.0):
+        assert float(within(x, 0.0, -5.0)) == float(jnp.clip(x, 0.0, -5.0)) == -5.0
+    over, under = split_controlled_flows(None, 3.0, jnp.asarray(-5.0), clamp=True)
+    assert (float(over), float(under)) == (-5.0, 0.0)

@@ -195,7 +195,7 @@ def total_flow(flows) -> jnp.ndarray:
     return total
 
 
-def at_least(x, bound: float) -> jnp.ndarray:
+def at_least(x, bound) -> jnp.ndarray:
     """``max(x, bound)``, whose derivative is ``x``'s at ``x == bound``.
 
     ``jnp.maximum`` gives each argument half of it at a tie, and a flow often is
@@ -224,14 +224,15 @@ def within(x, low, high) -> jnp.ndarray:
     Parameters
     ----------
     x, low, high : jax.typing.ArrayLike
-        The value and its bounds, ``low <= high``.
+        The value and its bounds. As in ``jnp.clip``, ``high`` wins where they cross.
 
     Returns
     -------
     jnp.ndarray
         The bounded value.
     """
-    return jnp.where(x < low, low, jnp.where(x > high, high, x))
+    x = at_least(x, low)
+    return jnp.where(x > high, high, x)
 
 
 def _feeds(inputs: dict[str, Stream], names) -> list[tuple[jnp.ndarray, jnp.ndarray]]:
