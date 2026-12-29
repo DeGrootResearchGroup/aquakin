@@ -267,7 +267,9 @@ nor concentrating it in a few files makes the whole suite fast.
   the slowest integration shard under `--cov` at two workers: 521 s without
   the cache, 483 s cold (the workers share it, and it absorbs the recompiles
   after each release) and 310 s warm, every compile a hit; the shard's cache
-  is 47 MB. The cache is unbounded within a run: JAX rescans a size-bounded
+  was 47 MB. A save keeps what was restored, so entries no test uses any more pile
+  up; an integration shard on `main` therefore starts afresh once its restored
+  cache is over 400 MB (#2249). The cache is unbounded within a run: JAX rescans a size-bounded
   directory on every write, and the runner's copy is discarded. Unbounded,
   JAX writes an entry in place and reads it without a lock, so **each xdist
   worker has a directory of its own** (`tests/jax_cache.py`, called from the

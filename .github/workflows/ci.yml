@@ -574,6 +574,25 @@ jobs:
           key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
           restore-keys: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-
 
+      - name: Start the cache afresh when it has grown too large
+        # Every save on main keeps what it restored, so entries no test compiles
+        # any more pile up: a shard's cache reached 2 GB where a new one is under
+        # 100 MB, and one set of them filled most of the 10 GB allowance (#2249).
+        # Only on main, the one place that saves: a PR run gains from a large
+        # cache and could not save a smaller one.
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        env:
+          LIMIT_MB: "400"
+        run: |
+          cache="$RUNNER_TEMP/jax-cache"
+          mkdir -p "$cache"  # none is restored when GitHub has removed it
+          size=$(du -sm "$cache" | cut -f1)
+          echo "The restored cache holds $size MB (limit $LIMIT_MB)."
+          if [ "$size" -gt "$LIMIT_MB" ]; then
+            echo "Starting afresh: this run compiles everything and saves a new cache."
+            rm -rf "$cache"
+          fi
+
       - name: Run integration tests shard
         # `--durations-path` names a file that does not exist, so the split stays
         # even by count whatever `.test_durations` records (see the job header).
