@@ -173,10 +173,15 @@ def _content_unit(content, species_unit: str, parameter_units: dict[str, str]):
         number = _number_of(tree)
         if number is not None and _is_per_mole(dimension, expected):
             issue = _molar_mass_issue(dimension, expected)
-            # No molar mass is below 1 g/mol, so with a content in mol/g numbers
-            # that come to less (``C_su / 12``, ``0.012 * C_su``) give no grams.
             if issue is not None or not 0.0 < number < 1.0:
                 return 1.0, issue
+            # No molar mass is below 1 g/mol, so numbers that come to less hold a
+            # mistake (``C_su / 12``, ``0.012 * C_su``) or a fraction beside the
+            # molar mass (``0.05 * 12 * C_su``), and nothing tells which.
+            return 1.0, (
+                f"whose unit is {dimension}, where {expected} is expected, and whose numbers "
+                f"come to {number:.3g}, less than any molar mass in g/mol"
+            )
         return 1.0, f"whose unit is {dimension}, where {expected} is expected"
     return (1.0 if factor is None else float(factor)), None
 

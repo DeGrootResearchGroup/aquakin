@@ -504,6 +504,7 @@ def test_a_content_in_mol_per_gram_divided_by_a_number_warns(tmp_path, content):
         ("i_N * 14 * 0.001", 0.084, True),
         ("0.014 * i_N", 0.084, True),
         ("i_N / (1000 / 14)", 0.084, True),
+        ("0.05 * 14 * i_N", 4.2, True),  # right, but a fraction hides the molar mass
     ],
 )
 def test_numbers_below_any_molar_mass_warn_with_a_content_in_mol_per_gram(
@@ -512,7 +513,7 @@ def test_numbers_below_any_molar_mass_warn_with_a_content_in_mol_per_gram(
     """0.006 mol N per g COD is 0.084 g N, 84 per kg of the biomass, with a molar
     mass of 14 g/mol. Every content is read as written; numbers that come to less
     than 1 g/mol, below hydrogen, cannot be a molar mass, however they are
-    spelled (#2145)."""
+    spelled, and the warning says what they come to (#2145)."""
     import warnings
 
     text = _CONTENT_UNITS_MODEL.format(value=0.006, unit="mol_N/g_COD", content=content).replace(
@@ -525,6 +526,7 @@ def test_numbers_below_any_molar_mass_warn_with_a_content_in_mol_per_gram(
     assert len(found) == warns
     if warns:
         assert "whose unit is N.mol/COD.g, where g/g is expected" in found[0]
+        assert f"numbers come to {read / 6:.3g}, less than any molar mass" in found[0]
     assert canonical_content(model, "N")[model.species_index["X"]] == pytest.approx(read, rel=1e-12)
 
 
