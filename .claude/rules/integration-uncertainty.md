@@ -4,6 +4,8 @@ paths:
   - "aquakin/integrate/calibration/laplace.py"
   - "aquakin/integrate/calibration/result.py"
   - "aquakin/integrate/calibration/saved.py"
+  - "aquakin/integrate/calibration/response.py"
+  - "aquakin/integrate/calibration/driver.py"
   - "aquakin/integrate/profile.py"
   - "aquakin/integrate/discrimination.py"
   - "aquakin/study/form.py"
@@ -45,3 +47,14 @@ paths:
 - **An infinite std must stay visible**: a consumer that builds on `posterior_cov`
   calls `warn_undetermined_posterior`, since the covariance holds zero variance
   there; a JSON reader gives a status in words (`std_status`), not a bare null.
+
+## A fit nothing responds to (`calibration/response.py`)
+
+- `_fit_result` warns, and reports `converged=False`, when the data's gradient is exactly zero at the optimum and
+  at the start (`nothing_responds`). It reads the gradient already computed for the
+  reported loss, so an ordinary fit pays nothing. **Four cases are left out on
+  purpose:** predictions that pass through the data, a NaN prediction, residuals
+  that cancel (a pool started at the mean of its data; an uneven weighting of the
+  predictions is differentiated to tell), and a profile's inner fit
+  (`cfg.compiled_cache` is set). The prior's own gradient is
+  taken out first, so a new prior term goes in `_add_prior_term` here too.

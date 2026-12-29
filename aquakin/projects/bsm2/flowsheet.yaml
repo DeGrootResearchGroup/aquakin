@@ -469,3 +469,4 @@ streams:
   disposal_sludge: dewatering.underflow
 influent_endpoint: front_mix.fresh
 effluent_endpoint: settler.overflow
+design_flow: 20648.0

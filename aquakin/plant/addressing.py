@@ -27,6 +27,7 @@ from aquakin.plant.errors import (
 from aquakin.plant.flow_setpoint import (
     FlowParameterized,
     check_setting_overrides,
+    checked_settings,
 )
 from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.units import (
@@ -98,8 +99,9 @@ def _coerce_params(self, given: jnp.ndarray) -> jnp.ndarray:
     The full vector is ``[kinetic models | flow setpoints]``. A vector of
     only the kinetic length -- e.g. one built by concatenating the model
     defaults, the convention before flow setpoints became parameters -- is
-    padded with the default flow setpoints, so existing parameter vectors
-    keep working unchanged; one on the wrong temperature scale is refused.
+    padded with the default flow setpoints, so existing vectors keep
+    working; a temperature on the wrong scale, or a value outside its unit's limits, is
+    refused.
     """
     self._build_parameter_layout()
     params = jnp.asarray(given, dtype=float)
@@ -112,7 +114,7 @@ def _coerce_params(self, given: jnp.ndarray) -> jnp.ndarray:
             f"params has shape {params.shape}, expected ({total},) "
             f"(or the kinetic-only ({kinetic},), padded with flow setpoints)."
         )
-    return checked_temperatures(self, params)
+    return checked_settings(self, checked_temperatures(self, params))
 
 
 def _parse_endpoint(self, spec: str, *, role: str) -> tuple[str, str]:

@@ -46,7 +46,13 @@ import jax.numpy as jnp
 from jax.typing import ArrayLike
 
 from aquakin.integrate._common import native_time_factor
-from aquakin.plant._constants import EPS_Q, SECONDS_PER_DAY, check_positive
+from aquakin.plant._constants import (
+    EPS_Q,
+    SECONDS_PER_DAY,
+    check_fraction,
+    check_not_negative,
+    check_positive,
+)
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import Stream
@@ -222,6 +228,24 @@ class UVUnit(StatelessUnit, SizedUnit):
     # ----- stateless ------------------------------------------------------
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
+        check_positive(self.name, "d10", self.d10)
+        if (self.uvt is None) != (self.uvt_ref is None):
+            given, missing = ("uvt", "uvt_ref") if self.uvt_ref is None else ("uvt_ref", "uvt")
+            raise ValueError(
+                f"UVUnit '{self.name}': {given} without {missing} corrects nothing. The "
+                "intensity is scaled by uvt / uvt_ref, the transmittance now over the one it "
+                "was measured at: give both, or neither."
+            )
+        check_positive(self.name, "baffling_factor", self.baffling_factor)
+        check_fraction(self.name, baffling_factor=self.baffling_factor)
+        check_not_negative(
+            self.name,
+            intensity=self.intensity,
+            inlet_density=self.inlet_density,
+            max_log=self.max_log,
+            uvt=self.uvt,
+            uvt_ref=self.uvt_ref,
+        )
 
     @property
     def input_ports(self) -> list[str]:
@@ -345,6 +369,16 @@ class ChlorineContactUnit(DeclaredStateUnit, SizedUnit):
 
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
+        check_positive(self.name, "baffling_factor", self.baffling_factor)
+        check_fraction(self.name, baffling_factor=self.baffling_factor)
+        check_not_negative(
+            self.name,
+            dose=self.dose,
+            decay_rate=self.decay_rate,
+            inlet_density=self.inlet_density,
+            initial_residual=self.initial_residual,
+            max_log=self.max_log,
+        )
         if self.ct_per_log <= 0.0:
             raise ValueError(f"ChlorineContactUnit '{self.name}': ct_per_log must be > 0.")
 

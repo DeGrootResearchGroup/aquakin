@@ -16,8 +16,10 @@ import math
 import os
 import shutil
 from pathlib import Path
+from typing import Any
 
 from aquakin.core.temperature import ZERO_CELSIUS
+from aquakin.plant.cost import default_prices
 from aquakin.plant.performance import BASES, EvaluationSettings
 from aquakin.plant.saved.index import finite, model_of, read_index, stream_units
 from aquakin.plant.saved.saving import plant_outlets, state_positions
@@ -438,13 +440,15 @@ _FIELDS = {
         "Prices",
         "With them the operating cost is reported: energy (per kWh), carbon dose (per "
         "kg COD), sludge disposal (per kg TSS), biogas (per kg CH4), the carbon charge "
-        "(per kg CO2e) and the annual capital cost, in the currency named.",
+        "(per kg CO2e) and the annual capital cost, in the currency named. A price not "
+        "given is a representative figure in USD; the results mark each one.",
         None,
     ),
     "grid_factor": (
         "number",
         "Grid carbon intensity",
-        "kg CO2e per kWh; with it the energy's carbon footprint is reported.",
+        "kg CO2e per kWh; with it the carbon footprint of the energy and of the N2O the "
+        "tanks strip is reported.",
         None,
     ),
     "aeration_system": (
@@ -532,6 +536,15 @@ _FIELDS = {
     ),
 }
 
+#: What each choice of a field stands at when it is not given, and in what unit, for a
+#: front end to show beside it.
+_HINTS = {
+    "costs": {
+        name: f"per {per.replace('_', ' ')}; {value:g} if not given"
+        for name, (value, per) in default_prices().items()
+    }
+}
+
 _CHOICES = {
     "sensitivity": ["forward", "reverse"],
     "prior_space": ["transformed", "physical"],
@@ -553,7 +566,9 @@ def study_form() -> dict:
     dict
         ``{"kinds": [{"kind", "label", "summary", "fields", "required",
         "reactor_fields", "reactor_required", "flowsheet"}], "fields": {name:
-        {"type", "label", "help", "default", "choices"}}}``. ``fields`` of a
+        {"type", "label", "help", "default", "choices", "hints"}}}``. ``hints``
+        says of a choice what it is when not given, with its unit (the prices'
+        only). ``fields`` of a
         kind are those of a study of the flowsheet, in the order a form shows
         them; ``reactor_fields`` those of a study of a batch reactor (empty for
         a kind that takes no reactor); ``flowsheet`` whether a study of the
@@ -583,6 +598,7 @@ def study_form() -> dict:
             "help": help_text,
             "default": default,
             "choices": _CHOICES.get(name, []),
+            "hints": _HINTS.get(name, {}),
         }
         for name, (kind, label, help_text, default) in _FIELDS.items()
     }
@@ -962,6 +978,10 @@ def _read_scenarios(folder: Path, study, out: Path) -> dict:
         "units": units,
     }
     finished = [name for name, run in record.items() if run.get("outcome") == "finished"]
+    if finished:
+        # The study's prices, the same for every run.
+        first: Any = _yaml_file(out / SCENARIOS_DIR / finished[0] / EVALUATION_FILE) or {}
+        found["prices"] = (first.get("cost") or {}).get("prices") or {}
     if study.time is None:
         found["runs"] = {
             name: _read_simulate(folder, study, out / SCENARIOS_DIR / name) for name in finished

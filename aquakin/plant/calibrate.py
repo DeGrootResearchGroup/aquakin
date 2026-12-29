@@ -37,6 +37,7 @@ plants.
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -88,7 +89,9 @@ from aquakin.integrate.seam import (
     _SweepPoint,
 )
 from aquakin.plant.dynamic_solve import check_start_finite
+from aquakin.plant.flow_setpoint import checked_settings, setting_limits
 from aquakin.plant.measures import channel_name, channel_unit, measure_map, weights_at
+from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.switch_constants import refuse_switch_parameters
 from aquakin.plant.units import DeclaredStateUnit, stream_model
 
@@ -219,6 +222,9 @@ class _PlantForwardModel:
             stream = self.plant.stream(sol, endpoint, p)
             cols.append(measured(stream.C, stream.Q, stream.T, measurement, p, sol.state))
         return jnp.concatenate(cols, axis=1)  # (n_t, n_observed)
+
+    #: ``Plant.solve`` differentiates every plant through the stable adjoint.
+    takes_stable_adjoint = True
 
     def forward_capable(self) -> bool:
         # Forward-mode AD through the whole plant solve is not wired for the
@@ -562,6 +568,98 @@ def _free_parameter_start(plant: Plant, ns, free_params, transforms, params):
     return resolved_transforms, p0_full, free_indices
 
 
+def _is_open(end) -> bool:
+    """Whether an end of a bound sets no limit (``None`` or infinite)."""
+    return end is None or np.isinf(end)
+
+
+def _is_reversed(pair) -> bool:
+    """Whether a bound's ends are in the wrong order, which the fit itself refuses."""
+    return not any(_is_open(end) for end in pair) and not pair[0] < pair[1]
+
+
+def _within_unit_limits(name: str, pair, limits, value: float) -> tuple:
+    """The part of a fit's bounds ``pair`` at which the unit can run.
+
+    A range is often given wider than that: 0 for the least volume, 1 for each of
+    two fractions of one flow. Its ends are moved to the unit's ``limits``
+    (:func:`~aquakin.plant.flow_setpoint.setting_limits`), and an open end is there.
+    It warns when that takes a part of the range away. A 0 given for a volume that must
+    be above 0 loses none: the limit found is a millionth of the start ``value``.
+
+    Raises
+    ------
+    ValueError
+        If the unit can run at no value of the range.
+    """
+    low, high = pair
+    least, most = limits
+    if _is_open(low) or (least is not None and low < least):
+        low = least
+    if _is_open(high) or (most is not None and high > most):
+        high = most
+    if low is not None and high is not None and low > high:
+        raise ValueError(
+            f"bounds ({pair[0]}, {pair[1]}) of '{name}' hold no value its unit can run at: it "
+            f"takes {'any' if least is None else f'{least:g}'} to "
+            f"{'any' if most is None else f'{most:g}'}."
+        )
+    ends = [(e, held) for e, held in zip(pair, (low, high), strict=True) if not _is_open(e)]
+    scale = max(abs(value), *(abs(e) for e, _ in ends), 0.0)
+    if any(abs(e - held) > 1e-5 * scale for e, held in ends):
+        warnings.warn(
+            f"calibrate: bounds ({pair[0]}, {pair[1]}) of '{name}' are wider than its unit can "
+            f"run at; the fit searches {'any' if low is None else f'{low:g}'} to "
+            f"{'any' if high is None else f'{high:g}'}.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    return low, high
+
+
+def _hold_to_unit_limits(plant: Plant, ns, free_params, optimizer_bounds, p0_full) -> dict | None:
+    """Keep a fit where its units can run, and return the bounds it is given.
+
+    A free setting with no bound gets its unit's limits as declared bounds, as a
+    model's parameter has its ``bounds:``, and one with a bound the part of it the
+    unit can run at (:func:`_within_unit_limits`). ``optimizer_bounds`` is
+    ``(bounds, use_model_bounds)``; without the latter the search stays as the
+    caller left it."""
+    bounds, use_declared = optimizer_bounds
+    if not use_declared:
+        return bounds
+    held = dict(bounds or {})
+    for name in free_params:
+        if name in ns.parameter_bounds:
+            continue
+        value = float(p0_full[ns.param_index[name]])
+        limits = setting_limits(plant, name, value)
+        if limits == (None, None):
+            continue
+        if name not in held:
+            ns.parameter_bounds[name] = limits
+        elif len(held[name]) == 2 and not _is_reversed(held[name]):
+            held[name] = _within_unit_limits(name, held[name], limits, value)
+    return held
+
+
+def _warn_of_settings_refused(plant: Plant, params: jnp.ndarray) -> None:
+    """Warn when a unit refuses the settings in the fit's final vector ``params``.
+
+    A limit on several settings together (a splitter's fractions sum to at most 1) is
+    not a bound the optimizer can keep: inside the solve the unit scales the fractions
+    down, so the search can settle on values the plant cannot be given."""
+    try:
+        checked_settings(plant, params)
+    except ValueError as err:
+        warnings.warn(
+            f"calibrate: the fit ended on settings the plant cannot run at: {err} Start it "
+            "from other values, or from several with OptimizerConfig(n_starts=...).",
+            RuntimeWarning,
+            stacklevel=3,
+        )
+
+
 def _split_datasets(observations, t_obs):
     """One plant run's observations, or several sharing the parameter vector.
 
@@ -868,6 +966,8 @@ def _resolve_plant_problem(
         plant, ns, free_params, transforms, params
     )
 
+    bounds = _hold_to_unit_limits(plant, ns, free_params, (bounds, use_model_bounds), p0_full)
+
     # --- Datasets: one plant run, or several sharing the parameter vector ---
     multi, obs_list, tobs_list = _split_datasets(observations, t_obs)
     n_datasets = len(obs_list)
@@ -897,12 +997,7 @@ def _resolve_plant_problem(
 
     # Each dataset's ``C0``: its own ``y0`` in a multi-batch fit, the base state
     # in a free-IC fit, otherwise a placeholder the forward model does not read.
-    if multi:
-        C0_list = y0_list
-    elif m_ic:
-        C0_list = [y0_base]
-    else:
-        C0_list = [jnp.zeros(1)]
+    C0_list = y0_list if multi else [y0_base if m_ic else jnp.zeros(1)]
     datasets, digest_parts, obs_parts, obs_seen, n_seen_per_output = _plant_datasets(
         (obs_list, tobs_list, span_list, sigma_list), C0_list, n_observed, loss
     )
@@ -1086,7 +1181,8 @@ def calibrate_plant(
         list of starts through the one compiled objective, as for a reactor; a
         dict start names plant parameters (``"<model>.<param>"``), as do the keys
         of ``OptimizerConfig.bounds``. The free parameters stay inside the
-        ``bounds:`` their models declare (unless ``use_model_bounds=False``), and
+        ``bounds:`` their models declare and, for a unit's setting, inside what the
+        unit can run at (unless ``use_model_bounds=False``), and
         ``param_halfwidth`` adds a box around the start. A quantity that ends on a
         bound is listed in ``result.at_bound`` and gets a ``nan`` Laplace standard
         deviation. With ``loss="nll"``, ``sigma="estimate"`` estimates the noise
@@ -1177,6 +1273,9 @@ def calibrate_plant(
         bounds=optimizer.bounds,
         use_model_bounds=optimizer.use_model_bounds,
     )
+    # The solves of a fit read traced parameters; a profile checks its own once.
+    if _sweep_point is None:
+        check_solve_start(plant, problem.p0_full)
 
     fm = _PlantForwardModel(
         plant=plant,
@@ -1192,7 +1291,7 @@ def calibrate_plant(
 
     # The stages are passed by the names imported here, which is where the plant
     # tests stub the objective build and the optimiser out.
-    return _run_fit(
+    result = _run_fit(
         problem,
         fm,
         cfg,
@@ -1202,3 +1301,5 @@ def calibrate_plant(
         build_objective=_build_objective,
         run_multistart=_run_multistart,
     )
+    _warn_of_settings_refused(plant, result.params)
+    return result

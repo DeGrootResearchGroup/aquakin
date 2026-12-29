@@ -161,6 +161,7 @@ def test_an_evaluations_limits_and_prices_are_edited_in_rows(page, tmp_path):
     price = _select(dialog, "Price")
     assert _options(page, price)[:2] == ["currency", "energy_price"]
     _choose(page, price, "energy_price")
+    expect(dialog.get_by_text("per kWh; 0.12 if not given")).to_have_count(1)
     dialog.get_by_label("Value", exact=True).fill("0.12")
 
     dialog.get_by_role("button", name="Create").click()

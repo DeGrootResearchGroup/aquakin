@@ -10,10 +10,12 @@ compares the two plants' states and time derivatives, which every solve is made 
 import dataclasses
 import re
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from aquakin import OptimizerConfig
 from aquakin.plant import ActivatedSludgeTank, Aeration, MBRUnit, TankZone, evaluate_plant
 from aquakin.plant.derived import settings
 from aquakin.plant.errors import WiringError
@@ -92,13 +94,99 @@ def test_a_setting_edited_in_place_is_solved_and_saved_alike(case_id, build, tmp
                 solved = _response(plant)
             except ValueError as refusal:
                 with pytest.raises(ValueError, match=re.escape(str(refusal))):
-                    _response(_reopened(plant, tmp_path))
+                    plant.to_spec()
             else:
                 assert _same(solved, _response(_reopened(plant, tmp_path))), f"{name}.{setting}"
                 moved += not _same(solved, before)
             setattr(unit, field, given)
     assert moved > 0
     assert _same(_response(plant), before)
+
+
+@pytest.mark.parametrize("case_id", CASES)
+def test_a_value_the_constructor_refuses_is_refused_after_an_edit(case_id, build):  # noqa: F811  (the fixture)
+    """Each number of each unit made negative, and made a thousand times
+    larger: where the constructor refuses the value, so do the solve and the save
+    of a plant whose unit was edited to it, until the edit is undone (#2046)."""
+    plant = build(CASES[case_id])
+    before = _response(plant)
+    refused = 0
+    for name in [n for n in plant.units if n not in plant._derived_units]:
+        for setting, value in settings(plant.units[name]).items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            for impossible in (-abs(value) - 1, 1000 * abs(value) + 1):
+                unit = plant.units[name]
+                try:
+                    dataclasses.replace(unit, **{setting: impossible})
+                except ValueError as exc:
+                    message = str(exc)
+                else:
+                    continue
+                refused += 1
+                setattr(unit, setting, impossible)
+                for use in (plant.initial_state, plant.to_spec, plant.initial_state):
+                    with pytest.raises(ValueError) as caught:
+                        use()
+                    assert message in str(caught.value) and name in str(caught.value)
+                setattr(unit, setting, value)
+    if case_id in {"mbr", "ideal_clarifier", "thickener", "primary_clarifier", "takacs"}:
+        assert refused > 0
+    assert _same(_response(plant), before)
+
+
+@pytest.mark.parametrize("case_id", CASES)
+def test_a_parameter_meets_the_constructors_limits(case_id, build):  # noqa: F811  (the fixture)
+    """What a unit's constructor refuses of a setting, ``parameter_values`` (and
+    so a scenario or a sweep, which build their parameters with it) refuses of the
+    parameter of that name; a value it accepts passes."""
+    plant = build(CASES[case_id])
+    for name in plant.parameter_names():
+        owner, _, setting = name.partition(".")
+        unit = plant.units.get(owner)
+        value = getattr(unit, setting, None)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        plant.parameter_values({name: value})
+        for given in (-abs(value) - 1, 1000 * abs(value) + 1):
+            try:
+                dataclasses.replace(unit, **{setting: given})
+            except ValueError as exc:
+                with pytest.raises(ValueError) as caught:
+                    plant.parameter_values({name: given})
+                assert str(exc) in str(caught.value)
+            else:
+                plant.parameter_values({name: given})
+
+
+@pytest.mark.parametrize(("case_id", "name", "message"), [
+    ("aerated_tank", "tank.kla", "Aeration kla must be >= 0"),
+    ("aerated_tank", "tank.alpha", "Aeration alpha must be >= 0"),
+    ("aerated_sbr", "sbr.beta", "SBRAeration beta must be >= 0"),
+    ("ideal_clarifier", "clar.capture_efficiency", r"capture_efficiency must be in \[0, 1\]"),
+])
+def test_an_impossible_value_in_a_parameter_vector_is_refused(case_id, name, message, build):  # noqa: F811  (the fixture)
+    """A kLa of -5 ran without a word and drove the oxygen below zero (#2046). A
+    value inside an aeration spec counts, given by name or by its index in the
+    vector a solve takes; a vector accepted before is not a way round an edit."""
+    plant = build(CASES[case_id])
+    with pytest.raises(ValueError, match=message):
+        plant.parameter_values({name: -5.0})
+    vector = plant.default_parameters().at[plant.parameter_index(name)].set(-5.0)
+    for _ in range(2):
+        with pytest.raises(ValueError, match=message):
+            plant.solve((0.0, 0.1), params=vector)
+    with pytest.raises(ValueError, match=message):
+        plant.steady_state(vector)
+
+
+def test_shares_that_no_longer_sum_to_one_are_refused(simple_model):
+    plant = CASES["ratio_splitter"].build(simple_model)
+    plant.initial_state()
+    unit = plant.units["split"]
+    unit.output_port_ratios = {k: 2 * v for k, v in unit.output_port_ratios.items()}
+    with pytest.raises(ValueError, match="'split' ratios must sum to 1"):
+        plant.solve((0.0, 1.0))
 
 
 # --- an activated-sludge tank's zones ------------------------------------------------
@@ -332,6 +420,56 @@ def test_a_solution_reads_the_same_after_the_tank_object_is_changed(asm1):
     plant.mass_balance(solution)
     solution.plant.solve((0.0, 0.05))
     assert solution.plant.to_spec()["units"]["basin"]["internal_recycle"] == 4000.0
+
+
+# --- the limits where values are traced, or searched ------------------------------------
+
+
+def test_the_limits_do_not_stop_a_gradient_or_a_jitted_sweep(asm1):
+    """A parameter being differentiated or swept inside ``jax.jit`` holds no
+    number to check: the solve of an edited unit runs there, its edit is still
+    checked, and the gradient by the zone's kLa is a central difference's."""
+    plant, _ = _basin(asm1, internal_recycle=None)
+    plant.units["basin_aer1"].volume = 1000.0
+    base = plant.default_parameters()
+    i = plant.parameter_index("basin_aer1.kla")
+    j = asm1.species_index["SO"]
+
+    def oxygen(kla):
+        sol = plant.solve((0.0, 0.05), params=base.at[i].set(kla))
+        return plant.states_by_unit(sol.state[-1])["basin_aer1"][j]
+
+    slope = float(jax.jit(jax.grad(oxygen))(120.0))
+    assert slope == pytest.approx(float(oxygen(121.0) - oxygen(119.0)) / 2.0, rel=1e-3)
+    swept = jax.jit(jax.vmap(oxygen))(jnp.array([60.0, 120.0]))
+    assert float(swept[1]) == pytest.approx(float(oxygen(120.0)), rel=1e-6)
+
+    plant.units["basin_aer1"].volume = -1.0
+    with pytest.raises(ValueError, match="basin_aer1: volume must be a positive number"):
+        jax.jit(oxygen)(120.0)
+
+
+def test_a_fit_bound_a_unit_cannot_run_at_is_refused_before_a_solve(simple_model, monkeypatch):
+    """A range that holds no value the unit takes; one that is only too wide is
+    narrowed to what it takes."""
+    plant = CASES["ideal_clarifier"].build(simple_model)
+    name = "clar.capture_efficiency"
+
+    def fit(pair):
+        return plant.calibrate(
+            jnp.ones((2, 1)), jnp.array([0.5, 1.0]), [name], target="clar.overflow",
+            observed_channels=["B"], t_span=(0.0, 1.0), optimizer=OptimizerConfig(bounds={name: pair}))
+
+    def solve(*_, **__):
+        raise RuntimeError("solved")
+
+    monkeypatch.setattr(Plant, "solve", solve)
+    for pair in ((1.5, 2.0), (-2.0, -0.5)):
+        with pytest.raises(ValueError, match=rf"of '{name}' hold no value .* 0 to 1"):
+            fit(pair)
+    for pair in ((0.5, 0.9), (-0.2, 1.5)):  # these get as far as a solve
+        with pytest.raises(RuntimeError, match="solved"):
+            fit(pair)
 
 
 def test_a_zone_replaced_by_another_kind_of_unit_is_refused(asm1):

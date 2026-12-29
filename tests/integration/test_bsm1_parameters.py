@@ -137,9 +137,11 @@ def test_writing_a_spec_refuses_parameters_that_are_not_a_mapping(bsm1, tmp_path
         write_spec(spec, tmp_path / "flowsheet.yaml")
 
 
-def test_the_bsm1_template_and_a_frozen_study_of_it_keep_the_benchmark_set(bsm1, tmp_path):
+def test_the_bsm1_template_and_a_frozen_study_of_it_keep_the_benchmark_set(tmp_path):
     from aquakin.study import freeze_study, new_project
 
+    # The template loads asm1 with the benchmark's set, its tanks at the 15 degC it holds at.
+    bsm1 = build_bsm1(aquakin.load_model("asm1", parameter_set="bsm"))
     new_project(tmp_path, "bsm1")
     template = Plant.from_spec(tmp_path / "flowsheet.yaml")
     np.testing.assert_array_equal(
@@ -150,3 +152,17 @@ def test_the_bsm1_template_and_a_frozen_study_of_it_keep_the_benchmark_set(bsm1,
     np.testing.assert_array_equal(
         np.asarray(snapshot.default_parameters()), np.asarray(bsm1.default_parameters())
     )
+    assert float(bsm1.default_parameters()[bsm1.parameter_index("asm1.muH")]) == 4.0
+    assert {template.units[f"tank{i}"].conditions["T"] for i in range(1, 6)} == {288.15}
+
+
+def test_the_bsm1_template_gives_the_derivative_of_the_plain_builders_plant(bsm1, tmp_path):
+    from aquakin.study import new_project
+
+    new_project(tmp_path, "bsm1")
+    template = Plant.from_spec(tmp_path / "flowsheet.yaml")
+    y = np.asarray(template.initial_state())
+    y = y + 5.0 * np.abs(np.sin(np.arange(y.size)))  # every state present
+    plain = build_bsm1(aquakin.load_model("asm1"))
+    plain.add_influent("feed", bsm1.influents["feed"])
+    np.testing.assert_array_equal(np.asarray(template.derivative(y)), np.asarray(plain.derivative(y)))

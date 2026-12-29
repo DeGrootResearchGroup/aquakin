@@ -104,6 +104,7 @@ aquakin/
 │   │   ├── per_model.py             # per_model(): what is worked out once per model object
 │   │   ├── phases.py                # each species' phase (declared, else the X / S_gas_
 │   │   │                            #   name rule) -> CompiledModel.species_phases
+│   │   ├── plausibility.py          # a dissolved species above 1 mol/L (a unit slip) warns
 │   │   ├── populations.py           # populations: block -> CompiledModel.populations
 │   │   │                            #   (biomass, stores, substrates; metadata only)
 │   │   ├── positivity.py            # the positivity limiter: each species' threshold, each process' factor
@@ -253,6 +254,7 @@ aquakin/
 │   │   │   ├── laplace.py           #   Laplace posterior, at-bound checks
 │   │   │   ├── noise.py             #   small-sample correction of an estimated noise:
 │   │   │   │                        #   degrees of freedom per output and parameter
+│   │   │   ├── response.py          #   nothing_responds(): no observation moves with the fit
 │   │   │   ├── driver.py            #   _run_fit / _fit_result: shared with Plant.calibrate
 │   │   │   ├── sampling.py          #   sample_posterior(): random-walk Metropolis on the
 │   │   │   │                        #   fit's density, R-hat / ESS (+ Plant.sample_posterior)
@@ -296,8 +298,10 @@ aquakin/
 │   │   │                            #   events) and the jit builders
 │   │   ├── steady_solve.py          # Plant.steady_state (PTC + fallback ladder),
 │   │   │                            #   Plant.run_to_steady_state
+│   │   ├── design_flow.py           # DesignFlowWarning: a feed far from plant.design_flow
 │   │   ├── state_checks.py          # check_returned_state: the one check of a returned
 │   │   │                            #   steady state (store limits, digester producers, minerals)
+│   │   ├── misread_constants.py     # a builder's rate constants read at the wrong temperature
 │   │   ├── solids_check.py          # suspended solids missing from a plant's TSS: a feed or reagent
 │   │   │                            #   without its solids state, a particulate no TSS counts, one a unit leaves out
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM
@@ -371,6 +375,8 @@ aquakin/
 │   │   │                            #   what it measures (n first-order lags, noise, a range clip)
 │   │   ├── time_record.py           # TimeRecord: samples (t, value) interpolated in time,
 │   │   │                            #   read from and written to a two-column table
+│   │   ├── n2o.py                   # the N2O aeration strips: direct_n2o_emission, and
+│   │   │                            #   what evaluate's footprint counts
 │   │   ├── noise.py                 # NoiseRecord: a sensor's noise, a TimeRecord
 │   │   ├── recorded_signal.py       # RecordedSignal: replays a SignalRecord (a logged
 │   │   │                            #   control signal) on the signal bus
