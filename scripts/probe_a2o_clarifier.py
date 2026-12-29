@@ -79,7 +79,7 @@ def run(area: float, ras: float, wastage: float) -> dict:
 
     clar = plant.units["clarifier"]
     layers = clar._layered(plant.states_by_unit(sol.final_state)["clarifier"])
-    tss_layers = [float(clar._tss(layer)) for layer in layers]  # bottom -> top
+    tss_layers = [float(jnp.sum(layer * clar._factors_arr)) for layer in layers]  # bottom -> top
     eff = plant.stream(sol, "effluent")
     feed = plant.stream(sol, "aer_split.to_clarifier")
     under = plant.stream(sol, "clarifier.underflow")

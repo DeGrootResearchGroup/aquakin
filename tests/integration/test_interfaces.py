@@ -798,3 +798,45 @@ def test_a_plant_with_a_strict_translator_solves_until_the_limit_is_broken(nets)
     np.testing.assert_array_equal(end(True, 5.0), end(False, 5.0))
     with pytest.raises(RuntimeError, match="electron-acceptor"):
         end(True, 1e5)
+
+
+UNUSED_PKAS = [
+    ("asm1_to_adm1", "pK_a_va_base", 4.86),
+    ("asm1_to_adm1", "pK_a_bu_base", 4.82),
+    ("asm1_to_adm1", "pK_a_pro_base", 4.88),
+    ("asm1_to_adm1", "pK_a_ac_base", 4.76),
+    ("adm1_to_asm1", "pK_w_base", 14.0),
+]
+
+
+@pytest.mark.parametrize(("kind", "setting", "default"), UNUSED_PKAS)
+def test_a_pka_an_interface_does_not_use_is_refused_unless_it_is_the_default(
+    asm1, adm1, kind, setting, default
+):
+    """Each interface has one or more pKa settings its charge balance does not
+    read. Another value than the default would change nothing, so it is refused;
+    the default, which saved projects hold, is taken."""
+    make = {
+        "asm1_to_adm1": lambda **kw: ASM1toADM1(source_model=asm1, target_model=adm1, **kw),
+        "adm1_to_asm1": lambda **kw: ADM1toASM1(source_model=adm1, target_model=asm1, **kw),
+    }[kind]
+    assert getattr(make(**{setting: default}), setting) == default
+    with pytest.raises(ValueError, match=f"{setting} has no effect.*restore the default, {default}"):
+        make(**{setting: default + 0.1})
+
+
+def test_the_pkas_an_interface_uses_can_still_be_set(asm1, adm1):
+    """The settings the charge balances do read are not refused, and count: a
+    higher pKa of ammonium leaves more of it charged at pH 7.5."""
+    C_adm = adm1.default_concentrations()
+    C_asm = asm1.concentrations({"SNH": 30.0, "SALK": 7.0, "XS": 5000.0, "XND": 200.0})
+    for make, C, reads in (
+        (lambda **kw: ASM1toADM1(source_model=asm1, target_model=adm1, **kw), C_asm,
+         ("pK_w_base", "pK_a_co2_base", "pK_a_IN_base")),
+        (lambda **kw: ADM1toASM1(source_model=adm1, target_model=asm1, **kw), C_adm,
+         ("pK_a_va_base", "pK_a_bu_base", "pK_a_pro_base", "pK_a_ac_base", "pK_a_co2_base", "pK_a_IN_base")),
+    ):  # fmt: skip
+        base = np.asarray(make().translate(C, digester_pH=7.5))
+        for name in reads:
+            changed = make(**{name: getattr(make(), name) + 0.5}).translate(C, digester_pH=7.5)
+            assert not np.array_equal(np.asarray(changed), base), name
