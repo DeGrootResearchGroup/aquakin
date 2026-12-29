@@ -29,7 +29,7 @@ from aquakin.plant.design_flow import design_flow_finding
 from aquakin.plant.influent import influent_peaks
 from aquakin.plant.kinetic import model_temperature_scale
 from aquakin.plant.mineral_check import check_plant_minerals
-from aquakin.plant.misread_constants import warn_misread_constants
+from aquakin.plant.misread_constants import misread_constants, warn_misread_constants
 from aquakin.plant.units import ProcessRateUnit, StaticReactionTemperatureUnit, unit_model
 
 
@@ -159,12 +159,16 @@ def _held_temperatures(plant, params) -> list:
 
 def plant_warnings(plant) -> list[str]:
     """What a solve of ``plant`` at its default parameters would warn about that
-    can be told without solving it, for ``Plant.check``: the temperature of a
-    digester held at its own ``T``, a feed far from the design flow, and each
-    influent's concentrations."""
+    can be told without solving it, for ``Plant.check``: rate constants read at
+    another temperature than they hold at, the temperature of a digester held at its
+    own ``T``, a feed far from the design flow, and each influent's concentrations."""
     with jax.ensure_compile_time_eval():  # the plant is concrete, also inside a caller's trace
-        held = _held_temperatures(plant, plant.default_parameters())
-        findings = [temperature_blind_digesters(held), design_flow_finding(plant)]
+        params = plant.default_parameters()
+        findings = [
+            misread_constants(plant, params),
+            temperature_blind_digesters(_held_temperatures(plant, params)),
+            design_flow_finding(plant),
+        ]
         for name, influent in plant.influents.items():
             peaks = influent_peaks(influent)
             findings.append(implausible_message(influent.model, peaks, f"influent '{name}'"))
