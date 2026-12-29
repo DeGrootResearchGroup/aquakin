@@ -18,6 +18,6 @@ D2=D+.01*np.random.default_rng(1).normal(size=D.shape)
 with warnings.catch_warnings(record=True) as w:
   warnings.simplefilter("always")
   try:
-    q=plant_profile_likelihood(p,D2,T,["s.a","s.b"],profile_param="s.a",grid=np.linspace(.66,.86,9),t_span=(0.,10.),y0=y0,observables=O,params=p.parameter_values({'s.b':.1}))
+    q=plant_profile_likelihood(p,D2,T,["s.a","s.b"],profile_param="s.a",grid=np.linspace(.66,.86,9),t_span=(0.,10.),y0=y0,observables=O,sigma=.01,params=p.parameter_values({'s.b':.1}))
     print("profile",q.ci if hasattr(q,"ci") else q,[str(x.message)[:120] for x in w]); print(np.asarray(getattr(q,"profile_loss",getattr(q,"nll",[]))))
   except Exception as e: print("profile",type(e).__name__,str(e)[:300])
