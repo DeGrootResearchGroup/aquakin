@@ -216,6 +216,11 @@ def at_least(x, bound: float) -> jnp.ndarray:
     return jnp.where(x < bound, bound, x)
 
 
+def _feeds(inputs: dict[str, Stream], names) -> list[tuple[jnp.ndarray, jnp.ndarray]]:
+    """Each named inlet's flow and concentrations, in the model's own units."""
+    return [(s.Q, s.C) for s in (inputs[n] for n in names)]
+
+
 def mixed_feed(inputs: dict[str, Stream], names) -> tuple[jnp.ndarray, jnp.ndarray]:
     """``(Q_total, C_in)`` for a Q-weighted multi-inlet feed.
 
@@ -242,10 +247,9 @@ def mixed_feed(inputs: dict[str, Stream], names) -> tuple[jnp.ndarray, jnp.ndarr
     """
     Q_total = jnp.zeros(())
     mass = jnp.zeros(())
-    for n in names:
-        s = inputs[n]
-        Q_total = Q_total + s.Q
-        mass = mass + s.Q * s.C
+    for Q, C in _feeds(inputs, names):
+        Q_total = Q_total + Q
+        mass = mass + Q * C
     return Q_total, mass / (Q_total + EPS_Q)
 
 
@@ -275,8 +279,8 @@ def feed_dilution(inputs: dict[str, Stream], names, C: jnp.ndarray, volume) -> j
         ``(n_species,)`` the rate of change of ``C``.
     """
     change = jnp.zeros_like(C)
-    for n in names:
-        change = change + inputs[n].Q * (inputs[n].C - C)
+    for Q, C_in in _feeds(inputs, names):
+        change = change + Q * (C_in - C)
     return change / volume
 
 
