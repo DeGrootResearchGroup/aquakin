@@ -60,6 +60,7 @@ from aquakin.plant import stream_reading as _stream_reading
 from aquakin.plant.clock_defaults import setting_record
 from aquakin.plant.derived import (
     Same,
+    builds_from_settings,
     detach,
     is_cached_property,
     public_attributes,
@@ -447,13 +448,16 @@ def _build_again(copied: dict[str, _Kept], name: str, unit):
 
 
 def _is_built_from_its_settings(unit) -> bool:
-    """Whether ``unit``'s class is called with its fields: a dataclass, unless it has an
-    ``__init__`` of its own that takes other arguments, as a subclass of a shipped unit
-    may."""
-    if not dataclasses.is_dataclass(unit):
+    """Whether ``unit``'s constructor takes its settings and nothing else.
+
+    Stricter than :func:`~aquakin.plant.derived.builds_from_settings`, which allows a
+    further argument with a default: the unit does not keep what it was given there,
+    so one built again could differ from it.
+    """
+    if not builds_from_settings(unit):
         return False
     init = {f.name for f in dataclasses.fields(unit) if f.init}
-    return inspect.signature(type(unit)).parameters.keys() == init
+    return inspect.signature(type(unit)).parameters.keys() <= init
 
 
 def _warn_of_kept_values(name: str, unit, kept: _Kept, before: AsBuilt | None) -> None:
