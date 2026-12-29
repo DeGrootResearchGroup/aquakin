@@ -22,7 +22,7 @@ import jax.numpy as jnp
 
 from aquakin.core.populations import WASHED_OUT_FRACTION
 from aquakin.integrate._solver import StepBudgetError
-from aquakin.plant.units import unit_model
+from aquakin.plant.units import ReactionBalanceUnit, unit_model
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:
@@ -55,7 +55,10 @@ def washed_out(plant: Plant, start: Any, state: Any) -> list[LostOrganism]:
     :data:`~aquakin.core.populations.WASHED_OUT_FRACTION` of its largest in ``start``,
     over every state entry that is its concentration: a tank's liquid, a biofilm's
     layers, a settler's layers held by species. Units are read one by one, so that one
-    of two digesters or parallel tanks is not hidden by the other.
+    of two digesters or parallel tanks is not hidden by the other. Only units where
+    reactions run are read
+    (:class:`~aquakin.plant.units.ReactionBalanceUnit`): elsewhere, as in a primary
+    clarifier, organisms only pass through, and go when their feed holds none.
 
     Only what a model declares under ``populations:`` is an organism here, so a model
     without that block has none to lose.
@@ -76,7 +79,7 @@ def washed_out(plant: Plant, start: Any, state: Any) -> list[LostOrganism]:
     for name in plant._unit_order:
         unit = plant.units[name]
         model = unit_model(unit)
-        if model is None or not model.populations:
+        if not isinstance(unit, ReactionBalanceUnit) or model is None:
             continue
         entries = unit.state_layout().entries
         for population in model.populations:

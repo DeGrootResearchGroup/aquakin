@@ -15,6 +15,7 @@ import pytest
 import aquakin.plant.steady_solve as steady_solve
 from aquakin.integrate._solver import StepBudgetError
 from aquakin.plant import ADM1DigesterUnit, CSTRUnit, InfluentSeries, Plant, WashedOutWarning
+from aquakin.plant.bsm import build_bsm2
 from aquakin.plant.results import SteadyStateResult
 from aquakin.plant.washed_out import warn_washed_out, washed_out
 
@@ -163,6 +164,16 @@ def test_an_organism_is_lost_below_a_thousandth_unit_by_unit(tank, asm1, one, tw
     tank.initial_state()
     found = washed_out(tank, _state(tank, asm1, 100.0, 100.0), _state(tank, asm1, one, two))
     assert [(o.unit, o.biomass) for o in found] == [(unit, "XB_A") for unit in lost]
+
+
+def test_an_organism_that_only_passes_through_is_not_lost(bsm2_asm1):
+    """BSM2's primary clarifier starts with nitrifiers that its feed does not bring. Nothing
+    grows there, so that they go says nothing about the plant, and needs no forward run."""
+    plant = build_bsm2(asm1_model=bsm2_asm1)
+    start = plant.initial_state()
+    at = int(plant.named_state(jnp.arange(start.size, dtype=float))["primary"]["XB_A"])
+    assert float(start[at]) > 0.0
+    assert washed_out(plant, start, start.at[at].set(0.0)) == []
 
 
 def test_an_organism_the_start_did_not_hold_is_not_lost(tank, asm1):
