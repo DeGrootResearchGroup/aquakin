@@ -72,6 +72,14 @@ def test_a_changed_value_is_refused_by_name(kind, name):
     assert not [other for other in FORMER - {name} if f"'{other}'" in str(error.value)]
 
 
+@pytest.mark.parametrize(("kind", "name"), [("asm1_to_adm1", "pK_a_ac_base"), ("adm1_to_asm1", "pK_w_base")])
+def test_a_changed_pka_that_never_had_an_effect_is_refused_with_its_default(kind, name):
+    """The file holds these at their defaults, and opens (above)."""
+    with pytest.raises(SpecError, match=rf"{name} has no effect.*restore the default") as error:
+        _open(_saved(kind, **{name: 5.5}))
+    assert "connections[" in str(error.value)
+
+
 def test_a_value_that_is_no_number_is_refused():
     with pytest.raises(SpecError, match="'fnaa' is 'x' here"):
         _open(_saved("asm1_to_adm1", fnaa="x"))

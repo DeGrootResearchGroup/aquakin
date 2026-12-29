@@ -880,6 +880,23 @@ class UnlocatedSwitchUnit(Protocol):
 
 
 @runtime_checkable
+class SharedLimitUnit(Protocol):
+    """A unit that limits several of its settings together, and in a solve with traced
+    settings, which cannot be refused, brings them within that limit.
+
+    ``settings_within_shared_limit(values, free)`` takes every setting's value and the
+    names of those being fitted, and gives the fitted ones values within the limit, the
+    others staying as they are (:mod:`aquakin.plant.shared_limits`).
+    """
+
+    def flow_param_local_names(self) -> list[str]: ...
+
+    def settings_within_shared_limit(
+        self, values: dict[str, float], free: set[str]
+    ) -> dict[str, float]: ...
+
+
+@runtime_checkable
 class SwitchConstantUnit(Protocol):
     """A unit with named constants that set when a ``step`` call switches, or
     where a ``floor`` or ``mod`` call makes a value jump.
