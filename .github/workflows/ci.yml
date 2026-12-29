@@ -396,13 +396,13 @@ jobs:
   #     about 4 GB at `-n 4`), and two shards of two workers left half of each
   #     runner's cores idle; one job takes 40 % less runner time and stays well
   #     inside the integration shards' wall time (docs/ci.md).
-  #   - `integration`: tests/integration, 6 shards of TWO workers, split EVEN BY
+  #   - `integration`: tests/integration, 9 shards of TWO workers, split EVEN BY
   #     COUNT on purpose.
   #     Memory follows the number of solves a worker compiles, not their wall time,
   #     and balancing by duration could pile many quick solves into one shard. The
   #     run step points pytest-split at a durations file that does not exist so the
   #     count split holds whatever `.test_durations` records.
-  # Each integration worker now runs ~1/12 of the set instead of ~1/8, and a shard
+  # Each integration worker now runs ~1/18 of the set instead of ~1/8, and a shard
   # holds two workers instead of four, so a shard peaks near half its old
   # footprint and a moved boundary no longer reaches the floor.
   #
@@ -523,7 +523,7 @@ jobs:
           retention-days: 3
 
   integration:
-    name: integration tests (py${{ matrix.python-version }} shard ${{ matrix.group }}/6)
+    name: integration tests (py${{ matrix.python-version }} shard ${{ matrix.group }}/9)
     # Same triggers as `unit` (see there).
     if: >-
       github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
@@ -542,7 +542,7 @@ jobs:
         # oldest supported Python runs these tests nightly (`nightly.yml`), and
         # 3.12 and 3.15 run `unit` and `ui` here (see `unit`).
         python-version: ["3.14"]
-        group: [1, 2, 3, 4, 5, 6]
+        group: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v7
 
@@ -594,7 +594,7 @@ jobs:
         run: >-
           pytest tests/integration -m "$FAST_MARKERS" -v -rs -n 2
           -o faulthandler_timeout=120
-          --splits 6 --group ${{ matrix.group }}
+          --splits 9 --group ${{ matrix.group }}
           --durations-path "$RUNNER_TEMP/count-split-not-durations.json"
           --cov --cov-report=xml
           --durations=15 --timeout=600 --timeout-method=thread
@@ -939,7 +939,7 @@ jobs:
 
       - name: Upload to Codecov
         if: steps.reports.outputs.files != ''
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ steps.reports.outputs.files }}
@@ -1174,7 +1174,7 @@ jobs:
 
       - name: Upload coverage to Codecov
         if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.xml
@@ -1380,7 +1380,7 @@ jobs:
         # line-tracking (MBs), negligible against the multi-GB JAX programs that
         # bound this tier's memory. Non-failing, so it can never affect any gate.
         if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.xml
@@ -1466,7 +1466,7 @@ jobs:
 
       - name: Upload coverage to Codecov
         if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.xml
@@ -1623,7 +1623,7 @@ jobs:
       || (github.event_name == 'pull_request' && github.event.action == 'labeled'
           && github.event.label.name == 'refresh-durations')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
@@ -1632,22 +1632,31 @@ jobs:
             select: tests/unit
             workers: 4
           - name: integration-1
-            select: tests/integration --splits 6 --group 1
+            select: tests/integration --splits 9 --group 1
             workers: 2
           - name: integration-2
-            select: tests/integration --splits 6 --group 2
+            select: tests/integration --splits 9 --group 2
             workers: 2
           - name: integration-3
-            select: tests/integration --splits 6 --group 3
+            select: tests/integration --splits 9 --group 3
             workers: 2
           - name: integration-4
-            select: tests/integration --splits 6 --group 4
+            select: tests/integration --splits 9 --group 4
             workers: 2
           - name: integration-5
-            select: tests/integration --splits 6 --group 5
+            select: tests/integration --splits 9 --group 5
             workers: 2
           - name: integration-6
-            select: tests/integration --splits 6 --group 6
+            select: tests/integration --splits 9 --group 6
+            workers: 2
+          - name: integration-7
+            select: tests/integration --splits 9 --group 7
+            workers: 2
+          - name: integration-8
+            select: tests/integration --splits 9 --group 8
+            workers: 2
+          - name: integration-9
+            select: tests/integration --splits 9 --group 9
             workers: 2
     steps:
       - uses: actions/checkout@v7
@@ -1670,7 +1679,7 @@ jobs:
         # Same selection as the fast gate (`$FAST_MARKERS`); the slow/validation
         # tests are recorded by `refresh-durations` under their own shards'
         # configuration.
-        timeout-minutes: 37
+        timeout-minutes: 57
         run: >-
           pytest ${{ matrix.select }} -m "$FAST_MARKERS" -q -n ${{ matrix.workers }}
           --store-durations --durations-path durations-${{ matrix.name }}.json

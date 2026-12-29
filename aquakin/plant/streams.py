@@ -195,17 +195,59 @@ def total_flow(flows) -> jnp.ndarray:
     return total
 
 
+def at_least(x, bound: float) -> jnp.ndarray:
+    """``max(x, bound)``, whose derivative is ``x``'s at ``x == bound``.
+
+    ``jnp.maximum`` gives each argument half of it at a tie, and a flow often is
+    exactly on its bound: a closed pump, a bypass that takes nothing.
+
+    Parameters
+    ----------
+    x : jax.typing.ArrayLike
+        The value to bound.
+    bound : float
+        Its lower bound.
+
+    Returns
+    -------
+    jnp.ndarray
+        The bounded value.
+    """
+    return jnp.where(x < bound, bound, x)
+
+
+def within(x, low, high) -> jnp.ndarray:
+    """``clip(x, low, high)``, whose derivative is ``x``'s on either bound too.
+
+    The two-sided :func:`at_least`: a pump that is off, or that takes the whole feed.
+
+    Parameters
+    ----------
+    x, low, high : jax.typing.ArrayLike
+        The value and its bounds, ``low <= high``.
+
+    Returns
+    -------
+    jnp.ndarray
+        The bounded value.
+    """
+    return jnp.where(x < low, low, jnp.where(x > high, high, x))
+
+
+def _feeds(inputs: dict[str, Stream], names) -> list[tuple[jnp.ndarray, jnp.ndarray]]:
+    """Each named inlet's flow and concentrations, in the model's own units."""
+    return [(s.Q, s.C) for s in (inputs[n] for n in names)]
+
+
 def mixed_feed(inputs: dict[str, Stream], names) -> tuple[jnp.ndarray, jnp.ndarray]:
     """``(Q_total, C_in)`` for a Q-weighted multi-inlet feed.
 
     The total inflow ``Σ Q`` and the flow-weighted inlet concentration
-    ``Σ(Q·C) / Σ(Q)`` -- the shared rule every well-mixed multi-inlet unit (the
-    ADM1 digester, the primary-clarifier holding tank, the IFAS bulk) uses to form
-    the feed its dilution term drives toward. The concentration companion to
-    :func:`mixed_scalars` (which combines the side-channel scalars) and
-    :func:`total_flow`. The division is guarded by the shared ``EPS_Q`` so a
-    momentarily zero total inflow yields ``0`` rather than ``inf`` -- matching the
-    ``/(Q_total + 1e-12)`` guard these units carried inline.
+    ``Σ(Q·C) / Σ(Q)``: what a unit without a volume (the mixer) sends on. The
+    concentration companion to :func:`mixed_scalars` (which combines the side-channel
+    scalars) and :func:`total_flow`. The division is guarded by the shared ``EPS_Q``,
+    so a zero total inflow gives ``0`` rather than ``nan``. A tank does not dilute with
+    it: see :func:`feed_dilution`.
 
     Parameters
     ----------
@@ -223,11 +265,41 @@ def mixed_feed(inputs: dict[str, Stream], names) -> tuple[jnp.ndarray, jnp.ndarr
     """
     Q_total = jnp.zeros(())
     mass = jnp.zeros(())
-    for n in names:
-        s = inputs[n]
-        Q_total = Q_total + s.Q
-        mass = mass + s.Q * s.C
+    for Q, C in _feeds(inputs, names):
+        Q_total = Q_total + Q
+        mass = mass + Q * C
     return Q_total, mass / (Q_total + EPS_Q)
+
+
+def feed_dilution(inputs: dict[str, Stream], names, C: jnp.ndarray, volume) -> jnp.ndarray:
+    """What the inlets change the contents ``C`` of a full, well-mixed tank by.
+
+    ``sum(Q_i (C_i - C)) / V``: the shared rule of every tank whose outflow is its
+    inflow (the CSTR, the digesters, the primary clarifier's holding tank, the IFAS
+    bulk). It is written inlet by inlet, not through the mixed inlet concentration
+    ``sum(Q_i C_i) / sum(Q_i)``: that has to be given a value at no flow, and the
+    derivative by a closed inflow then misses what the inflow would bring.
+
+    Parameters
+    ----------
+    inputs : dict[str, Stream]
+        The unit's inlet streams keyed by input-port name.
+    names : iterable of str
+        The input-port names to combine (the unit's ``input_port_names``).
+    C : jnp.ndarray
+        ``(n_species,)`` the tank's concentrations.
+    volume : float or jnp.ndarray
+        The tank's volume.
+
+    Returns
+    -------
+    jnp.ndarray
+        ``(n_species,)`` the rate of change of ``C``.
+    """
+    change = jnp.zeros_like(C)
+    for Q, C_in in _feeds(inputs, names):
+        change = change + Q * (C_in - C)
+    return change / volume
 
 
 def split_by_capture(
