@@ -972,11 +972,6 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
             for q in ("N", "P")
         }
 
-    def _tss(self, layer_C: jnp.ndarray) -> jnp.ndarray:
-        """Total settleable solids (g/m³) in a layer from per-species
-        particulate concentrations."""
-        return jnp.sum(layer_C * self._factors_arr)
-
     def _interface_flux(self, tss_above, tss_below, f_above, f_below, X_min, coef=None):
         """Downward TSS flux across each interface, shape ``(n_layers - 1,)``.
 
