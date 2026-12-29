@@ -132,7 +132,14 @@ import jax
 import jax.numpy as jnp
 import jax.scipy.linalg as jsla
 
-from aquakin.integrate._solver import SolveStatus, StepTimes, recorded_step, sample_times
+from aquakin.integrate._solver import (
+    RESIDUAL_HELD,
+    ROUNDING,
+    SolveStatus,
+    StepTimes,
+    recorded_step,
+    sample_times,
+)
 from aquakin.integrate.exact_zeros import couplings, keep_exact_zeros
 
 # --- Kvaerno3 tableau (Kvaerno 2004; coefficients as in diffrax) -------------
@@ -391,6 +398,17 @@ def _stage_solve(residual, guess, lu, scale):
     with ``_ANDERSON_DEPTH = 0`` (the plain simplified Newton, or chord,
     iteration) the two coincide.
 
+    ``scale`` may be a :class:`_StageTest`, whose ``limit`` is the largest entry of
+    ``residual(x)`` that may be left unsolved. A step ``f`` measures the distance
+    to the root only if the factored ``J`` is near the Jacobian there: where a
+    rate turns on a constant far below the tolerance, ``J`` can hold a slope that
+    exists only within that constant of the present value, and every ``f`` is then
+    tiny while the residual stays large. So a first correction is not accepted
+    alone with an entry above ``limit``, and a later one fails the stage if it
+    left such an entry above :data:`~aquakin.integrate._solver.RESIDUAL_HELD` of
+    itself. An entry whose own correction is below ``rounding`` is not counted: it is the
+    rounding of two fast opposite rates, which no correction reduces. A bare ``scale`` tests ``f`` alone.
+
     Returns
     -------
     x : jnp.ndarray
@@ -403,6 +421,8 @@ def _stage_solve(residual, guess, lu, scale):
     iterations : jax.Array
         The number of iterations taken.
     """
+    test = scale if isinstance(scale, _StageTest) else _StageTest(scale, jnp.inf, 0.0)
+    scale = test.weight
     depth = _ANDERSON_DEPTH
     # The row count is spelled out rather than ``-1``, which is ambiguous for an
     # empty state (a plant of only stateless units).
@@ -431,26 +451,33 @@ def _stage_solve(residual, guess, lu, scale):
         )
         return f - correction.reshape(f.shape), dF, dX
 
+    def held(r, f, r_prev, it):
+        kept = (it == 0) | (r * r_prev > RESIDUAL_HELD * r_prev**2)
+        return jnp.any((jnp.abs(r) > test.limit) & kept & (jnp.abs(f) > test.rounding))
+
     def cond(c):
-        conv, div, it = c[-2], c[-1], c[5]
+        conv, div, it = c[8], c[9], c[5]
         return (~conv) & (~div) & (it < _MAXNEWT)
 
     def body(c):
-        x, f_prev, x_prev, dF, dX, it, dprev, rate, conv, div = c
-        f = precondition(residual(x))
+        x, f_prev, x_prev, dF, dX, it, dprev, rate, conv, div, r_prev = c
+        r = residual(x)
+        f = precondition(r)
         d = _wrms_max_row(f, scale)
         # The first correction has no rate estimate: it is accepted on its own
         # size (eta = 1) and reports no rate, so the step-growth limiter is not
         # fed the ratio of two round-off-level corrections.
         rate = jnp.where(it >= 1, d / (dprev + 1e-30), 0.0)
         eta = jnp.where(it >= 1, rate / jnp.maximum(1.0 - rate, _ETA_RATE_FLOOR), 1.0)
-        conv = (rate < 1.0) & (eta * d < _KAPPA)
-        div = ((it >= 1) & (rate >= 1.0)) | (~jnp.isfinite(d))
+        small = (rate < 1.0) & (eta * d < _KAPPA)
+        unsolved = held(r, f, r_prev, it)
+        conv = small & ~unsolved
+        div = ((it >= 1) & ((rate >= 1.0) | (small & unsolved))) | (~jnp.isfinite(d))
         dx, dF, dX = accelerate(f, x, f_prev, x_prev, dF, dX, it)
-        return x + dx, f, x, dF, dX, it + 1, d, rate, conv, div
+        return x + dx, f, x, dF, dX, it + 1, d, rate, conv, div, r
 
-    init = (guess, guess, guess, history, history, 0, jnp.inf, 0.0, False, False)
-    x, _, _, _, _, it, _, rate, conv, _ = jax.lax.while_loop(cond, body, init)
+    init = (guess, guess, guess, history, history, 0, jnp.inf, 0.0, False, False, guess)
+    x, _, _, _, _, it, _, rate, conv, _, _ = jax.lax.while_loop(cond, body, init)
     return x, rate, conv, it
 
 
@@ -471,6 +498,19 @@ def _stage_weight(scale, h, day):
     unit, so the test is the same on any clock.
     """
     return jnp.minimum(scale / (h * _G), _SLOPE_TOL * scale / day)
+
+
+class _StageTest(NamedTuple):
+    """What a stage iteration on the slope ``k`` is tested against."""
+
+    weight: jnp.ndarray  # the norm scale of a correction (:func:`_stage_weight`)
+    limit: Any  # the residual that would move the state one tolerance over the step
+    rounding: Any  # the largest correction that is only rounding of the state
+
+
+def _stage_test(y, scale, h, day):
+    """The :class:`_StageTest` of a step ``h`` from ``y`` whose error test has ``scale``."""
+    return _StageTest(_stage_weight(scale, h, day), scale / h, ROUNDING * jnp.abs(y) / h)
 
 
 def _stages(k1, solve_stage):
@@ -515,11 +555,11 @@ class _Tolerances(NamedTuple):
     sens_atol: Any = None  # (k, n)
 
 
-def _state_stages(rhs, args, t, y, h, factor, weight, k1):
+def _state_stages(rhs, args, t, y, h, factor, test, k1):
     """The state stage derivatives of one Kvaerno3 step from ``(t, y)``.
 
-    ``k1`` is the slope there and ``weight`` the stage iteration's norm scale
-    (:func:`_stage_weight`).
+    ``k1`` is the slope there and ``test`` the stage iteration's
+    :class:`_StageTest`.
 
     Returns the four stage derivatives, the four stage values ``Y_i`` (``Y_0 =
     y``; the stiffly-accurate ``Y_3`` is the step's solution), the largest
@@ -529,7 +569,7 @@ def _state_stages(rhs, args, t, y, h, factor, weight, k1):
     def solve_stage(i, acc, guess):
         t_i = t + _C[i] * h
         base = y + h * acc
-        return _stage_solve(lambda k: k - rhs(t_i, base + h * _G * k, args), guess, factor, weight)
+        return _stage_solve(lambda k: k - rhs(t_i, base + h * _G * k, args), guess, factor, test)
 
     ks, rate, conv = _stages(k1, solve_stage)
     Ys = [y] + [y + h * (_weighted(_A_ROWS[i], ks) + _G * ks[i]) for i in range(1, 4)]
@@ -557,8 +597,8 @@ def _state_attempt(rhs, jac, args, tol: _Tolerances):
     def attempt(t, y, h, k1):
         factor = _factor(jac, t, y, args, h)
         scale = tol.atol + tol.rtol * jnp.abs(y)
-        weight = _stage_weight(scale, h, tol.day)
-        ks, _, rate, conv = _state_stages(rhs, args, t, y, h, factor, weight, k1)
+        test = _stage_test(y, scale, h, tol.day)
+        ks, _, rate, conv = _state_stages(rhs, args, t, y, h, factor, test, k1)
         y1, err = _advance(y, ks, h)
         conv = conv & jnp.all(jnp.isfinite(y1))
         # k1 (slope at t) and k4 (slope at t+h, the stiffly-accurate endpoint
@@ -591,15 +631,15 @@ def _staggered_attempt(rhs, jac, theta, tangents, tol: _Tolerances, sens_error_c
         k1, K1 = slope
         factor = _factor(jac, t, y, theta, h)
         scale_y = tol.atol + tol.rtol * jnp.abs(y)
-        weight_y = _stage_weight(scale_y, h, tol.day)
-        ks, Ys, rate_y, conv_y = _state_stages(rhs, theta, t, y, h, factor, weight_y, k1)
+        test_y = _stage_test(y, scale_y, h, tol.day)
+        ks, Ys, rate_y, conv_y = _state_stages(rhs, theta, t, y, h, factor, test_y, k1)
         y1, err_y = _advance(y, ks, h)
         conv_y = conv_y & jnp.all(jnp.isfinite(y1))
         en_y = _wrms(err_y, scale_y)
 
         def sensitivity(_):
             scale_S = tol.sens_atol + tol.sens_rtol * jnp.abs(S)
-            weight_S = _stage_weight(scale_S, h, tol.day)
+            test_S = _stage_test(S, scale_S, h, tol.day)
 
             def solve_stage(i, acc, guess):
                 # The sensitivity stage is linear in K: K = J(Y_i)(base + h*G*K)
@@ -608,7 +648,7 @@ def _staggered_attempt(rhs, jac, theta, tangents, tol: _Tolerances, sens_error_c
                 # was factored, and in a few when it does not.
                 F = _tangent_map(rhs, theta, tangents, t + _C[i] * h, Ys[i])
                 base = S + h * acc
-                return _stage_solve(lambda K: K - F(base + h * _G * K), guess, factor, weight_S)
+                return _stage_solve(lambda K: K - F(base + h * _G * K), guess, factor, test_S)
 
             KS, rate_S, conv_S = _stages(K1, solve_stage)
             S1, err_S = _advance(S, KS, h)
