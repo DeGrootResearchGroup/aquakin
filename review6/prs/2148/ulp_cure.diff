@@ -1,0 +1,24 @@
+1207c1207
+<         held = self._held(fx, state.residual, args, diff)
+---
+>         held = self._held(fx, state.residual, args)
+1221c1221
+<     def _held(self, fx, before, args, diff):
+---
+>     def _held(self, fx, before, args):
+1229d1228
+<             moved = prod(diff, control)
+1233d1231
+<             moved = diff
+1235c1233
+<         def entry(f, last, dy, y, tol, d):
+---
+>         def entry(f, last, dy, y, tol):
+1237c1235
+<             return jnp.any((jnp.abs(dy) > UNSOLVED * scale) & (f * last > RESIDUAL_HELD * last**2) & (jnp.abs(d) > 16 * jnp.finfo(y.dtype).eps * jnp.abs(y)))
+---
+>             return jnp.any((jnp.abs(dy) > UNSOLVED * scale) & (f * last > RESIDUAL_HELD * last**2))
+1239c1237
+<         held = jax.tree.map(entry, fx, before, change, base, self._atol_like(base), moved)
+---
+>         held = jax.tree.map(entry, fx, before, change, base, self._atol_like(base))
