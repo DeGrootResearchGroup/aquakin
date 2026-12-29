@@ -9,49 +9,48 @@ Usage::
 
     python scripts/cpu_type.py
 
-Prints ``type=<model name>-<hash>`` for ``$GITHUB_OUTPUT``. The hash covers the
-model and the instructions; the name before it is for a reader of the log.
+Prints ``type=<model name>-<fingerprint>`` for ``$GITHUB_OUTPUT``. The
+fingerprint is the number JAX puts in its key, so two machines share a name
+exactly when they can share programs; a hash of ``/proc/cpuinfo`` would also
+change with the kernel's list of mitigations. The call is private to JAX: an
+update of jax that removes it fails this script, and with it the job. The model
+name is there for a reader of the log.
 """
 
 from __future__ import annotations
 
-import hashlib
 import re
 from pathlib import Path
 
-FIELDS = ("vendor_id", "cpu family", "model", "flags")
+import jax
+from jax._src.lib import xla_client
 
 
-def cpu_type(cpuinfo: str) -> str:
+def fingerprint() -> int:
+    """The number that stands for this machine in the key of JAX's compilation cache."""
+    return xla_client.get_topology_for_devices(jax.devices()).fingerprint()
+
+
+def cpu_type(cpuinfo: str, number: int) -> str:
     """
-    The processor type of the first core listed.
+    The processor's name, fit for a cache key.
 
     Parameters
     ----------
     cpuinfo : str
         The text of ``/proc/cpuinfo``.
+    number : int
+        The machine's :func:`fingerprint`.
 
     Returns
     -------
     str
         Letters, digits and hyphens only.
-
-    Raises
-    ------
-    KeyError
-        If a field that tells processor types apart is missing.
     """
-    first = cpuinfo.strip().split("\n\n")[0]
-    fields = {}
-    for line in first.splitlines():
-        name, _, value = line.partition(":")
-        fields[name.strip()] = value.strip()
-    # The order the kernel lists the flags in is not part of the type.
-    fields["flags"] = " ".join(sorted(fields["flags"].split()))
-    told_apart = "\n".join(fields[f] for f in FIELDS)
-    name = re.sub(r"[^A-Za-z0-9]+", "-", fields.get("model name", "")).strip("-")
-    return f"{name}-{hashlib.sha256(told_apart.encode()).hexdigest()[:12]}"
+    found = re.search(r"^model name\s*:\s*(.+)$", cpuinfo, flags=re.MULTILINE)
+    name = re.sub(r"[^A-Za-z0-9]+", "-", found[1] if found else "unnamed").strip("-")
+    return f"{name}-{number:016x}"
 
 
 if __name__ == "__main__":
-    print(f"type={cpu_type(Path('/proc/cpuinfo').read_text(encoding='utf-8'))}")
+    print(f"type={cpu_type(Path('/proc/cpuinfo').read_text(encoding='utf-8'), fingerprint())}")

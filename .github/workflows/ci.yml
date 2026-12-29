@@ -596,7 +596,7 @@ jobs:
         # cache and could not save a smaller one.
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         env:
-          LIMIT_MB: "400"
+          LIMIT_MB: "250"
         run: |
           cache="$RUNNER_TEMP/jax-cache"
           mkdir -p "$cache"  # none is restored when GitHub has removed it

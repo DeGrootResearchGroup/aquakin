@@ -1,54 +1,44 @@
 """The CI caches of compiled programs are kept apart by processor type."""
 
 import importlib.util
-import re
 from pathlib import Path
 
+import jax
+import numpy as np
 import pytest
 import yaml
+from jax._src import cache_key
 
 ROOT = Path(__file__).parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
-CPUINFO = """processor\t: 0
-vendor_id\t: AuthenticAMD
-cpu family\t: 25
-model\t\t: 1
-model name\t: AMD EPYC 7763 64-Core Processor
-cpu MHz\t\t: 2445.426
-flags\t\t: fpu avx avx2
-"""
 
 
 @pytest.fixture(scope="module")
-def cpu_type():
+def script():
     spec = importlib.util.spec_from_file_location("cpu_type", ROOT / "scripts" / "cpu_type.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.cpu_type
+    return module
 
 
-def test_the_name_is_readable_and_fit_for_a_cache_key(cpu_type):
-    assert re.fullmatch(r"AMD-EPYC-7763-64-Core-Processor-[0-9a-f]{12}", cpu_type(CPUINFO))
+def test_the_name_is_readable_and_fit_for_a_cache_key(script):
+    cpuinfo = "processor\t: 0\nmodel\t\t: 1\nmodel name\t: AMD EPYC 7763 64-Core Processor\nflags\t\t: fpu\n"
+    assert script.cpu_type(cpuinfo, 0xAB) == "AMD-EPYC-7763-64-Core-Processor-00000000000000ab"
+    assert script.cpu_type("processor\t: 0\n", 0xAB) == "unnamed-00000000000000ab"
 
 
-@pytest.mark.parametrize(
-    ("old", "new"),
-    [("AuthenticAMD", "GenuineIntel"), (": 25", ": 26"), ("model\t\t: 1", "model\t\t: 17"), ("avx2", "avx2 avx512f")],
-    ids=["vendor", "family", "model", "instructions"],
-)
-def test_what_tells_processors_apart_changes_the_name(cpu_type, old, new):
-    assert CPUINFO.count(old) == 1
-    assert cpu_type(CPUINFO.replace(old, new)) != cpu_type(CPUINFO)
+def test_the_fingerprint_is_what_jax_puts_in_its_cache_key(script):
+    class Recorder:
+        def __init__(self):
+            self.seen = []
 
+        def update(self, data):
+            self.seen.append(data)
 
-def test_the_clock_the_flags_order_and_the_other_cores_do_not(cpu_type):
-    same = CPUINFO.replace("2445.426", "3243.1").replace("fpu avx avx2", "avx2 fpu avx")
-    assert cpu_type(same + "\n" + CPUINFO.replace("avx2", "avx512f")) == cpu_type(CPUINFO)
+    recorder = Recorder()
+    cache_key._hash_accelerator_config(recorder, np.array(jax.devices()))
 
-
-def test_a_file_without_the_instructions_is_refused(cpu_type):
-    with pytest.raises(KeyError, match="flags"):
-        cpu_type(CPUINFO[: CPUINFO.index("flags")])
+    assert recorder.seen == [script.fingerprint().to_bytes(8, byteorder="big")]
 
 
 def _cache_steps():

@@ -270,12 +270,13 @@ nor concentrating it in a few files makes the whole suite fast.
   was 47 MB. **A cached program serves only the processor type it was compiled
   for**: JAX puts the processor's model and instructions in its key, and GitHub
   gives a job one of several types. So each type has a cache of its own
-  (`scripts/cpu_type.py`). With one cache for all, two shards that restored the
+  (`scripts/cpu_type.py`, which
+  asks JAX for the number it puts in the key). With one cache for all, two shards that restored the
   right one for their tests reused nothing and doubled it (37 to 75 MB and 66 to
   134 MB), and one had grown to 2 GB (#2249). A run on a type
   `main` has not run that shard on is cold. A save keeps what was restored, so
   entries no test uses any more pile up; an integration shard on `main` therefore
-  starts afresh once its restored cache is over 400 MB. The cache is unbounded within a
+  starts afresh once its restored cache is over 250 MB. The cache is unbounded within a
   run: JAX rescans a size-bounded directory on every write, and the runner's copy is discarded. Unbounded,
   JAX writes an entry in place and reads it without a lock, so **each xdist
   worker has a directory of its own** (`tests/jax_cache.py`, called from the
