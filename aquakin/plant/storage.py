@@ -48,7 +48,7 @@ import jax.numpy as jnp
 from aquakin.plant._constants import check_fraction, check_not_negative, check_positive
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
-from aquakin.plant.streams import Stream
+from aquakin.plant.streams import Stream, at_least, within
 from aquakin.plant.units import DeclaredStateUnit, context_state
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -95,8 +95,12 @@ def limited_release(level, cut_out, band, demand, supply, refills: bool = False)
         The release (m³ per time).
     """
     pumping = jnp.clip((level - cut_out) / band, -1.0 if refills else 0.0, 1.0)
-    release = pumping * demand + (1.0 - pumping) * jnp.minimum(demand, supply)
-    return jnp.maximum(release, 0.0) if refills else release
+    release = pumping * demand + (1.0 - pumping) * jnp.where(supply < demand, supply, demand)
+    release = at_least(release, 0.0) if refills else release
+    # Neither fed nor asked for: a pump that opens finds only what is held, and a feed
+    # that starts is not released. No one branch above has both derivatives.
+    idle = (demand == 0.0) & (supply == 0.0)
+    return jnp.where(idle, at_least(pumping, 0.0) * demand, release)
 
 
 #: How near its full level, in bands, a tank counts as at rest when a derivative is
@@ -280,7 +284,7 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         bias = self._setting("output_flow_bias", params)
         gain = self._setting("level_gain", params)
         Q = bias + gain * (V - self._setting("level_setpoint", params))
-        return jnp.clip(Q, 0.0, self.output_flow_max)
+        return within(Q, 0.0, self.output_flow_max)
 
     def _flow_split(self, V: jnp.ndarray, Q_in: jnp.ndarray, params) -> _Split:
         """Where the inflow and the tank's water go, from the level and inflow."""

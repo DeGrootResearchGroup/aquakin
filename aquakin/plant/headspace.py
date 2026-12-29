@@ -40,7 +40,7 @@ from aquakin.plant.derived import derived
 from aquakin.plant.digester import heated_outlet_scalars
 from aquakin.plant.kinetic import KineticUnit, StaticReactionTemperature
 from aquakin.plant.state_layout import StateEntry, StateLayout, species_block
-from aquakin.plant.streams import Stream, mixed_feed, total_flow
+from aquakin.plant.streams import Stream, feed_dilution, total_flow
 from aquakin.plant.units import Biogas, DeclaredStateUnit, StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -277,13 +277,12 @@ class HeadspaceDigesterUnit(
     ) -> jnp.ndarray:
         n = self.n_species
         C, G = state[:n], state[n:]
-        Q_total, C_in = mixed_feed(inputs, self.input_port_names)
         transfer = self._transfer(C, G, params)
         q_gas = self.gas_flow(state, params)
         volume, gas_volume = self._size("volume", params), self._size("gas_volume", params)
         dC = (
             self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
-            + (Q_total / volume) * (C_in - C)
+            + feed_dilution(inputs, self.input_port_names, C, volume)
             - jnp.zeros(n).at[self._gas_index].add(transfer)
         )
         dG = transfer * volume / gas_volume - q_gas / gas_volume * G
