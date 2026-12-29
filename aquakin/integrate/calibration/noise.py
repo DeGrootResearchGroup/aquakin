@@ -26,7 +26,7 @@ few points each they are not, and intervals stay somewhat too narrow.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -58,12 +58,17 @@ class NoiseInformation:
         The priors' information.
     fixed : np.ndarray of bool, shape (d,)
         Coordinates held on an optimizer bound.
+    unseen : np.ndarray of bool or None
+        Coordinates that change nothing in the objective: its Hessian is zero there.
+        ``None`` when none was formed. Not saved with a fit: only the profile that
+        makes the fit reads it.
     """
 
     output_dof: np.ndarray
     information: np.ndarray
     prior: np.ndarray
     fixed: np.ndarray
+    unseen: np.ndarray | None = field(default=None, repr=False)
 
     def total(self, weights=None) -> np.ndarray:
         """The information of every source, the outputs' times ``weights``."""
@@ -251,3 +256,43 @@ def several_outputs(
     reported = F[:, r, r], P[r, r]
     before = NoiseInformation(n_observed, *reported, fixed)
     return _corrected(n_observed, shares, *reported, fixed), before
+
+
+def profiled_dof(rms: NoiseInformation, i: int) -> tuple[float, float]:
+    """``(dof, variance_ratio)`` of the quantity that a profile varies, for
+    :func:`profile_rise_95`.
+
+    A profile moves the quantity, so it is free here even where the fit ended with it
+    on a bound. Directions the data do not see use up no degrees of freedom. A quantity
+    that the data see only in combination with others has no standard deviation, but a
+    bound on those can still give it an interval, so they are held here.
+
+    Parameters
+    ----------
+    rms : NoiseInformation
+        Every fitted coordinate's information at the RMS noise levels (the second value
+        of :func:`several_outputs`).
+    i : int
+        The profiled quantity's coordinate.
+
+    Returns
+    -------
+    dof, variance_ratio : float
+        Not positive or ``nan`` when the noise of an output that determines the
+        quantity cannot be estimated. For a quantity on a bound, or one that the data do
+        not see at all, both are those of all observations together.
+    """
+    n, F = rms.output_dof, rms.information
+    held = rms.fixed.copy()
+    held[i] = False
+    cov, var = replace(rms, fixed=held).variances()
+    shares = np.einsum("ab,jab->j", cov, F)
+    if np.isinf(var[i]):
+        held |= np.isinf(var)
+        held[i] = False
+        var = replace(rms, fixed=held).variances()[1]
+    if rms.fixed[i] or np.isinf(var[i]):
+        dof = float(n.sum() - shares.sum())
+        return dof, float(n.sum()) / dof if dof > _NO_DOF else np.nan
+    own = _corrected(n, shares, F, rms.prior, held)
+    return float(own.degrees_of_freedom()[i]), float(own.variance_ratio(n)[i])

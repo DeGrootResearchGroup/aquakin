@@ -445,8 +445,18 @@ def model_file_data(
         If it is not a readable model, or the set does not fit it.
     """
     p = Path(path)
-    where = str(p) if where is None else where
-    data, bases = _resolve_text(read_yaml_text(p), where, p.parent)
+    return model_text_data(
+        read_yaml_text(p), str(p) if where is None else where, p.parent, parameter_set
+    )
+
+
+def model_text_data(text: str, where: str, base_dir, parameter_set: str | None = None) -> dict:
+    """:func:`model_file_data` of a file's ``text``, whether or not it is written yet.
+
+    ``where`` is a name for messages, and ``base_dir`` the directory a relative
+    ``extends:`` path is read from.
+    """
+    data, bases = _resolve_text(text, where, base_dir)
     return _with_parameter_set(data, where, bases, parameter_set)[0]
 
 

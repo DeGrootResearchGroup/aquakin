@@ -484,3 +484,20 @@ def test_a_spec_refuses_constants_beside_a_table(tmp_path, simple_model):
     (tmp_path / "flowsheet.yaml").write_text(yaml.safe_dump(doc))
     with pytest.raises(ValueError, match="nor units or constants"):
         Plant.from_spec(tmp_path / "flowsheet.yaml")
+
+
+def test_a_feeds_switches_are_on_the_plants_clock(simple_model):
+    """Written in days, a daily pulse of an hour from day 2 is at hours 48 and 0, 1,
+    24, 25, ... on a plant running on hours; which are not found does not change."""
+    feed = InfluentExpression(
+        simple_model, Q="100 + step(t - 2)", composition={"A": "step(1/24 - mod(t, 1))"},
+        time_unit="d",
+    )
+    hourly = feed.in_time_unit("h")
+    for f, scale in ((feed, 1.0), (hourly, 24.0)):
+        np.testing.assert_allclose(np.asarray(f.switch_times()) / scale, [2.0])
+        rows = np.asarray(f.repeating_switches()) / scale
+        np.testing.assert_allclose(rows, [[0.0, 1.0], [1 / 24, 1.0]], atol=1e-12)
+    hidden = InfluentExpression(simple_model, Q="100 + step(sin(t))", time_unit="d")
+    assert hidden.unlocated_switches() == ["100 + step(sin(t))"]
+    assert hidden.in_time_unit("h").unlocated_switches() == ["100 + step(sin(t))"]

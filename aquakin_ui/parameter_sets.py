@@ -35,9 +35,7 @@ def init_parameter_set_state(self: Editor) -> None:
 
 def _show_set(self: Editor, info: dict | None) -> None:
     """Show what the worker says of the set (``None``: no set, or not known yet)."""
-    self.state.model_set_info = info and {
-        k: v for k, v in info.items() if k not in ("values", "matrix")
-    }
+    self.state.model_set_info = info and {k: v for k, v in info.items() if k != "values"}
     self.state.model_set_values = info["values"] if info else {}
 
 
@@ -75,7 +73,6 @@ def refresh_parameter_set(self: Editor) -> None:
     if name != m.shown_set:
         m.shown_set = name
         self.state.model_set_error = ""
-        self.state.model_values = coefficients(m.document["matrix"])
         _show_set(self, None)
         if name is not None:
             self._off_page(
@@ -85,6 +82,42 @@ def refresh_parameter_set(self: Editor) -> None:
                 lambda info: _answered(self, m, name, info),
             )
     _show_own_values(self)
+    _refresh_matrix_values(self, m, name)
+
+
+def _refresh_matrix_values(self: Editor, panel, name: str | None) -> None:
+    """Show each coefficient's number at the values the plant runs the open model
+    with: the flowsheet's own, on top of set ``name``'s or the model's. The worker
+    works them out only when they are not the ones on show, and none is shown
+    until it answers."""
+    document = panel.document
+    shown = (name, dict(self.doc.model_parameters(document["name"])))
+    if shown == panel.shown_values:
+        return
+    panel.shown_values = shown
+    if shown == (None, {}):
+        self.state.model_values = coefficients(document["matrix"])
+        return
+    self.state.model_values = {}
+
+    def done(matrix):
+        if self._model is not panel or panel.shown_values != shown:
+            return  # the panel has moved on
+        if isinstance(matrix, Exception):
+            self.say(f"could not work out the matrix's values: {matrix}")
+        else:
+            self.state.model_values = coefficients(matrix)
+
+    self._off_page(
+        lambda: self.worker.request(
+            "matrix_values",
+            model=document["name"],
+            path=document["path"],
+            parameter_set=name,
+            parameters=shown[1],
+        ),
+        done,
+    )
 
 
 def _answered(self: Editor, panel, name: str, info) -> None:
@@ -95,7 +128,6 @@ def _answered(self: Editor, panel, name: str, info) -> None:
         self.state.model_set_error = str(info)
         return
     _show_set(self, info)
-    self.state.model_values = coefficients(info["matrix"])
     _show_own_values(self)
 
 

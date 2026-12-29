@@ -109,10 +109,14 @@ in the unit the fit's were given in (`time_unit=`, else the model's):
 ```python
 band = result.predictive_band(reactor, C0, t_obs, n_draw=200,
                               percentiles=(2.5, 97.5))
-band.median, band.lo, band.hi        # each (12, 6): (n_t, n_species)
+band.median, band.lo, band.hi        # each (12, 8): (n_t, n_species)
 
-draws = result.posterior_draws(model, n_draw=50, seed=0)   # (50, 7) parameter vectors
+draws = result.posterior_draws(model, n_draw=50, seed=0)   # (50, 15) parameter vectors
 ```
+
+% invisible-code-block: python
+%     assert clean.shape == (12, 2) and draws.shape == (50, 15)
+%     assert {b.shape for b in (band.median, band.lo, band.hi)} == {(12, 8)}
 
 ## Sampling the posterior
 
@@ -129,10 +133,14 @@ samples = aquakin.sample_posterior(
     config=aquakin.SamplerConfig(n_chains=2, n_draws=200, n_warmup=100, seed=0),
 )
 samples.params_named["O3_Br_direct.k1"]   # (400,) draws, physical units
-samples.draws                             # (400, 7) parameter vectors, as posterior_draws
+samples.draws                             # (400, 15) parameter vectors, as posterior_draws
 samples.r_hat, samples.ess_bulk           # convergence diagnostics, by coordinate
 samples.acceptance_rate                   # per chain
 ```
+
+% invisible-code-block: python
+%     assert samples.params_named["O3_Br_direct.k1"].shape == (400,)
+%     assert samples.draws.shape == (400, 15) and samples.acceptance_rate.shape == (2,)
 
 The run above is short to keep this page quick. For a real analysis keep the
 default `SamplerConfig()` (4 chains of 1000 draws after 500 warm-up steps) and,
@@ -215,11 +223,23 @@ prof.ci     # (lo, hi): where the profile crosses the threshold
 **within the grid** on that side. That is what an unidentified parameter
 gives, but also a grid that is too narrow, so extend the grid on that side and
 run again before concluding that the data do not bound it (a failed inner fit
-on that side gives a warning instead). A grid centred on the estimate and
-reaching about four Laplace standard deviations each side, or a factor of 10
-for a parameter fitted in log space, usually finds both crossings. The bounds
-are interpolated between grid points, and `prof.mle` is the best grid point,
-so use enough points to resolve them; each costs one fit.
+on that side gives a warning instead). The bounds are interpolated between grid
+points, and `prof.mle` is the best grid point. At least three points must lie below
+the threshold, or the interval can be wrong by half its width; a warning then
+names the range for a finer grid. A grid from the
+[Laplace interval](#reporting-the-estimates), reaching twice as far on each side,
+usually finds both crossings with 9 to 15 points; each costs one fit:
+
+```python
+low, high = joint.intervals()["O3_Br_direct.k1"]
+half = np.sqrt(high / low)                       # a factor, for a fit in log space
+grid = np.geomspace(low / half, high * half, 11)
+```
+
+% invisible-code-block: python
+%     assert np.sum((grid > low) & (grid < high)) == 5
+
+Where the Laplace interval is infinite or `nan`, start with a wide grid.
 
 Pass the same `priors` and `free_ic` as to the fit. A prior on the profiled quantity
 counts at each grid value, as the priors on the others do, so the profile is that of
@@ -231,11 +251,12 @@ threshold is 1.92. With `sigma="estimate"` it is larger for a
 [small data set](#small-data-sets): with one output the rise is `(N / 2) log(SSE /
 SSE_min)`, and the threshold `(N / 2) log(1 + t² / (N - p))`, with `t` Student's
 quantile at the `N - p` degrees of freedom, is 3.2 for 6 points and 2 fitted
-quantities. In simulations it covers 95 % where 1.92 covers 86 %. With several
-outputs it uses the profiled quantity's own degrees of freedom, found by one more
-fit, and is approximate in the same cases as the Laplace interval. That fit is not
+quantities. A fitted quantity that has no effect on the data does not count in `p`. In
+simulations the threshold covers 95 % where 1.92 covers 86 %. With several
+outputs it uses the profiled quantity's own degrees of freedom, and is approximate in
+the same cases as the Laplace interval. Finding it costs one more fit. That fit is not
 possible for a constant that sets when an expression switches (`t_on` in
-`step(t - t_on)`, over a plant), so there the fitted quantities are counted over all
+`step(t - t_on)`, over a plant), so there every fitted quantity is counted, over all
 outputs. In simulations with two outputs that covered 89 to 95 % at 6 to 10 points
 each. Pass a number to set the threshold yourself.
 
@@ -329,10 +350,17 @@ rep.collinearity_index(["O3_Br_direct.k1", "ic[0].Br-"])
 rep.largest_identifiable_subset(threshold=15.0)
 ```
 
-In this fit the report flags two weak directions, and `rep.correlation` shows
-`k_dec` and the initial bromide strongly anticorrelated (about -0.94): ozone
-and bromate alone barely tell faster ozone decay with less bromide from slower
-decay with more.
+% invisible-code-block: python
+%     assert len(rep.unidentifiable) == 1
+%     weak = rep.unidentifiable[0].loadings
+%     assert weak["ic[0].Br-"] * weak["O3_Br_direct.k1"] < 0
+%     assert max(weak, key=lambda n: abs(weak[n])) == "ic[0].Br-"
+%     assert np.allclose(rep.correlation[2, :2], [-0.69, -0.56], atol=0.01)
+
+In this fit the report flags one weak direction, mostly the initial bromide against
+`k1`, and `rep.correlation` shows the initial bromide anticorrelated with both rates
+(-0.69 with `k1`, -0.56 with `k_dec`): ozone and bromate alone barely tell less
+bromide with faster reactions from more bromide with slower ones.
 
 Each eigen-direction carries its eigenvector loadings by name;
 [Reading a direction](analysis_concepts.md#reading-a-direction-products-and-ratios)
@@ -439,8 +467,8 @@ Some fits cannot be compared this way:
 - `"mse"` and `"wmse"` are not likelihoods, so the criteria refuse them. Refit
   with `loss="nll"` and `sigma="estimate"`, which is the least-squares form of
   the criteria with one noise level estimated per output.
-- A prior (a model-declared one, applied by default, an explicit `PriorConfig(extra=)`,
-  or `FreeICConfig(prior_log_std=)`) moves the fit off the maximum-likelihood
+- A prior (the model's declared ones with `priors=PriorConfig()`, your own with
+  `PriorConfig(extra=)`, or `FreeICConfig(prior_log_std=)`) moves the fit off the maximum-likelihood
   point, so the criteria warn. Refit with `priors=None` to
   compare structures.
 - `aicc` needs more observations than estimated quantities plus one.

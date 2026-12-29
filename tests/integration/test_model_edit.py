@@ -33,7 +33,7 @@ from aquakin.plant.model_edit import (
 )
 from aquakin.plant.spec import SpecError, load_spec_file, write_spec
 from aquakin.plant.species_references import drop_references, species_references
-from tests.helpers import serve_lines
+from tests.helpers import serve_lines, write_benchmark_values_as_own
 
 BSM1 = Path(__file__).parents[2] / "aquakin" / "projects" / "bsm1" / "flowsheet.yaml"
 
@@ -383,6 +383,8 @@ def test_a_shipped_model_is_saved_as_a_project_model_that_extends_it(bsm1_projec
     assert written["models"]["asm1_bsm1"]["source"] == "models/asm1_bsm1.yaml"
     assert all(written["units"][u]["model"] == "asm1_bsm1" for u in units)
     assert len(units) == 10
+    # The project loads asm1 with the benchmark's set, which gives bA a value.
+    assert written["models"]["asm1_bsm1"]["parameters"] == {"bA": 0.06}
 
     edited = aquakin.load_model_from_file(target)
     assert float(edited.default_parameters()[edited.param_index["k2"]]) == 1.5
@@ -1410,6 +1412,7 @@ def _plant_value(path, name):
 def test_an_edited_value_is_the_one_the_plant_runs(bsm1_project):
     """BSM1's flowsheet has its own muA; an edit of the model's muA replaces it,
     and the flowsheet's other values stay (#1904)."""
+    write_benchmark_values_as_own(bsm1_project)
     spec = load_spec_file(bsm1_project)
     own = dict(spec["models"]["asm1"]["parameters"])
     assert own["muA"] == 0.5
@@ -1437,7 +1440,9 @@ def test_an_edited_value_of_a_reactions_own_parameter_is_the_one_the_plant_runs(
 
 def test_an_edited_value_replaces_the_flowsheets_own_over_a_parameter_set(bsm1_project):
     """The flowsheet's own values go on top of a set's, so an edit of one takes
-    effect; an edit of a value only the set gives does not, and that is said."""
+    effect, and so does an edit of a value only the set gives, which becomes the
+    flowsheet's own (#1980)."""
+    write_benchmark_values_as_own(bsm1_project)
     spec = load_spec_file(bsm1_project)
     ref = spec["models"]["asm1"]
     ref["parameter_set"], ref["sha256"] = "bsm", None
@@ -1447,5 +1452,38 @@ def test_an_edited_value_replaces_the_flowsheets_own_over_a_parameter_set(bsm1_p
         edits={"parameters": {"muA": {"value": "0.4"}, "muH": {"value": "5"}}},
     )
     assert _plant_value(bsm1_project, "mine.muA") == 0.4
-    assert "gives muH its own value" in out["warning"]
-    assert _plant_value(bsm1_project, "mine.muH") == 4.0
+    assert out["warning"] is None
+    assert _plant_value(bsm1_project, "mine.muH") == 5.0
+
+
+def test_a_unit_that_breaks_the_benchmarks_set_is_refused(bsm1_project):
+    """A new BSM1 project loads ``asm1`` with the benchmark's set: a rate per hour
+    would take its value out of the bounds, and the flowsheet would not load (#2200)."""
+    before = bsm1_project.read_bytes()
+    with pytest.raises(ModelEditError, match=r"'bsm'.*muH is 0\.1667 1/h.*outside bounds"):
+        save_model_edits(load_spec_file(bsm1_project), bsm1_project, model="asm1", name="mine",
+                         edits={"parameters": {"muH": {"units": "1/h"}}})  # fmt: skip
+    assert bsm1_project.read_bytes() == before
+    assert not (bsm1_project.parent / "models").exists()
+
+
+def test_the_matrix_at_a_flowsheets_values_is_the_one_its_plant_runs(tmp_path):
+    """The worker's matrix at a flowsheet's own values, over the model's, over a
+    set's, and for a model file."""
+    child = tmp_path / "mine.yaml"
+    child.write_text("model: {name: mine, extends: asm1}\n")
+    request = {"command": "matrix_values", "model": "asm1", "parameters": {"Y_H": 0.5}}
+    replies = serve_lines(
+        {"id": 1, **request},
+        {"id": 2, **request, "parameter_set": "petersen_2002_zele"},
+        {"id": 3, **request, "path": str(child)},
+        {"id": 4, **request, "parameters": {"no_such": 1.0}},
+    )
+    zele = aquakin.load_model("asm1", parameter_set="petersen_2002_zele")
+    models = (aquakin.load_model("asm1"), zele, aquakin.load_model("asm1"))
+    for reply, model in zip(replies[:3], models, strict=True):
+        stoich = np.asarray(model.compute_stoich(model.parameter_values({"Y_H": 0.5})))
+        for row, coefficients in zip(reply["result"]["reactions"], stoich, strict=True):
+            shown = [float(c["value"] or 0.0) for c in row["cells"]]
+            np.testing.assert_allclose(shown, coefficients, rtol=1e-3)
+    assert not replies[3]["ok"] and "no_such" in replies[3]["error"]

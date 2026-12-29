@@ -83,8 +83,8 @@ whose controller bounds `S`, with the primal uncapped.
   `build_step_controller`**, the same configuration as the forward and
   discrete-adjoint paths.
 - **The default `atol_S` is `forward_sensitivity.sensitivity_atol`** (CVODES
-  `atol_y/|θ_j|`), shared with the plant's staggered corrector: one default, both
-  paths.
+  `atol_y/|θ_j|`), shared with the plant. Its `parameter_scale` is 1 for a θ of
+  exactly 0, never a floor, which leaves that sensitivity uncontrolled (#2158).
 - **`shared_factor=True` must give the same Newton step as the dense augmented
   solve** (results bit-equivalent): the `SimultaneousCorrector` changes only the
   linear-algebra cost (factor `D = I − γ·dt·J` once per step, forward-substitute

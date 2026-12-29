@@ -23,6 +23,7 @@ from aquakin.plant.bsm import direct_n2o_emission
 from aquakin.plant.cstr import CSTRUnit, aeration_transfer, delivered_kla, vectors_at_parameters
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.plant import Plant
+from aquakin.plant.results import PlantSolution
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "stripped_gas_model.yaml"
 
@@ -171,17 +172,21 @@ def test_temperature_correction_scales_gas_kla_not_gas_saturation(toy):
 
 def test_kla_temperature_factor_is_the_rate_constants_arrhenius_factor(toy):
     """The kLa correction is the one ``arrhenius_factor`` the rate constants use,
-    bit for bit: at 278.17 K ``theta**dT`` and ``exp(ln(theta)*dT)`` differ in
-    the last place, so an inline power would give a different kLa."""
+    bit for bit: at some temperatures ``theta**dT`` and ``exp(ln(theta)*dT)`` differ
+    in the last place, so an inline power would give a different kLa. Which ones
+    depends on the JAX version, so this looks at many."""
     aer = Aeration(kla=KLA, alpha=0.6, temperature_correction=True)
     tank = _tank(toy, aer)
-    T = jnp.asarray(278.17)
     i_o = toy.species_index["SO"]
-    got = float(delivered_kla(tank._av, T, None, toy, KLA)[i_o])
-    factor = arrhenius_factor(T, aer.ref_T, jnp.log(aer.kla_theta))
-    assert got == float(jnp.asarray(KLA * 0.6) * factor)
-    # The two spellings do differ here, so the equality above can fail.
-    assert float(aer.kla_theta ** (T - aer.ref_T)) != float(factor)
+    spellings_differ = False
+    for T in jnp.arange(278.17, 298.0, 0.5):
+        got = float(delivered_kla(tank._av, T, None, toy, KLA)[i_o])
+        factor = arrhenius_factor(T, aer.ref_T, jnp.log(aer.kla_theta))
+        assert got == float(jnp.asarray(KLA * 0.6) * factor)
+        inline = aer.kla_theta ** (T - aer.ref_T)
+        spellings_differ |= float(jnp.asarray(KLA * 0.6) * inline) != got
+    # The two spellings do differ somewhere here, so the equality above can fail.
+    assert spellings_differ
 
 
 # --- one-tank plant ------------------------------------------------------------
@@ -436,6 +441,28 @@ def test_direct_n2o_emission_estimates_gas_the_solve_did_not_strip(
     assert expected > 0.1
     got = direct_n2o_emission(plant, sol, kla_ratio=kla_ratio)
     assert got == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize("unit, per_g", [("g_N/m3", 1.0), ("kg_N/m3", 1e-3)])
+def test_an_estimated_emission_is_driven_by_the_excess_over_saturation(tmp_path, unit, per_g):
+    """At 0.5 g N/m3 over a saturation of 0.1, a ratio of 0.5 strips
+    ``0.5 kLa (0.5 - 0.1) V`` g N/d, whichever unit the model holds N2O in."""
+    path = tmp_path / "gas.yaml"
+    old = '{name: SN2O, units: "g_N/m3"'
+    text = FIXTURE.read_text()
+    assert old in text
+    path.write_text(text.replace(old, f'{{name: SN2O, units: "{unit}"'))
+    model = aquakin.load_model_from_file(path)
+    plant = _plant(model, Aeration(kla=KLA, stripped={"SN2O": (RATIO, 0.1 * per_g)}))
+    state = plant.initial_state().at[model.species_index["SN2O"]].set(0.5 * per_g)
+    held = PlantSolution(
+        t=jnp.asarray([0.0, 1.0]),
+        state=jnp.tile(state, (2, 1)),
+        plant=plant,
+        params=plant.default_parameters(),
+    )
+    expected = 0.5 * KLA * (0.5 - 0.1) * V * 1e-3
+    assert direct_n2o_emission(plant, held, kla_ratio=0.5) == pytest.approx(expected, rel=1e-12)
 
 
 def test_direct_n2o_emission_closed_loop_so2_equals_stripped_n(asm3_2step_n2o):

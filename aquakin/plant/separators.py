@@ -33,10 +33,11 @@ from aquakin.plant._constants import (
     ASM1_TSS_FACTOR,
     ASM1_TSS_SPECIES,
     EPS_Q,
-    grams_per_m3_factors,
+    check_not_negative,
     species_indices,
     species_mask,
     tss_concentration,
+    weights_in_grams,
 )
 from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import FlowParameterized
@@ -124,6 +125,11 @@ class IdealThickener(StatelessUnit, FlowParameterized):
                 f"IdealThickener '{self.name}': target_tss_percent must be "
                 f"positive; got {self.target_tss_percent}"
             )
+        check_not_negative(
+            self.name,
+            nominal_underflow_fraction=self.nominal_underflow_fraction,
+            tss_factor=self.tss_factor,
+        )
         _ = self._masks  # built now, so an unknown species is refused here
 
     @property
@@ -145,17 +151,19 @@ class IdealThickener(StatelessUnit, FlowParameterized):
         # TSS contribution vector (factor on the tss_species, 0 elsewhere), in
         # g/m3 of TSS whatever units the model declares for those species: the
         # target underflow TSS below is in g/m3.
-        tss = species_mask(
+        idx = species_indices(
             self.model,
             self.tss_species,
-            weight=self.tss_factor,
             what="TSS species",
             advice=lambda: thickener_hint(self.model),
         )
-        to_g, unconverted = grams_per_m3_factors(self.model, self.tss_species)
-        if any(f != 1.0 for f in to_g):
-            idx = species_indices(self.model, self.tss_species, what="TSS species")
-            tss = tss.at[jnp.asarray(idx, dtype=int)].multiply(jnp.asarray(to_g))
+        weights, unconverted = weights_in_grams(
+            self.model, dict.fromkeys(self.tss_species, self.tss_factor)
+        )
+        tss = jnp.zeros(self.model.n_species)
+        tss = tss.at[jnp.asarray(idx, dtype=int)].set(
+            jnp.asarray([weights[s] for s in self.tss_species])
+        )
         return _ThickenerMasks(settle, 1.0 - settle, tss, unconverted)
 
     @property

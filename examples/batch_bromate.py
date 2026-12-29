@@ -11,7 +11,7 @@ def main() -> None:
 
     conditions = aquakin.OperatingConditions(pH=7.5, OH_scavenging=5.0e4)
 
-    # Per-species absolute tolerance: OH lives at ~1e-12 M, others at ~1e-4 M.
+    # Per-species absolute tolerance: OH is near 5e-14 M, ozone near 1e-4 M.
     atol = model.atol({"OH": 1e-20}, default=1e-12)
     reactor = aquakin.BatchReactor(model, conditions, settings=aquakin.SolverSettings(atol=atol))
 

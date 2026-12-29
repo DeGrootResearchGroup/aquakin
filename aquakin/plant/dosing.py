@@ -22,11 +22,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant._constants import EPS_Q, grams_per_m3
+from aquakin.plant._constants import EPS_Q, check_not_negative
 from aquakin.plant.clock_defaults import day_default, day_value
 from aquakin.plant.control_law import CHANNELS, measured_law_text
 from aquakin.plant.flow_setpoint import FlowParameterized
-from aquakin.plant.metrics import carbon_mass, derived_COD
+from aquakin.plant.metrics import carbon_mass
+from aquakin.plant.readings import reading
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import ControlLoop, PILoopSettings, ReagentDosingUnit, StatelessUnit
 
@@ -95,7 +96,7 @@ class Reagent:
             A reagent whose composition contains only the named species (every
             other species is 0).
         """
-        comp = model.concentrations(overrides, base="zero", **species)
+        comp = model._concentrations(overrides, "zero", species)
         return cls(model=model, composition=comp, label=label)
 
 
@@ -121,7 +122,14 @@ class DosingUnit(StatelessUnit, FlowParameterized):
     signal bus)::
 
         DosingUnit("carbon", reagent, setpoint=1.0, measured_species="SNO",
-                   sensor="anoxic", flow_max=5.0)
+                   sensor="anoxic", Kp=-0.5, Ti=0.5, flow_max=5.0)
+
+    The dose is ``flow_offset + Kp·(setpoint − measured)`` plus its integral, so
+    **the sign of ``Kp`` says which way the reagent acts**: negative for one that
+    lowers what is measured (carbon for nitrate, iron for phosphate), positive,
+    the default, for one that raises it (alkalinity). With the wrong sign the
+    dose runs to ``flow_min`` or ``flow_max`` and stays there. The gains depend on
+    the tank and the reagent: try them, and check that the setpoint is reached.
 
     **From a signal** -- the dose flow is a control signal another unit
     publishes (an :class:`~aquakin.plant.control.ExpressionController`, or any
@@ -169,7 +177,8 @@ class DosingUnit(StatelessUnit, FlowParameterized):
         dose points.
     Kp : float
         Proportional gain of the feedback PI controller (dose flow per unit of
-        the measured species).
+        the measured species): negative for a reagent that lowers what is
+        measured, positive (the default) for one that raises it.
     Ti : float
         Integral time of the feedback PI controller (d).
     input_port, output_port : str
@@ -225,6 +234,12 @@ class DosingUnit(StatelessUnit, FlowParameterized):
             )
         if self.flow is not None and self.flow < 0.0:
             raise ValueError(f"DosingUnit '{self.name}' flow must be >= 0, got {self.flow}.")
+        check_not_negative(
+            f"DosingUnit '{self.name}'",
+            setpoint=self.setpoint,
+            flow_min=self.flow_min,
+            flow_max=self.flow_max,
+        )
         if self.setpoint is not None and (self.measured_species is None or self.sensor is None):
             raise ValueError(
                 f"DosingUnit '{self.name}' feedback dosing needs both "
@@ -454,7 +469,7 @@ def dosed_cod(plant, solution, t, params) -> float:
 
     Each :class:`~aquakin.plant.units.ReagentDosingUnit`'s dose flow
     (:func:`dose_flow_series`) times its reagent's COD
-    (:func:`~aquakin.plant.metrics.derived_COD`): an external-carbon dose
+    (:func:`~aquakin.plant.readings.reading`): an external-carbon dose
     counts, a metal salt adds nothing.
 
     Parameters
@@ -481,6 +496,6 @@ def dosed_cod(plant, solution, t, params) -> float:
     for name, unit in plant.units.items():
         if isinstance(unit, ReagentDosingUnit):
             # carbon_mass takes the source's COD in g/m3.
-            cod = float(derived_COD(grams_per_m3(unit.reagent.composition, unit.model), unit.model))
+            cod = float(reading(unit.reagent.composition, unit.model, "COD"))
             total = total + carbon_mass(t, dose_flow_series(plant, name, t, solution, params), cod)
     return total

@@ -186,6 +186,8 @@ def without_clock_defaults(obj):
 def setting_record(value) -> object:
     """The :func:`~aquakin.plant.derived.snapshot` of a setting, a per-day default a
     plant filled in counted as unset, so filling one in is not an edit."""
+    if isinstance(value, FilledDefault):
+        return snapshot(None)
     if dataclasses.is_dataclass(value) and not isinstance(value, type) and _per_day_fields(value):
         return type(value), snapshot(settings(without_clock_defaults(value)))
     return snapshot(value)

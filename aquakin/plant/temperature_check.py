@@ -27,6 +27,57 @@ from aquakin.core.tracing import is_traced
 from aquakin.plant.flow_setpoint import influent_constant_values
 from aquakin.plant.influent import InfluentExpression
 from aquakin.plant.kinetic import KineticUnit
+from aquakin.plant.units import unit_model
+from aquakin.utils.unit_convert import temperature_scale
+
+
+def refuse_unread_temperature(name: str, unit, what: str) -> None:
+    """Refuse a temperature given to a unit whose model reads it under another name.
+
+    A plant hands a model its temperature as the condition ``T``. A model that calls
+    it something else (``Temp``, in K) keeps the value its unit was built with, and
+    ran at that whatever the plant's temperature was.
+
+    Parameters
+    ----------
+    name : str
+        The unit.
+    unit : object
+        It; one without a model, or whose model declares ``T`` or no temperature,
+        passes.
+    what : str
+        The temperature that would be ignored, for the message.
+
+    Raises
+    ------
+    ValueError
+        Naming the unit, its model and the condition to rename.
+    """
+    model = unit_model(unit)
+    if model is None or "T" in model.condition_units:
+        return
+    named = [c for c, u in model.condition_units.items() if temperature_scale(u) is not None]
+    if named:
+        raise ValueError(
+            f"unit '{name}' would ignore {what}: its model '{model.name}' calls its "
+            f"temperature '{named[0]}', and a plant gives a model its temperature as 'T'. "
+            f"Rename the condition to 'T' in the model file."
+        )
+
+
+def refuse_unread_temperatures(plant, units, what: str) -> None:
+    """:func:`refuse_unread_temperature` of the units named (``None``: every one)."""
+    for name, unit in plant.units.items():
+        if units is None or name in units:
+            refuse_unread_temperature(name, unit, what)
+
+
+def refuse_ignored_influent_temperature(plant) -> None:
+    """:func:`refuse_unread_temperature` of each unit, where an influent carries a
+    temperature."""
+    carrying = next((n for n, s in plant.influents.items() if s.T is not None), None)
+    if carrying is not None:
+        refuse_unread_temperatures(plant, None, f"the temperature of influent '{carrying}'")
 
 
 def checked_temperatures(plant, params):

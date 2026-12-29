@@ -86,22 +86,20 @@ import re
 import tempfile
 import warnings
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from aquakin.core.time_expr import is_time_expression
-from aquakin.plant.clock_defaults import fill_plant, on_clock
-from aquakin.plant.control_loops import refuse_lost_controller_edits
+from aquakin.plant.clock_defaults import on_clock
 from aquakin.plant.errors import NAME_PATTERN, WiringError, error_reply
+from aquakin.plant.misread_constants import misread_benchmark_constants
 from aquakin.plant.performance import missing_roles
-from aquakin.plant.solve_cache import adopt_replaced_influents
 from aquakin.plant.unit_group import (
     group_as_solved,
     group_of,
     is_internal,
-    refuse_lost_group_edits,
     spec_endpoint,
 )
 from aquakin.utils.result_files import write_text_atomic
@@ -370,6 +368,7 @@ class _Document(BaseModel):
     streams: dict[str, str] = {}
     influent_endpoint: str | None = None
     effluent_endpoint: str | None = None
+    design_flow: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
     layout: dict[str, Any] | None = None
 
     @field_validator("units")
@@ -733,6 +732,11 @@ def plant_from_spec(cls, spec, *, base_dir=None):
     if temperature_model != "algebraic":
         plant.set_temperature_model(_temperature_model(temperature_model))
     plant._parameter_defaults = _parameter_defaults(doc, models)
+    plant._misread_defaults = tuple(
+        misread
+        for name, ref in doc.models.items()
+        for misread in misread_benchmark_constants(models[name], ref.parameters)
+    )
     # Rebuilt plants of one spec compile the same programs, so they share them
     # (a study run, the editor's worker); a change to this plant ends that.
     plant._solve_cache.share_as((cls, _built_fingerprint(doc, models, influents, tables)))
@@ -805,6 +809,7 @@ def _name_streams(plant, doc: _Document) -> None:
             except (KeyError, ValueError) as exc:
                 raise SpecError(f"{key}: {error_reply(exc)['error']}") from None
         setattr(plant, key, endpoint)
+    plant.design_flow = doc.design_flow
 
 
 #: Keys a unit entry of a draft may hold that are no setting (a format-2 draft
@@ -1110,7 +1115,7 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
 
     Parameters
     ----------
-    plant : Plant
+    plant : Plant or CompiledPlant
         The plant to write.
     path : str or pathlib.Path, optional
         Write the spec to this file with :func:`write_spec`, which copies the
@@ -1139,14 +1144,11 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
     temperature_model = _temperature_model_name(plant.temperature_model)
     refs = _ModelRefs(models)
     tables = _TableRefs()
-    derived = getattr(plant, "_derived_units", set())
+    derived = plant._derived_units
     files: dict[str, str] = {}
 
     units: dict[str, dict] = {}
-    adopt_replaced_influents(plant)
-    fill_plant(plant)  # a per-day default is written as the number the plant runs with
-    refuse_lost_controller_edits(plant)
-    refuse_lost_group_edits(plant)
+    plant._settle_inputs()
     for name, series in plant._influents_added.items():
         units[name], f = _influent_entry(name, series, plant.time_unit, refs)
         files.update(f)
@@ -1208,6 +1210,7 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
         "streams": dict(plant.named_streams),
         "influent_endpoint": plant.influent_endpoint,
         "effluent_endpoint": plant.effluent_endpoint,
+        "design_flow": plant.design_flow,
     }
     if path is not None:
         return write_spec(spec, path)
@@ -1591,7 +1594,7 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
         "connections": list(spec.get("connections") or []),
         "streams": dict(spec.get("streams") or {}),
     }
-    for key in ("influent_endpoint", "effluent_endpoint"):
+    for key in ("influent_endpoint", "effluent_endpoint", "design_flow"):
         if spec.get(key):  # unset is the default: a "null" line would only clutter the file
             out[key] = spec[key]
     if spec.get("layout"):
@@ -1754,6 +1757,7 @@ def _inputs_of(doc: _Document, model_digest, table_digest) -> dict[str, str]:
                 "seed": c.seed.model_dump() if c.seed is not None else None,
             }
         )
+    # design_flow is left out: it only decides whether a feed warns.
     flowsheet = {
         "format": SPEC_FORMAT,
         "options": _fingerprinted_options(doc.options.model_dump()),

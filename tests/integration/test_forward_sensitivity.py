@@ -181,18 +181,20 @@ def test_free_function_and_accessors():
 
 def test_sensitivity_atol_defaults_and_overrides():
     """``sensitivity_atol`` -- the tolerance on ``S`` that both correctors use:
-    by default ``atol_y / |theta_j|`` (floored, so a zero parameter does not give
-    an infinite tolerance); ``param_scale`` replaces ``|theta_j|``; ``sens_atol``
+    by default ``atol_y / |theta_j|``, floored, with the scale 1 for a parameter at
+    exactly 0, which has no size of its own; ``param_scale`` replaces ``|theta_j|``; ``sens_atol``
     replaces the whole default, ``param_scale`` included."""
     from aquakin.integrate.forward_sensitivity import _SCALE_FLOOR, sensitivity_atol
 
     atol_y = jnp.array([1e-6, 1e-3])
     theta = jnp.array([2.0, -0.5, 0.0])
+    tiny = jnp.array([1e-9, -1e-15, 0.0])
 
     def rows(per_param):  # (k,) -> (k, ndof): row j is atol_y / per_param[j]
         return np.asarray(atol_y)[None, :] / np.asarray(per_param, dtype=float)[:, None]
 
-    np.testing.assert_allclose(sensitivity_atol(atol_y, theta), rows([2.0, 0.5, _SCALE_FLOOR]))
+    np.testing.assert_allclose(sensitivity_atol(atol_y, theta), rows([2.0, 0.5, 1.0]))
+    np.testing.assert_allclose(sensitivity_atol(atol_y, tiny), rows([1e-9, _SCALE_FLOOR, 1.0]))
     np.testing.assert_allclose(
         sensitivity_atol(atol_y, theta, param_scale=4.0), rows([4.0, 4.0, 4.0])
     )

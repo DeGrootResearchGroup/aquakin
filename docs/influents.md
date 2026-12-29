@@ -14,7 +14,8 @@ model = aquakin.load_model("asm1")
 ```
 
 `model.influent({...}, Q=..., T=...)` gives a constant feed, and the BSM
-loaders read the benchmark load files (see
+loaders read the load files that come with aquakin: the benchmark's own for BSM1,
+ones synthesized to resemble them for BSM2 (see
 [Plant-wide simulation](plants.md)). The sections below build a feed from your
 own record, from a pattern, and from laboratory measurements.
 
@@ -92,6 +93,12 @@ header states are applied however its columns are named. A unit aquakin cannot
 read (`Q [MGD]`, `COD [mg/L as COD]`) is refused, and the message gives the
 `units=` entry that says what the column is in.
 
+A concentration below zero by more than 1 % of its peak is refused, and the message
+names the species, the sample and the time. A fraction found by difference, such as
+organic nitrogen from TKN and ammonium, can fall below zero in a sample where the two
+nearly cancel. Set that value to 0 if it is within the error of your measurements, and
+check the sample if it is not.
+
 ## A feed that follows a pattern
 
 A load that follows a *shape* rather than a measured record needs no table file.
@@ -138,10 +145,20 @@ together and cancel is refused although it is smooth:
 A solve ends a step on every time a `step` switches when its argument is a
 straight line in `t` (`step(t - 300)`, `step(t - t_on)` with `t_on` a named
 constant), so a short pulse such as `"step(t - 300) - step(t - 302)"` is not
-missed. Other switches are not located: an interval opened by `step(sin(t))`,
-or by `clip`, that is shorter than the solver's step can be stepped over. Write
-a short pulse as a straight-line `step`, a measured record (`InfluentSeries`) or
-a time `Event` instead.
+missed. A cycle written with `mod` or `floor` is found too, in every period, when
+its argument is a straight line between their jumps:
+`"step(on*P - mod(t, P))"` is 1 for the first fraction `on` of each period `P`. Each
+switch costs from one step to some 30, so a year of ten-minute cycles, with 105 000
+switches, needs a far larger `max_steps` than the default of 100 000. The error of a
+solve that runs out of steps says how many switches it had passed.
+Other switches are not located: `step(sin(t))`, a window such as
+`step(1 - abs(t - 3))`, or a pulse whose width drifts. An interval they open that
+is shorter than the solver's step can be stepped over, so a plant warns of them when
+it is put together (`plant.check()` lists them too), and a reactor when its inlet is
+given. Write such a pulse in one of the forms above (a window is
+`step(t - 2)*step(4 - t)`), as a measured record (`InfluentSeries`) or as a time
+`Event`. **A narrow `clip` ramp is not covered**: `clip((t - 3)/0.001, 0, 1)` can be
+stepped over too, and nothing warns of it.
 
 `t` is the plant's clock, and the expressions keep the clock they were written
 on (the model's, unless `time_unit=` names another), so one written for a plant
@@ -293,6 +310,11 @@ reads a time series, and its `column_map=` names your file's own columns, so a
 laboratory or SCADA export is read as it stands; aggregate columns are
 fractionated row by row.
 
+Measure the alkalinity rather than leave out or guess it. Nitrification uses
+about 7 mg CaCO3 per mg of ammonia N, and several models, `asm1` among them, do
+not slow down when it runs out: a negative alkalinity in a tank means that its
+ammonia cannot be trusted ([Model catalogue](model_catalog.md#activated-sludge-asm-family)).
+
 ```python
 from pathlib import Path
 from aquakin.plant import characterize_influent, read_influent_csv
@@ -389,7 +411,7 @@ with its particulates and prints the value the state should have:
 
 ```python
 asm3 = aquakin.load_model("asm3")
-feed = {"SS": 60.0, "SNH4": 25.0, "SALK": 7.0, "XI": 30.0, "XS": 120.0, "XH": 10.0}
+feed = {"SS": 60.0, "SNH4": 25.0, "SALK": 0.007, "XI": 30.0, "XS": 120.0, "XH": 10.0}
 
 def one_tank(feed):
     plant = aquakin.Plant("one_tank", time_unit="d")
@@ -437,6 +459,14 @@ feed = model.influent({"SS": 0.06}, Q=760.0, T=15.0,
 print(feed.Q[0], feed.T[0], feed.C[0, model.species_index["SS"]])
 # 18240.0 288.15 60.0
 ```
+
+A wrong unit in the record itself is yours to catch: divide the mean flow and COD
+by the population served (roughly 200 L and 100 g per person per day), and the
+tanks' volume by the flow. The benchmark builders record the flow their pumps
+are sized for as `plant.design_flow`, and a feed whose mean is more than 5 times
+smaller or larger raises a `DesignFlowWarning`, in a solve and in
+`plant.check().warnings`. A flowsheet file keeps it as `design_flow:`; set it on a
+plant of your own to have the same check.
 
 Time goes to the model's time unit, flow to m³ per that unit, temperature to
 kelvin, and each species to the unit the model declares for it; `feed.units`

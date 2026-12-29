@@ -70,6 +70,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.integrate import pattern_miss
 from aquakin.integrate._common import (
     build_implicit_solver,
     build_step_controller,
@@ -78,9 +79,12 @@ from aquakin.integrate._common import (
 from aquakin.integrate._solver import (
     StepRecorder,
     check_solve_result,
+    landing_controller,
+    merged_step_times,
     sample_times,
     solve_status,
     with_controller_state,
+    with_switches_passed,
 )
 
 # Shared forward-solve defaults for both discrete-adjoint solvers.
@@ -188,12 +192,10 @@ class _ForwardSolve:
 
     def run(self, y0, params, teval) -> _SavedTrajectory:
         """Solve from ``y0`` and keep what the backward sweep reads."""
-        step_ts = (
-            teval if self.step_ts is None else jnp.sort(jnp.concatenate([teval, self.step_ts]))
-        )
-        controller = diffrax.ClipStepSizeController(
+        step_times = merged_step_times(teval, self.step_ts)
+        controller = landing_controller(
             StepRecorder(build_step_controller(self.rtol, self.atol, factormax=self.factormax)),
-            step_ts=step_ts,
+            step_times,
         )
         sol = diffrax.diffeqsolve(
             diffrax.ODETerm(lambda t, y, a: self.rhs(t, y, a)),
@@ -212,7 +214,8 @@ class _ForwardSolve:
         )
         # A budget that runs out raises the step-budget message the other
         # solves raise, rather than Diffrax's generic one.
-        sol = check_solve_result(solve_status(sol), sol, max_steps=self.max_steps, what=_WHAT)
+        status = solve_status(with_switches_passed(sol, step_times))
+        sol = check_solve_result(status, sol, max_steps=self.max_steps, what=_WHAT)
         assert sol.ts is not None and sol.ys is not None, "SaveAt(steps=True) saves the steps"
         ks = None
         if self.save_stages:
@@ -254,7 +257,9 @@ class _ObservationSlots(NamedTuple):
         return cls(slot, step, slot[-1] + 1)
 
 
-def _adjoint_sweep(traj, step_adjoint, t0, lam_end, *, ybar=None, record=False):
+def _adjoint_sweep(
+    traj, step_adjoint, t0, lam_end, *, ybar=None, record=False, jacobian_builder=None
+):
     """The discrete-adjoint backward recurrence over a saved forward solve.
 
     Walks the accepted steps from the last back to the first, carrying the
@@ -287,7 +292,7 @@ def _adjoint_sweep(traj, step_adjoint, t0, lam_end, *, ybar=None, record=False):
     traj : _SavedTrajectory
         The forward solve.
     step_adjoint : callable
-        ``(y_prev, y_k, params, dt, lam[, ks_k]) -> (lam_prev, dparams)``.
+        ``(y_prev, y_k, params, dt, lam[, ks_k]) -> (lam_prev, dparams, miss)``.
     t0 : float
         The start of the solve.
     lam_end : jnp.ndarray
@@ -295,6 +300,8 @@ def _adjoint_sweep(traj, step_adjoint, t0, lam_end, *, ybar=None, record=False):
     ybar : jnp.ndarray, optional
         Cotangents of the states at the save times, shape ``(n_obs, n)``; one
         at the start time is added to the returned ``lam0``.
+    jacobian_builder : callable, optional
+        The builder ``step_adjoint`` uses, which names the state of a miss.
     record : bool, optional
         Whether to record the cotangent of the state at each save time.
 
@@ -333,7 +340,7 @@ def _adjoint_sweep(traj, step_adjoint, t0, lam_end, *, ybar=None, record=False):
         return j - hit.astype(j.dtype), lam, lams
 
     def back_step(carry, k):
-        lam, pbar, lams, j = carry
+        lam, pbar, lams, j, miss = carry
         j, lam_k, lams = visit(j, k, lam, lams)
         # k < n_steps, so ts[k] is a real (finite) step time.
         km1 = jnp.maximum(k - 1, 0)
@@ -342,34 +349,38 @@ def _adjoint_sweep(traj, step_adjoint, t0, lam_end, *, ybar=None, record=False):
 
         def do(_):
             stage_args = () if ks is None else (jax.tree.map(lambda a: a[k], ks),)
-            lam_n, dpar = step_adjoint(y_prev, ys[k], traj.params, dt, lam_k, *stage_args)
-            return lam_n, pbar + dpar
+            lam_n, dpar, step_miss = step_adjoint(
+                y_prev, ys[k], traj.params, dt, lam_k, *stage_args
+            )
+            return lam_n, pbar + dpar, miss.worst(step_miss)
 
-        lam, pbar = jax.lax.cond(dt > 0, do, lambda _: (lam_k, pbar), None)
-        return lam, pbar, lams, j
+        lam, pbar, miss = jax.lax.cond(dt > 0, do, lambda _: (lam_k, pbar, miss), None)
+        return lam, pbar, lams, j, miss
 
     n_steps = traj.n_steps()
     lams0 = jnp.zeros((n_obs, n), ys.dtype) if record else None
     j0 = (slots.n_slots - 1).astype(slots.step.dtype)
-    lam0, pbar, lams, j = jax.lax.fori_loop(
+    lam0, pbar, lams, j, miss = jax.lax.fori_loop(
         0,
         n_steps,
         lambda i, carry: back_step(carry, n_steps - 1 - i),
-        (lam_end, jnp.zeros_like(traj.params), lams0, j0),
+        (lam_end, jnp.zeros_like(traj.params), lams0, j0, pattern_miss.PatternMiss.none(ys.dtype)),
     )
     # The slot left, if any, is a save time at the start (step -1).
     _, lam0, lams = visit(j, -1, lam0, lams)
+    if isinstance(jacobian_builder, pattern_miss.PatternedJacobian):
+        pattern_miss.report_miss(miss, jacobian_builder.state_name)
     return lam0, pbar, (lams[slots.slot] if record else None)
 
 
-def _discrete_adjoint_solve(forward, step_adjoint, y0, params, t_eval):
+def _discrete_adjoint_solve(forward, step_adjoint, y0, params, t_eval, jacobian_builder=None):
     """The states at ``t_eval`` with the exact discrete adjoint as their VJP.
 
     Shared by both solvers. The forward pass is ``forward`` (a
     :class:`_ForwardSolve`); the custom VJP is the exact discrete adjoint,
     evaluated by :func:`_adjoint_sweep` -- finite for stiff models at any step
     size, with no ``dtmax`` cap. The only per-method piece is
-    ``step_adjoint(...) -> (lam_n, dpar)``, the single-step transposed-solve
+    ``step_adjoint(...) -> (lam_n, dpar, miss)``, the single-step transposed-solve
     body (implicit Euler inlines one solve on the post-step state ``y_k``;
     ESDIRK rebuilds its stages from the pre-step state and the saved stage
     derivatives).
@@ -394,7 +405,14 @@ def _discrete_adjoint_solve(forward, step_adjoint, y0, params, t_eval):
         # Each observation's cotangent enters the sweep at the step it lands
         # on (one at the start time goes straight to the initial state).
         lam_end = jnp.zeros((traj.ys.shape[1],), dtype=traj.ys.dtype)
-        lam0, pbar, _ = _adjoint_sweep(traj, step_adjoint, forward.t0, lam_end, ybar=ybar)
+        lam0, pbar, _ = _adjoint_sweep(
+            traj,
+            step_adjoint,
+            forward.t0,
+            lam_end,
+            ybar=ybar,
+            jacobian_builder=jacobian_builder,
+        )
         return lam0, pbar
 
     solve.defvjp(solve_fwd, solve_bwd)
@@ -554,7 +572,7 @@ def implicit_euler_adjoint_solve(
         mu = jnp.linalg.solve(M.T, lam_k)
         _, vjp = jax.vjp(lambda q: rhs(0.0, y_k, q), params_)
         dpar = dt * vjp(mu)[0]
-        return mu, dpar
+        return mu, dpar, pattern_miss.PatternMiss.none(mu.dtype)
 
     forward = _ForwardSolve(primal, solver, t_span, rtol, atol, dt0, max_steps, step_ts=step_ts)
     out = _discrete_adjoint_solve(forward, step_adjoint, y0, params, t_eval)
@@ -689,43 +707,63 @@ class _EsdirkStages:
     jacobian_builder: Callable | None
     solver: Any
 
-    def build_jac(self, f, y):
-        """The df/dy stage Jacobian: dense ``jacfwd`` by default, or the caller's
-        sparsity-colored builder ``(f, y) -> J``. ``jacobian_builder is None`` is
-        a trace-time Python branch, so the dense path is bit-identical to the
-        historic code. ``J`` must equal the dense Jacobian (the colored builder
-        carries a superset sparsity pattern, guarded by the caller)."""
-        if self.jacobian_builder is None:
-            return jax.jacfwd(f)(y)
-        return self.jacobian_builder(f, y)
-
     def sweep(self, Ys, params_, dt, lam):
-        """The transposed-stage discrete-adjoint recurrence, shared by both the
-        saved-stage and the low-memory recompute paths -- they differ ONLY in
-        how ``Ys`` (the stage values) is obtained. Sweeps the stages in reverse
-        applying the per-stage bounded transposed solve
-        (I - dt*gamma_i J_i^T)^{-1} and accumulating the parameter cotangent.
-        df/dy stage Jacobians from ``primal`` (cached sub-computation); the
-        df/dtheta vjp below from ``rhs`` (recomputes it -> exact dM/dtheta)."""
+        """One backward step over the stages ``Ys``, shared by both the saved-stage
+        and the low-memory recompute paths -- they differ ONLY in how ``Ys`` (the
+        stage values) is obtained. Returns the cotangents of the step's start and of
+        the parameters, and the pattern's miss.
+
+        The df/dtheta vjps are from ``rhs`` (it recomputes what ``primal`` caches ->
+        exact dM/dtheta). A Jacobian read off a sparsity pattern is checked: a
+        pattern that misses an entry gives a finite, wrong cotangent. The same vjps
+        give the exact products to check it by, and a step that misses is taken again
+        with dense Jacobians. They are then taken over all stages at once, so that
+        the repair adds one copy of the right-hand side to the program and not one
+        per stage.
+        """
+        Js, Ybar, kappas = self.stage_cotangents(Ys, params_, dt, lam, self.jacobian_builder)
+        if not isinstance(self.jacobian_builder, pattern_miss.PatternedJacobian):
+            pbar = jnp.zeros_like(params_)
+            for i in range(self.s - 1, -1, -1):
+                _, vjp = jax.vjp(lambda q, y=Ys[i]: self.rhs(0.0, y, q), params_)
+                pbar = pbar + vjp(kappas[i])[0]
+            return lam + sum(Ybar), pbar, pattern_miss.PatternMiss.none(lam.dtype)
+
+        def products(y, kappa):
+            rate, vjp = jax.vjp(lambda y_, q: self.rhs(0.0, y_, q), y, params_)
+            return rate, *vjp(kappa)
+
+        rates, exacts, shares = jax.vmap(products)(Ys, jnp.stack(kappas))
+        miss = pattern_miss.step_miss(Ys, rates, Js, jnp.stack(kappas), exacts)
+
+        def again():
+            _, Ybar, kappas = self.stage_cotangents(Ys, params_, dt, lam, None)
+            return lam + sum(Ybar), jax.vmap(products)(Ys, jnp.stack(kappas))[2].sum(0)
+
+        return pattern_miss.repaired(lam, (lam + sum(Ybar), shares.sum(0), miss), again)
+
+    def stage_cotangents(self, Ys, params_, dt, lam, builder):
+        """The transposed-stage recurrence: the stage Jacobians, each stage's share
+        of the state's cotangent and the cotangent that multiplies its rate.
+
+        Sweeps the stages in reverse applying the per-stage bounded transposed solve
+        (I - dt*gamma_i J_i^T)^{-1}. The df/dy stage Jacobians are from ``primal``
+        (cached sub-computation) by ``builder``, dense without one."""
         A, b, diag, n, s = self.A, self.b, self.diag, self.n, self.s
         f = lambda y: self.primal(0.0, y, params_)
-        Js = jax.vmap(lambda Y: self.build_jac(f, Y))(Ys)
+        Js = jax.vmap(jax.jacfwd(f) if builder is None else lambda Y: builder(f, Y))(Ys)
         # Filled from the last stage back, each before it is read.
         Ybar: list[Any] = [None] * s
-        pbar = jnp.zeros_like(params_)
+        kappas: list[Any] = [None] * s
         for i in range(s - 1, -1, -1):
             rhs_i = dt * b[i] * lam
             for j in range(i + 1, s):
                 rhs_i = rhs_i + dt * A[j, i] * Ybar[j]
             Ji = Js[i]
             M = jnp.eye(n) - dt * diag[i] * Ji.T
-            Ybar_i = jnp.linalg.solve(M, Ji.T @ rhs_i)
-            Ybar[i] = Ybar_i
-            kappa = rhs_i + dt * diag[i] * Ybar_i
-            _, vjp = jax.vjp(lambda q, y=Ys[i]: self.rhs(0.0, y, q), params_)
-            pbar = pbar + vjp(kappa)[0]
-        lam_n = lam + sum(Ybar)
-        return lam_n, pbar
+            Ybar[i] = jnp.linalg.solve(M, Ji.T @ rhs_i)
+            kappas[i] = rhs_i + dt * diag[i] * Ybar[i]
+        return Js, Ybar, kappas
 
     def replayed_stages(self, y_n, params_, dt, start):
         """The forward's stage increments of the step from ``y_n`` over ``dt``,
@@ -1000,7 +1038,9 @@ def esdirk_adjoint_solve(
         low_memory=low_memory,
     )
     forward, step_adjoint, y0_solved = _esdirk_problem(rhs, y0, t_span, options)
-    out = _discrete_adjoint_solve(forward, step_adjoint, y0_solved, params, t_eval)
+    out = _discrete_adjoint_solve(
+        forward, step_adjoint, y0_solved, params, t_eval, jacobian_builder
+    )
     return out[..., : y0.shape[0]] if time_dependent else out
 
 
@@ -1148,7 +1188,14 @@ def esdirk_adjoint_trajectory(
     lam_end = jnp.pad(c, [(0, 0)] * (c.ndim - 1) + [(0, extra)]).astype(traj.ys.dtype)
 
     def sweep(lam_end_):
-        lam0, pbar, lams = _adjoint_sweep(traj, step_adjoint, forward.t0, lam_end_, record=True)
+        lam0, pbar, lams = _adjoint_sweep(
+            traj,
+            step_adjoint,
+            forward.t0,
+            lam_end_,
+            record=True,
+            jacobian_builder=settings.jacobian_builder,
+        )
         assert lams is not None, "a recording sweep returns the recorded cotangents"
         return lams[:, :n0], lam0[:n0], pbar
 

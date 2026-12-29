@@ -51,9 +51,9 @@ parameters it changes ([Inheriting a model](model_format.md#inheriting-a-model-e
 Each model carries a fingerprint of its content, and reading a flowsheet whose
 model has changed since it was written warns. A model's entry may also list
 `parameters:`, the plant's defaults for some of the model's parameters in place
-of the model's own: a BSM1 plant (`build_bsm1`) runs the shipped `asm1` with the
-benchmark's set, written as `asm1: {source: shipped, sha256: ..., parameters:
-{muH: 4.0, KS: 10.0, ...}}`. A name the model does not have is refused.
+of the model's own: `build_bsm1(load_model("asm1"))` writes the benchmark's set
+as `asm1: {source: shipped, sha256: ..., parameters: {muH: 4.0, KS: 10.0,
+...}}`. A name the model does not have is refused.
 `parameter_set: koch_2000` loads the model with a published set, below `parameters:`.
 
 A time-varying influent is kept as a table file beside the flowsheet (columns
@@ -158,9 +158,9 @@ A project can start from a template, a benchmark plant that runs at once:
 studies into the folder (`"bsm2"`: BSM2, with its sludge line and its 15 °C model
 file): `steady`, the plant under its constant average influent, and
 `dry_weather`, two weeks of the benchmark's dry-weather influent from that steady
-state, fed from the study's own table (`influents:`, below). The table is
-synthesized to follow the benchmark's dry-weather profile; for figures to compare
-with published ones, replace it with the IWA file. `project_templates()` lists
+state, fed from the study's own table (`influents:`, below). BSM1's table is the
+benchmark's own series; BSM2's is synthesized to resemble it, so replace it with the
+IWA file to compare with published figures. `project_templates()` lists
 the templates. `new_project` never writes over a file that is already there.
 
 ## Studies
@@ -443,7 +443,7 @@ it as SVG and `draw` on matplotlib axes (the `plot` extra):
 from aquakin.core.charts import draw, to_svg
 from aquakin.plant import stream_chart
 
-spec = stream_chart(week, ["influent", "effluent"], "SNH")   # one line per stream
+spec = stream_chart(week, ["feed", "effluent"], "SNH")   # one line per stream
 svg = to_svg(spec)
 ax = draw(stream_chart(saved, "effluent", ["TN"]))
 ```
@@ -515,8 +515,8 @@ you edit and lists any errors.
 
 The **Model** tab shows a model the flowsheet uses. Its **Parameter set** is
 the published set the flowsheet loads it with, listed with the temperature its
-values hold at. The flowsheet's own value for a parameter (BSM1's project has 19)
-is shown under it: a value typed there replaces it, and **Drop it** removes it.
+values hold at. The flowsheet's own value for a parameter is shown under it, and
+**Drop it** removes it. A value typed over it, or over the set's, takes its place.
 
 The model's species, reactions and parameters can be edited. An error appears under a
 field as you leave it, and an edited expression lists the names it uses. A rate naming a
@@ -527,7 +527,7 @@ removes it with its coefficients and any named expression only it used; a name t
 **Add** adds one, with a phase and units to check. Other blocks are edited in its YAML
 file. **Matrix** shows the model as a Petersen matrix to edit cell by cell; hover an
 outlined cell for why aquakin cannot read it. **Values** shows each coefficient's
-number, as saved, at the default parameters or the chosen set's.
+number, as saved, at the parameter values the flowsheet runs it with.
 
 **Apply** first loads and compiles the whole edited model, and writes nothing unless it
 is valid. A model of the project is edited in its own file (written again without its

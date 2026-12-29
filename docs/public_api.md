@@ -95,6 +95,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | Select a temperature model | `AlgebraicTemperature`, `HeatBalanceTemperature` (both `TemperatureModel`s) |
 | Configure aeration | `Aeration`, `AerationSystem` |
 | Translate state between models (ASM↔ADM) | `StateTranslator`, `IdentityTranslator`, `UnitScalingTranslator`, `aquakin.plant.ParameterizedTranslator`, `aquakin.plant.ASM1toADM1`, `aquakin.plant.ADM1toASM1` |
+| Fix a plant's structure, so no later edit reaches what you solve with it | `Plant.compile` → `aquakin.plant.CompiledPlant` |
 | Run to steady state | `Plant.steady_state`, `Plant.run_to_steady_state`, `aquakin.plant.solve_steady_state` → `aquakin.plant.SteadyStateResult` |
 | Report progress from a long solve, or cancel it | `Progress`, `Cancelled` |
 
@@ -116,7 +117,10 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | Read or write an influent as a headed table | `aquakin.plant.read_influent_table`, `aquakin.plant.write_influent_table` |
 | Add measurement noise to a sensor's reading | `aquakin.plant.NoiseRecord`, `aquakin.plant.read_noise_record`, `aquakin.plant.write_noise_record` |
 | Drive a plant from a logged control signal | `aquakin.plant.RecordedSignal`, `aquakin.plant.SignalRecord`, `aquakin.plant.read_signal_record`, `aquakin.plant.write_signal_record` |
+| Catch or silence the warning that a feed is far from `plant.design_flow` | `aquakin.plant.DesignFlowWarning` |
+| Catch or silence the warning that a dissolved species is typed above 1 mol/L (mol/m³ where the model has kmol/m³) | `ImplausibleConcentrationWarning` |
 | Catch a solve that runs outside an influent record | `aquakin.plant.InfluentRangeWarning` |
+| Catch or silence the warnings about a digester: run far from the temperature its kinetics hold at, or failed | `DigesterTemperatureWarning`, `MethanogensNotGrowingWarning` |
 | Describe an influent by expressions of time (`Q="18446 + 4000*sin(2*pi*t)"`) | `aquakin.plant.InfluentExpression`, `aquakin.plant.compile_time_expression` (`aquakin.plant.TimeExpressionError`) |
 
 ## Sensitivity analysis
@@ -215,7 +219,7 @@ results have gone stale.
 | Evaluate any plant: effluent, energy, sludge, limits | `evaluate_plant` → `PlantEvaluation` (`EvaluationSettings`, `Limit`; `aquakin.plant`: `LimitResult`, `check_limit`, `plant_roles`) |
 | Effluent quality / operating-cost indices | `effluent_quality_index`, `operational_cost_index`, `operational_cost_index_bsm2` |
 | Sludge and effluent statistics | `sludge_metrics` → `SludgeMetrics`, `effluent_averages`, `time_average` |
-| Lumped measurements from model states | `derived_COD`, `derived_BOD`, `derived_TKN`, `derived_TSS` |
+| Lumped measurements from model states | `StreamSeries.reading` (g/m³) and `.load` (kg/d); `derived_COD`, `derived_BOD`, `derived_TKN`, `derived_TSS` |
 | Greenhouse-gas footprint | `carbon_footprint` → `CarbonFootprint`, `direct_n2o_emission`, `stripped_n2o`, `n2o_n_to_co2e`, `methane_to_co2e`, `co2e_from_energy`, `carbon_mass` |
 | Monetized operating cost | `operating_cost` → `OperatingCost`, `CostFactors` |
 | Compare KPIs across scenarios | `kpi_comparison` → `KPIComparison` |

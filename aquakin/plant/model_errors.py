@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from aquakin.core.compiler import compile_model
 from aquakin.core.model import CompiledModel
 from aquakin.plant.catalog import settler_tss
-from aquakin.schema.loader import resolve_model_data
+from aquakin.schema.loader import model_text_data, resolve_model_data
 from aquakin.schema.model_spec import ModelSpec
 
 
@@ -31,6 +31,32 @@ def _field_of(loc: tuple, data: dict) -> str:
             part = data["reactions"][part].get("name", part)
         parts.append(str(part))
     return ".".join(parts) or "model"
+
+
+def parameter_set_errors(text: str, source: str, base_dir, parameter_set: str) -> list[dict]:
+    """The values of a published parameter set that a model's text, valid without
+    it, cannot be loaded with, by field.
+
+    A value is converted to the unit the text gives the parameter, and can then
+    be outside the parameter's bounds, which are as the text has them."""
+    data = model_text_data(text, source, base_dir, parameter_set)
+    try:
+        ModelSpec.model_validate(data)
+    except ValidationError as exc:
+        return [_set_error(e, data["parameters"], parameter_set) for e in exc.errors()]
+    return []
+
+
+def _set_error(error: Mapping, parameters: dict, parameter_set: str) -> dict:
+    name = error["loc"][1]
+    given = parameters[name]
+    return _error(
+        f"parameters.{name}",
+        f"the flowsheet loads the model with the parameter set '{parameter_set}', and with it "
+        f"{name} is {given['value']:.4g} {given['units']}, which the model refuses: "
+        f"{error['msg'].removeprefix('Value error, ')}. Choose a unit of the same size, or load "
+        f"the model without the set first",
+    )
 
 
 def _solid_factors(model: CompiledModel | None, solids) -> dict[str, float | None]:

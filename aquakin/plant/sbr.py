@@ -45,8 +45,8 @@ the solids the decant retains build up cycle after cycle.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
 import jax
@@ -56,7 +56,7 @@ import numpy as np
 from aquakin.core.phases import particulate_species
 from aquakin.core.temperature import T_REF_20C
 from aquakin.integrate.events import Event
-from aquakin.plant._constants import check_positive
+from aquakin.plant._constants import check_not_negative, check_positive
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.cstr import Aeration, AerationUnit, check_transfer_corrections
@@ -367,10 +367,6 @@ class SBRUnit(
     conditions: dict = field(default_factory=dict)
     do_sat: float = 8.0
     oxygen_species: str = "SO"
-    # Added after plants with an SBR were first saved: written when set.
-    aeration: SBRAeration | None = field(  # pyright: ignore[reportIncompatibleVariableOverride]  the SBR's own setting; AerationUnit reads the spec it builds from it through _aeration_spec
-        default=None, metadata={"written_when_set": True}
-    )
     initial_concentrations: jnp.ndarray | None = None
     cycle_origin: float = 0.0
     input_port: str = "feed"
@@ -382,6 +378,11 @@ class SBRUnit(
     overflow_port: str = "overflow"
     waste_flow: float | None = None
     waste_port: str = "waste"
+    # Added after plants with an SBR were first saved: written when set, and last, so
+    # that a call by position written before it existed means the same.
+    aeration: SBRAeration | None = field(  # pyright: ignore[reportIncompatibleVariableOverride]  the SBR's own setting; AerationUnit reads the spec it builds from it through _aeration_spec
+        default=None, metadata={"written_when_set": True}
+    )
 
     parameter_settings = ("feed_flow", "decant_flow", "waste_flow", "do_sat")
     # The tank's volume is its state, so the SBR has no fixed size to make a parameter.
@@ -415,6 +416,12 @@ class SBRUnit(
         if not self.phases:
             raise ValueError(f"SBRUnit '{self.name}' needs at least one phase.")
         self._check_waste()
+        check_not_negative(
+            f"SBRUnit '{self.name}'",
+            decant_flow=self.decant_flow,
+            do_sat=self.do_sat,
+            **{f"{p.name}.kla": p.kla for p in self.phases},
+        )
         if any(p.duration <= 0 for p in self.phases):
             raise ValueError(f"SBRUnit '{self.name}' phase durations must be > 0.")
         if not (0.0 < self.initial_fraction <= 1.0):
@@ -650,6 +657,19 @@ class SBRUnit(
             return values
         c = self._corrections
         return {**values, **klas, "alpha": c.alpha, "beta": c.beta}
+
+    def settings_at(self, values: Mapping[str, float]) -> dict[str, object]:
+        """The phases' kLa put in ``phases``, and ``alpha`` and ``beta`` in the
+        ``aeration`` corrections, with the unit's own settings."""
+        out = super().settings_at(values)
+        if any(f"{p.name}.kla" in values for p in self.phases):
+            out["phases"] = [
+                replace(p, kla=values.get(f"{p.name}.kla", p.kla)) for p in self.phases
+            ]
+        corrections = {k: values[k] for k in ("alpha", "beta") if k in values}
+        if corrections:
+            out["aeration"] = replace(self._corrections, **corrections)
+        return out
 
     @property
     def cycle_period(self) -> float:

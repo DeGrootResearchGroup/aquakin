@@ -104,6 +104,7 @@ aquakin/
 │   │   ├── per_model.py             # per_model(): what is worked out once per model object
 │   │   ├── phases.py                # each species' phase (declared, else the X / S_gas_
 │   │   │                            #   name rule) -> CompiledModel.species_phases
+│   │   ├── plausibility.py          # a dissolved species above 1 mol/L (a unit slip) warns
 │   │   ├── populations.py           # populations: block -> CompiledModel.populations
 │   │   │                            #   (biomass, stores, substrates; metadata only)
 │   │   ├── positivity.py            # the positivity limiter: each species' threshold, each process' factor
@@ -223,6 +224,8 @@ aquakin/
 │   │   │                            #   stage solve; Plant.solve(colored_jacobian=True);
 │   │   │                            #   colored_implicit_solver from a traced pattern
 │   │   │                            #   (the axial-flow reactors)
+│   │   ├── pattern_miss.py          # the check of each coloured backward step, its
+│   │   │                            #   record and the one warning of a miss
 │   │   ├── banded.py                # BlockTridiagonalLU: lineax block-tridiagonal LU of a
 │   │   │                            #   banded step matrix; linear_solver_for(pattern)
 │   │   ├── forward_solve.py         # forward_solve: lean non-AD adaptive ESDIRK
@@ -251,6 +254,7 @@ aquakin/
 │   │   │   ├── laplace.py           #   Laplace posterior, at-bound checks
 │   │   │   ├── noise.py             #   small-sample correction of an estimated noise:
 │   │   │   │                        #   degrees of freedom per output and parameter
+│   │   │   ├── response.py          #   nothing_responds(): no observation moves with the fit
 │   │   │   ├── driver.py            #   _run_fit / _fit_result: shared with Plant.calibrate
 │   │   │   ├── sampling.py          #   sample_posterior(): random-walk Metropolis on the
 │   │   │   │                        #   fit's density, R-hat / ESS (+ Plant.sample_posterior)
@@ -282,18 +286,22 @@ aquakin/
 │   │                                #   profile-likelihood identifiability analysis
 │   │
 │   ├── plant/                       # plant flowsheets (units, builders: .claude/rules/plant.md)
-│   │   ├── plant.py                 # Plant: construction, wiring, RHS assembly,
-│   │   │                            #   stream reconstruction; binds the modules below
+│   │   ├── plant.py                 # Plant: construction, wiring; binds the modules below
 │   │   │                            #   as methods (free functions taking the plant)
 │   │   ├── layout.py                # Connection; the evaluation order, state and parameter
 │   │   │                            #   layouts, as immutable values built from the flowsheet
+│   │   ├── engine.py                # the plant evaluated at an instant: streams, signals, RHS
+│   │   ├── stream_reading.py        # a solution's streams, mass balance, sludge age, biogas
+│   │   ├── addressing.py            # parameters, states, units and ports by name
 │   │   ├── dynamic_solve.py         # Plant.solve: the router, its four paths
 │   │   │                            #   (jax_adjoint / forward_fast / stable_adjoint /
 │   │   │                            #   events) and the jit builders
 │   │   ├── steady_solve.py          # Plant.steady_state (PTC + fallback ladder),
 │   │   │                            #   Plant.run_to_steady_state
+│   │   ├── design_flow.py           # DesignFlowWarning: a feed far from plant.design_flow
 │   │   ├── state_checks.py          # check_returned_state: the one check of a returned
 │   │   │                            #   steady state (store limits, digester producers, minerals)
+│   │   ├── misread_constants.py     # a builder's rate constants read at the wrong temperature
 │   │   ├── solids_check.py          # suspended solids missing from a plant's TSS: a feed or reagent
 │   │   │                            #   without its solids state, a particulate no TSS counts, one a unit leaves out
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM
@@ -322,6 +330,8 @@ aquakin/
 │   │   │                            #   conservation audits (the worker and the MCP)
 │   │   ├── unit_sweep.py            # unit_sweep: every unit's inputs, signals and outputs at
 │   │   │                            #   one instant (the RHS and the mass balance read it)
+│   │   ├── unlocated_switches.py    # the one warning of the plant's expressions of time
+│   │   │                            #   whose switches a solve cannot find (Plant.check lists it)
 │   │   ├── boundary_flux.py         # BoundaryTerms: the mass balance's flux terms at an
 │   │   │                            #   instant, from one unit_sweep; the integrand,
 │   │   │                            #   FluxLayout and BoundaryFlux of solve(balance=True)
@@ -334,6 +344,8 @@ aquakin/
 │   │   ├── mineral_check.py         # the plant's call of core/absent_minerals.py
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
 │   │   │                            #   find an edit made since the last solve
+│   │   ├── compiled.py              # CompiledPlant: a plant's structure built once and never
+│   │   │                            #   changed (Plant.compile); Plant.solve does not use it yet
 │   │   ├── solved_plant.py          # the copy of its plant a solution is read with
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()
@@ -342,11 +354,14 @@ aquakin/
 │   │   │                            #   and carried species, declared by every unit
 │   │   ├── temperature_check.py     # refuses a temperature a parameter vector sets on the
 │   │   │                            #   wrong scale ("<unit>.T", an influent's T constants)
+│   │   ├── solids_held.py           # the suspended solids a plant holds, and their change
+│   │   │                            #   over a solution (sludge production counts it)
 │   │   ├── sized.py                 # SizedUnit: unit sizes as opt-in plant parameters,
 │   │   │                            #   unit_volume (the one reader outside a unit)
 │   │   ├── unit_group.py            # UnitGroup on a plant: adds its members, resolves its
 │   │   │                            #   endpoints, writes it back as one spec unit
-│   │   ├── wiring.py                # each input port fed once, each outlet consumed once
+│   │   ├── kept_species.py          # species names two models share for different things
+│   │   ├── wiring.py                # each input port fed once, each outlet consumed once; the models each connection joins
 │   │   │                            #   (taps excepted), no port named twice
 │   │   ├── activated_sludge.py      # ActivatedSludgeTank / TankZone: a zoned basin built
 │   │   │                            #   as CSTRs in series plus an internal-recycle pump
@@ -360,6 +375,8 @@ aquakin/
 │   │   │                            #   what it measures (n first-order lags, noise, a range clip)
 │   │   ├── time_record.py           # TimeRecord: samples (t, value) interpolated in time,
 │   │   │                            #   read from and written to a two-column table
+│   │   ├── n2o.py                   # the N2O aeration strips: direct_n2o_emission, and
+│   │   │                            #   what evaluate's footprint counts
 │   │   ├── noise.py                 # NoiseRecord: a sensor's noise, a TimeRecord
 │   │   ├── recorded_signal.py       # RecordedSignal: replays a SignalRecord (a logged
 │   │   │                            #   control signal) on the signal bus
@@ -373,6 +390,8 @@ aquakin/
 │   │   ├── biogas.py                # the digester's biogas from its headspace state
 │   │   ├── phase_switches.py        # split_at_switches: a solution with a point either side
 │   │   │                            #   of each SBR phase switch, for averages over time
+│   │   ├── readings.py              # reading: TSS, COD, BOD, TKN, ... in g/m3 from
+│   │   │                            #   concentrations and their model (reading_weights)
 │   │   ├── performance.py           # evaluate_plant: effluent, energy, sludge and limits
 │   │   │                            #   of any plant, from the streams it names (roles)
 │   │   └── saved/                   # folders of saved results (a study's results/,
@@ -500,6 +519,7 @@ aquakin/
 │   │                                   #   the unit form, wiring of the modules below
 │   ├── page.py / study_page.py         # the trame / Vuetify page; the Studies tab + dialogs
 │   ├── repeated.py                     # lists of records edited on the page (study dialog, unit form)
+│   ├── kept_names.py                   # the names a change of model keeps for something else
 │   ├── checks.py                       # aquakin's background checks of units and plant
 │   ├── spec_view.py                    # the Spec tab: the worker's text of the spec
 │   ├── files.py                        # open / save the spec, unsaved-edit questions
