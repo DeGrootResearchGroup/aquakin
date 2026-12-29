@@ -47,6 +47,36 @@ def test_the_matrix_holds_every_shard_and_the_name_says_how_many(splits, groups,
     assert total is None or int(total.group(1)) == splits
 
 
+def _written_out():
+    """``(splits, groups)`` of each job whose matrix entries write the whole split,
+    ``select: tests/integration --splits N --group g``."""
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for name, job in yaml.safe_load(path.read_text())["jobs"].items():
+            matrix = job.get("strategy", {}).get("matrix", {})
+            rows = matrix.get("include", ()) if isinstance(matrix, dict) else ()
+            found = [
+                re.search(r"--splits (\d+) --group (\d+)", row["select"]) for row in rows if "select" in row
+            ]
+            written = [(int(m[1]), int(m[2])) for m in found if m]
+            if written:
+                yield pytest.param(written, id=f"{path.stem}-{name}")
+
+
+WRITTEN_OUT = list(_written_out())
+
+
+def test_the_jobs_that_write_their_split_out_are_found():
+    assert {p.id for p in WRITTEN_OUT} >= {
+        "ci-refresh-fast-durations", "weekly-latest-deps", "weekly-lowest-deps",
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize("written", WRITTEN_OUT)
+def test_a_split_that_is_written_out_has_every_group(written):
+    (splits,) = {n for n, _ in written}
+    assert [group for _, group in written] == list(range(1, splits + 1))
+
+
 @pytest.mark.parametrize(("suite", "markers"), [("slow", "SLOW_MARKERS"), ("validation", "VALIDATION_MARKERS")])
 def test_a_counted_suite_runs_the_shards_counted_for_it(suite, markers):
     """The matrix, ``--splits`` and the name all come from the count for this suite,
