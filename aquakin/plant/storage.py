@@ -184,12 +184,13 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         unbounded.
     initial_fraction : float, optional
         Initial liquid volume as a fraction of ``volume`` (default 0.5). A tank
-        that starts empty reports its ``initial_concentrations`` until water has
-        come in: the feed mixes with at least a millionth of ``volume``, so with
-        ``V`` held the tank is still ``volume / (2.7e6 V)`` of the way from the
-        feed's concentrations to the initial ones. Given 60 g/m³ and fed 100, a
-        1000 m³ tank is 16 % short of its feed at 0.9 L, 0.1 % at 127 L and
-        0.0015 % at 10 m³. The volume is not affected.
+        that starts empty or nearly so keeps near its ``initial_concentrations``
+        until water has come in: the feed mixes with at least a millionth of
+        ``volume``, so an empty one with ``V`` held since is still
+        ``volume / (2.7e6 V)`` of the way from the feed's concentrations to the
+        initial ones. Given 60 g/m³ and fed 100, a 1000 m³ tank is 16 % short of
+        its feed at 0.9 L, 0.1 % at 127 L and 0.0015 % at 10 m³. The volume is
+        right, so the difference is mass the tank does not account for.
     full_fraction, empty_fraction : float, optional
         Upper / lower safety levels as fractions of ``volume`` (defaults 0.9 /
         0.1) at which the bypass engages / the release falls to the inflow (over

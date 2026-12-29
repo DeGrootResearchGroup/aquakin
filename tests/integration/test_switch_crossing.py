@@ -54,6 +54,21 @@ def test_a_delay_answers_a_flow_that_starts_late(simple_model, route, times):
 
 
 @pytest.mark.parametrize("route", [ROUTES["default"], ROUTES["forward_fast"]], ids=["default", "forward_fast"])
+@pytest.mark.parametrize("on, start", [(5.0, 0.0), (0.0, -2.0), (0.0, 0.0)],
+                         ids=["day 5", "zero, passed", "zero, at the start"])
+@pytest.mark.parametrize("apart", [0.0, 1e-14, 1e-12, 1e-7])
+def test_switches_closer_than_a_crossing_all_take_effect(simple_model, route, on, start, apart):
+    """A crossing is a share of ``t`` wide: at day 5 the nearer pairs lie within one,
+    and at time zero it has no width."""
+    unit = HydraulicDelayUnit("delay", simple_model, tau=0.5)
+    plant = _pumped(simple_model, f"50*step(t-{on})+50*step(t-{on + apart!r})", unit, "delay")
+    times = np.asarray([start, on + 0.25, on + 3.0])
+    sol = plant.solve((start, times[-1]), t_eval=jnp.asarray(times), **route)
+    late = np.maximum(times - on, 0.0)
+    np.testing.assert_allclose(sol.stream("delay.out").Q, 100.0 * (1.0 - np.exp(-late / 0.5)), atol=5e-4)
+
+
+@pytest.mark.parametrize("route", [ROUTES["default"], ROUTES["forward_fast"]], ids=["default", "forward_fast"])
 def test_a_pulsed_flow_delivers_its_whole_volume(simple_model, route):
     """240 m³/d for the first twentieth of each day is 12 m³ a day. Between two
     switches the volume is a straight line, which any step gets exactly; a step
