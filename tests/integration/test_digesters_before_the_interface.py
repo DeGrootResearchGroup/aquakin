@@ -376,3 +376,31 @@ def test_a_digester_gives_its_liquids_pH_at_another_temperature(adm1):
     assert float(cool.operating_pH(liquid, params)) > float(warm.operating_pH(liquid, params)) + 0.3
     assert float(warm.pH_at(liquid, params, 298.15)) == pytest.approx(
         float(cool.operating_pH(liquid, params)), rel=1e-12)
+
+
+@pytest.mark.parametrize("T_op", [None, 298.15])
+def test_a_translator_on_a_digester_gets_the_pH_its_constants_hold_at(adm1, asm1, T_op):
+    """At its ``T_op``, or at the digester's own temperature when it states none."""
+    given = []
+
+    class Recording:
+        source_model = adm1
+        target_model = asm1
+        needs_src_pH = True
+
+        def translate(self, C, digester_pH=None):
+            given.append(float(digester_pH))
+            return jnp.ones(asm1.n_species)
+
+    interface = Recording()
+    if T_op is not None:
+        interface.T_op = T_op
+    plant = Plant("recorded", time_unit="d")
+    plant.add_unit(ADM1DigesterUnit("d0", adm1, volume=3400.0, conditions={"T": 328.15}))
+    plant.add_unit(MixerUnit("reject", ["in"], asm1))
+    plant.add_influent("f", adm1.influent({"X_ch": 5.0}, Q=Q, T=FEED_T), to="d0")
+    plant.connect("d0", "reject.in", translator=interface)
+    plant.outputs_at(0.0, plant.initial_state())
+    digester = plant.units["d0"]
+    expected = digester.pH_at(adm1.default_concentrations(), adm1.default_parameters(), T_op or 328.15)
+    assert given[-1] == pytest.approx(float(expected), rel=1e-12)

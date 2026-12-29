@@ -385,3 +385,20 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   On Windows, write `Scripts` for `bin`. Do not add the unit to the study's
   `snapshot/` yourself: the study would run, but its models lack other
   declarations too, and its TSS and TKN could be wrong.
+
+## From 0.7.0
+
+**Results that move**
+
+- **A plant with an `adm1` digester that is not at 35 °C, joined to the water line by
+  `ADM1toASM1` or `ASM1toADM1`.** The reject water's alkalinity, and the inorganic
+  carbon in the sludge fed to the digester, no longer change with the digester's
+  temperature. For ordinary digested sludge, whose alkalinity is 97.8 mol/m³, 0.7.0
+  gave 100.4 at 20 °C, 97.3 at 37 °C and 92.9 at 55 °C. A more alkaline sludge was
+  further off: 16% low at 55 °C. The effluent moves little: with BSM2's digester at
+  55 °C, its alkalinity goes from 4.71 to 4.75 mol/m³. A digester at 35 °C, as BSM2's,
+  gives the same results.
+
+  If you set the interface's `T_op` to the digester's temperature, as 0.7.0's notes
+  advised, your results stay as they are. You can take it out: the alkalinity then
+  moves by 0.01% for ordinary sludge, and by 1.6% for the more alkaline one.

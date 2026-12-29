@@ -227,10 +227,8 @@ class ADM1DigesterUnit(
         evaluates their charge balance at the digester's pH, and that balance
         holds only with constants at the temperature the pH was taken at.
         """
-        conditions = self._static_conditions(params)
-        if "T" in conditions:
-            conditions = {**conditions, "T": jnp.reshape(self._model_T(T), (1,))}
-        return self._liquid_pH(state, params, conditions)
+        at_T = {**self._condition_arrays, "T": jnp.reshape(self._model_T(T), (1,))}
+        return self._liquid_pH(state, params, at_T)
 
     def _liquid_pH(self, state, params, conditions) -> jnp.ndarray:
         """The pH of the liquid ``state`` from the model's speciation at ``conditions``."""
