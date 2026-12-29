@@ -20,6 +20,7 @@ from aquakin.plant.derived import settings
 from aquakin.plant.flow_setpoint import setting_limits
 from aquakin.plant.sbr import SBRUnit
 from aquakin.plant.settling import InterfaceSettling, LayeredSettling
+from aquakin.plant.shared_limits import within_shared_limits
 from tests.integration.test_operating_parameters import (  # noqa: F401  (build: the fixture)
     CASES,
     build,
@@ -194,12 +195,47 @@ def test_fractions_that_share_a_whole_are_fitted_together(simple_model, bounds):
         plant.parameter_values({"split.a": 0.7, "split.b": 0.6})
 
 
+@pytest.mark.parametrize("method", ["lbfgsb", "gauss_newton"])
+@pytest.mark.parametrize("truth", [(0.75, 0.1), (0.1, 0.8), (0.6, 0.3), (0.9, 0.1)])
+def test_a_split_is_fitted_from_one_start_though_the_search_steps_past_1(simple_model, truth, method):
+    """The optimizer bounds each fraction, not their sum, and past 1 the splitter scales
+    them down: a flat valley, where L-BFGS-B stopped (#2197). It goes on from the
+    fractions the splitter ran at."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=".*cannot run at")
+        fitted = _split_fit(simple_model, ["split.a", "split.b"], truth, method=method)
+    assert fitted == pytest.approx(truth, abs=1e-4)
+
+
+def test_fractions_past_1_are_brought_within_what_those_held_leave(simple_model):
+    """With both fitted, to the fractions the splitter runs at past 1; with one held, that
+    one keeps its value. Fractions within 1, and a model's parameters, stay as they are."""
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(RatioSplitter("split", simple_model, {"a": 0.3, "b": 0.3, "c": 0.4}))
+    plant.add_unit(CSTRUnit("tank", simple_model, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.connect("split.a", "tank.in")
+
+    def within(fitted, **held):
+        params = plant.parameter_values({})
+        for name, value in {**fitted, **held}.items():
+            params = params.at[plant.parameter_index(name.replace("__", "."))].set(value)
+        return within_shared_limits(plant, fitted, params)
+
+    past = {"split.a": 0.9, "split.b": 0.6}
+    ran = plant.units["split"]._ratios(jnp.asarray([*simple_model.default_parameters(), 0.9, 0.6]))
+    back = within(past)
+    assert back == pytest.approx({f"split.{p}": float(ran[p]) for p in "ab"}, rel=1e-11)
+    assert sum(back.values()) < 1.0
+    assert within({"split.a": 0.9}, split__b=0.4) == pytest.approx({"split.a": 0.6})
+    for fitted in ({"split.a": 0.5, "split.b": 0.5}, {plant.parameter_names()[0]: 50.0}):
+        assert within(fitted) is fitted
+
+
 def test_a_fit_that_ends_on_fractions_summing_past_1_says_so(simple_model):
-    """The optimizer bounds each fraction, not their sum: a start next to the edge of
-    what the sum allows ends past it, where the splitter scales the fractions down."""
+    """Bounds that leave no pair within 1: the fit cannot be brought back."""
     with pytest.warns(RuntimeWarning, match=r"cannot run at: RatioSplitter 'split'.*past 1"):
         a, b = _split_fit(simple_model, ["split.a", "split.b"], (0.75, 0.1),
-                          bounds={"split.a": (0.0, 1.0), "split.b": (0.05, 1.0)})
+                          bounds={"split.a": (0.8, 1.0), "split.b": (0.3, 1.0)})
     assert a + b > 1.0
 
 

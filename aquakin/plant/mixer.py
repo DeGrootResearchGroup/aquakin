@@ -189,6 +189,22 @@ class RatioSplitter(_SplitterBase):
                 f"RatioSplitter '{self.name}' fraction '{name}' must be in [0, 1]; got {value}."
             )
 
+    def settings_within_shared_limit(
+        self, values: dict[str, float], free: set[str]
+    ) -> dict[str, float]:
+        """The fractions being fitted, scaled into what those held leave of the feed
+        where they sum past it (:class:`~aquakin.plant.units.SharedLimitUnit`).
+
+        With none held these are the fractions the splitter ran at (:meth:`_ratios`).
+        They end a hair inside the limit, where the split has its slope towards it.
+        """
+        fitted = {port: values[port] for port in free}
+        left = max(1.0 - sum(v for port, v in values.items() if port not in free), 0.0)
+        total = sum(fitted.values())
+        if total <= left:
+            return fitted
+        return {port: v * left / total * (1.0 - 1e-12) for port, v in fitted.items()}
+
     def _ratios(self, params) -> dict[str, jnp.ndarray]:
         """Each port's fraction at the unit's parameter vector ``params`` (its own
         when ``None``). The last port's is its given fraction less the others'
