@@ -35,9 +35,9 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import functools
 import inspect
 import warnings
-from functools import partial
 from typing import TYPE_CHECKING, NamedTuple
 
 import jax
@@ -121,9 +121,7 @@ def compile_plant(self: Plant) -> CompiledPlant:
     UserWarning
         When a unit that cannot be built again to itself holds a value that its
         settings do not give, or one of your own class was edited and keeps a value
-        it worked out before. Also when the plant has a method of its own, from a
-        subclass of ``Plant`` or assigned on it, in place of one the compiled plant
-        has: the compiled plant uses the one of ``Plant``.
+        it worked out before.
 
     Examples
     --------
@@ -144,7 +142,6 @@ def compile_plant(self: Plant) -> CompiledPlant:
         if self._solve_cache.taken:
             plant_edited(self)  # another compiled plant holds its caches
         held = (inputs, CompiledPlant(self))
-        _warn_of_methods_not_used(self)
         for name, kept in held[1]._copied_units.items():
             _warn_of_kept_values(name, self.units[name], kept, self._units_as_built.get(name))
         self._units_as_built = {
@@ -157,35 +154,62 @@ def compile_plant(self: Plant) -> CompiledPlant:
     compiled.influent_endpoint = self.influent_endpoint
     compiled.design_flow = self.design_flow
     compiled.effluent_endpoint = self.effluent_endpoint
+    _name_own_methods(compiled, _own_methods(self))
     return compiled
 
 
-def _warn_of_methods_not_used(plant: Plant) -> None:
-    """Name the methods of the caller's own that the compiled plant does not have.
-
-    It holds the package's functions, so a method that a subclass of ``Plant``
-    overrides, or that was assigned on the plant, is not called by a solve.
-    """
-    shared = {
-        n for n in vars(CompiledPlant) if callable(getattr(CompiledPlant, n)) and n[:2] != "__"
-    }
+def _own_methods(plant: Plant) -> dict:
+    """``{name: method}`` of the caller's own methods that the compiled plant has too:
+    those a subclass of ``Plant`` overrides, and those assigned on the plant."""
     package = __name__.partition(".")[0]
-    own = {
-        n
-        for cls in type(plant).__mro__
-        if cls.__module__.partition(".")[0] not in (package, "builtins")
-        for n in vars(cls)
+    held = dict(vars(plant))
+    for cls in type(plant).__mro__:
+        if cls.__module__.partition(".")[0] not in (package, "builtins"):
+            held = {**vars(cls), **held}
+    return {
+        n: method
+        for n, method in held.items()
+        if n[:2] != "__" and callable(getattr(CompiledPlant, n, None))
     }
-    names = sorted(shared & (own | set(vars(plant))))
-    if names:
-        listed = ", ".join(f"'{n}'" for n in names)
-        warnings.warn(
-            f"plant '{plant.name}' has its own {listed}, which its solves do not use: they run "
-            f"on a CompiledPlant, which has Plant's own. Give a solve what the method changes "
-            f"as an argument instead (y0=, params=), or call the method yourself",
-            UserWarning,
-            skip_file_prefixes=USER_CALL_SKIP,
-        )
+
+
+def _name_own_methods(compiled: CompiledPlant, own: dict) -> None:
+    """Warn at the first call on ``compiled`` of each method in ``own``.
+
+    It has the package's functions, so a method that a subclass of ``Plant``
+    overrides, or that was assigned on the plant, is not the one a solve calls. Only
+    a call shows that it mattered: a ``solve`` of the caller's own is used when they
+    call it, and not when a fit does.
+    """
+    if own == compiled._own_methods:
+        return
+    for name in compiled._own_methods:
+        del compiled.__dict__[name]
+    compiled._own_methods = own
+    for name in own:
+        method = getattr(compiled, name)
+        compiled.__dict__[name] = _named_when_called(compiled.name, name, method)
+
+
+def _named_when_called(plant_name: str, name: str, method):
+    """``method``, with a warning at its first call that the caller's own is not used."""
+    told = False
+
+    @functools.wraps(method)
+    def called(*args, **kwargs):
+        nonlocal told
+        if not told:
+            told = True
+            warnings.warn(
+                f"plant '{plant_name}' has its own '{name}', which is not used here: a solve or "
+                f"a fit runs on a CompiledPlant, which has Plant's own. Give it what the method "
+                f"changes as an argument instead, such as y0= or params=",
+                UserWarning,
+                skip_file_prefixes=USER_CALL_SKIP,
+            )
+        return method(*args, **kwargs)
+
+    return called
 
 
 class CompiledPlant:
@@ -210,7 +234,7 @@ class CompiledPlant:
     def __init__(self, plant: Plant) -> None:
         # The units that keep a value their settings do not give.
         self._copied_units: dict[str, _Kept] = {}
-        work = copy_plant(plant, partial(_rebuilt_unit, self._copied_units))
+        work = copy_plant(plant, functools.partial(_rebuilt_unit, self._copied_units))
         # The structure, derived once on the private copy.
         work._structure_changed()
         work._build_state_layout()
@@ -258,6 +282,7 @@ class CompiledPlant:
         self._solve_cache.taken = True
         self._checked_once = plant._checked_once
         self._params_unit_cache = None
+        self._own_methods: dict = {}
         self._built_from = plant_inputs(self)
 
     def __deepcopy__(self, memo: dict) -> CompiledPlant:
@@ -266,8 +291,12 @@ class CompiledPlant:
         self._refuse_edits()
         out = object.__new__(type(self))
         memo[id(self)] = out
-        out.__dict__.update({k: copy.deepcopy(v, memo) for k, v in vars(self).items()})
+        own = self._own_methods
+        kept = {k: v for k, v in vars(self).items() if k not in own and k != "_own_methods"}
+        out.__dict__.update({k: copy.deepcopy(v, memo) for k, v in kept.items()})
         out._built_from = plant_inputs(out)
+        out._own_methods = {}
+        _name_own_methods(out, own)
         return out
 
     def __getattr__(self, name: str):

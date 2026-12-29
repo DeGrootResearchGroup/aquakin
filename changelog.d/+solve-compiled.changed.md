@@ -9,4 +9,5 @@ the solve uses the old value, as before. Set that value too, or work it out wher
 
 A subclass of `Plant` that overrides a method a solve uses, such as `initial_state`, no longer
 changes the solve, which runs on the `CompiledPlant` with `Plant`'s own methods. A warning
-names the method: pass what it changes to the solve, as `y0=` or `params=`.
+names the method when a solve would have used it: pass what it changes to the solve, as
+`y0=` or `params=`.

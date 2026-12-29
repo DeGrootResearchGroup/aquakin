@@ -4,6 +4,7 @@ What a user sees: a solve costs a compilation only after an edit, a solution and
 a fit stay what they were, and an edit reaches the next solve alone.
 """
 
+import copy
 import dataclasses
 import warnings
 
@@ -204,6 +205,9 @@ def _refilled(plant):
     return plant
 
 
+NOT_USED = "plant 'own' has its own '{}', which is not used here".format
+
+
 @pytest.mark.parametrize("make", [lambda: _TwiceAsFull("own", time_unit="d"),
                                   lambda: _refilled(Plant("own", time_unit="d"))],
                          ids=["subclass", "assigned"])
@@ -211,10 +215,54 @@ def test_a_method_of_the_users_own_that_a_solve_does_not_use_is_named(simple_mod
     """A solve runs on the compiled plant, which starts from ``Plant.initial_state``."""
     plant = make()
     _fill(plant, simple_model)
-    with pytest.warns(UserWarning, match="plant 'own' has its own 'initial_state', which its solves") as caught:
+    with pytest.warns(UserWarning, match=NOT_USED("initial_state")) as caught:
         sol = plant.solve((0.0, 0.1), t_eval=jnp.array([0.0, 0.1]))
-    assert caught[0].filename == __file__
+    assert [w.filename for w in caught] == [__file__]
     np.testing.assert_allclose(sol.state[0], plant.initial_state() / 2.0, rtol=1e-12)
+    with pytest.warns(UserWarning, match=NOT_USED("initial_state")):
+        copy.deepcopy(sol.plant).solve((0.0, 0.1))
+
+
+def test_a_method_assigned_after_a_solve_is_named_and_then_forgotten(simple_model):
+    """Nothing the plant is compiled from changed, so the next solve compiles nothing."""
+    plant = Plant("own", time_unit="d")
+    _fill(plant, simple_model)
+    compiled = plant.solve((0.0, 0.1)).plant
+    _refilled(plant)
+    with pytest.warns(UserWarning, match=NOT_USED("initial_state")):
+        assert plant.solve((0.0, 0.1)).plant is compiled
+    del plant.initial_state
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # any warning fails the test
+        plant.solve((0.0, 0.1))
+
+
+def test_a_method_of_the_users_own_that_made_no_difference_is_not_named(simple_model):
+    """An own ``solve`` is the one its caller gets, and a solve given ``y0=`` and
+    ``params=``, as the warning says, starts from nothing of the plant's. A fit runs
+    solves itself, and there the own one is named."""
+    t_eval = jnp.array([0.05, 0.1])
+
+    class Short(_TwiceAsFull):
+        def default_parameters(self):
+            return 1.0 * super().default_parameters()
+
+        def solve(self, t_span=(0.0, 0.1), **options):
+            return super().solve(t_span, **{"t_eval": t_eval, **options})
+
+    plant, usual = Short("own", time_unit="d"), Plant("own", time_unit="d")
+    for each in (plant, usual):
+        _fill(each, simple_model)
+    y0 = usual.initial_state()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # any warning fails the test
+        sol = plant.solve(y0=y0, params=usual.default_parameters())
+        plant.steady_state(y0=y0, params=usual.default_parameters())
+    expected = usual.solve((0.0, 0.1), t_eval=t_eval, y0=y0)
+    np.testing.assert_array_equal(sol.state, expected.state)
+    with pytest.warns(UserWarning, match=NOT_USED("solve")):
+        plant.calibrate(sol.state[:, :1], t_eval, [usual.parameter_names()[0]], target="tank.out",
+                        observed_channels=[simple_model.species[0]], t_span=(0.0, 0.1), y0=y0)
 
 
 def test_a_subclass_that_only_adds_methods_is_not_warned_of(simple_model):
