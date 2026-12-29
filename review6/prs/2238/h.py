@@ -1,0 +1,11 @@
+exec(open("2238/a.py").read().split("for nz in")[0])
+c=1-(A+W); f3=["k1","k2","k3"]; S3=lambda C:C[1]+C[2]+C[3]
+fit("cancel alone",c[:,None],f3,observation_fn=lambda C,p:jnp.stack([S3(C)]))
+for q in (1.,10.,50.): fit(f"cancel beside A with noise {.02*q:g}",np.column_stack([c,A+W2*q]),f3,observation_fn=lambda C,p:jnp.stack([S3(C),C[0]]))
+fit("cancel beside an all-zero output",np.column_stack([c,0*c]),f3,observation_fn=lambda C,p:jnp.stack([S3(C),0*C[0]]))
+fit("cancel beside output of mean 0",np.column_stack([c,W2*3]),f3,observation_fn=lambda C,p:jnp.stack([S3(C),0*C[0]]))
+fit("cancel precise 1e-6 beside noisy A",np.column_stack([1-(A+W*5e-5),A+W2*30]),f3,observation_fn=lambda C,p:jnp.stack([S3(C),C[0]]))
+fit("cancel, small numbers",1e-6*c[:,None],f3,observation_fn=lambda C,p:jnp.stack([1e-6*S3(C)]))
+for sd in (.1,1.): fit(f"cancel, priors on k2,k3 sd {sd}",c[:,None],f3,observation_fn=lambda C,p:jnp.stack([S3(C)]),priors=PC(use_model=False,extra={"k2":(.2,sd),"k3":(.2,sd)}))
+fit("cancel, prior on k2 only",c[:,None],f3,observation_fn=lambda C,p:jnp.stack([S3(C)]),priors=PC(use_model=False,extra={"k2":(.2,.1)}))
+fit("cancel, prior on k1 only",c[:,None],f3,observation_fn=lambda C,p:jnp.stack([S3(C)]),priors=PC(use_model=False,extra={"k1":(.1,.05)}))
