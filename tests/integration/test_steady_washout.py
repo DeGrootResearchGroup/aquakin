@@ -5,11 +5,12 @@ The chemostat ``dS/dt = D (S0 - S) - mu X / Y``, ``dX/dt = (mu - D) X`` with
 ``mu = mumax S / (Ks + S)`` has the stable operating point
 ``S* = Ks D / (mumax - D)``, ``X* = Y (S0 - S*)`` and the unstable washout root
 ``S = S0``, ``X = 0``, whose growth rate is ``mu(S0) - D > 0``. The
-pseudo-transient iteration's per-state term ``|y| / dt`` carries the state's
-unit while the growth rate does not, so a small biomass, or the same biomass in
-kg/m3, used to have its growth reversed by the backward-Euler step and land on
+pseudo-transient iteration once took a time step in proportion to each state's
+size, in the state's own unit, so a small biomass, or the same biomass in
+kg/m3, had its growth reversed by the backward-Euler step and landed on
 washout, reported converged.
 """
+import diffrax
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -114,17 +115,24 @@ def _two_cells(y, p):
     ])
 
 
-def test_washout_spread_over_cells_is_not_reported_converged():
-    """Where the growth is a collective mode, not a diagonal entry, the step
-    still lands on washout from a small seed; its growth rate is positive, so
-    the result is not converged. From a larger seed the operating point is
-    found and is converged."""
-    y, _, _, converged = ptc_forward(_two_cells, None, jnp.array([S0, 0.01, S0, 0.01]))
-    assert float(y[1]) < 1e-6  # washed out
-    assert not bool(converged)
-    y, _, _, converged = ptc_forward(_two_cells, None, jnp.array([S0, 10.0, S0, 10.0]))
+def _in_time(rhs, y0, t1):
+    """Where the dynamics are after ``t1`` days, from a tight implicit solve."""
+    sol = diffrax.diffeqsolve(
+        diffrax.ODETerm(lambda t, y, args: rhs(y, None)), diffrax.Kvaerno5(), 0.0, t1, 1e-3, y0,
+        stepsize_controller=diffrax.PIDController(rtol=1e-9, atol=1e-12), max_steps=100_000)
+    return np.asarray(sol.ys[-1])
+
+
+@pytest.mark.parametrize("seed", [10.0, 0.01])
+def test_a_growth_spread_over_cells_is_followed_to_the_operating_point(seed):
+    """Where the growth is a collective mode, not a diagonal entry, the search still
+    follows it: from a large and from a small seed it ends where the dynamics do, with
+    about 49 g/m3 of biomass (from the small one it used to land on washout)."""
+    y0 = jnp.array([S0, seed, S0, seed])
+    y, _, _, converged = ptc_forward(_two_cells, None, y0)
     assert bool(converged)
-    assert float(jnp.max(jnp.abs(_two_cells(y, None)) / jnp.abs(y))) <= 1e-6
+    np.testing.assert_allclose(np.asarray(y), _in_time(_two_cells, y0, 200.0), rtol=1e-6)
+    assert float(y[1]) > 40.0
 
 
 @pytest.mark.parametrize("cin", [1e-5, 1e-6, 1e-7])
@@ -206,23 +214,29 @@ def _two_cells_and_a_slow_state(y, p):
     return jnp.concatenate([_two_cells(y[:4], p), jnp.array([0.01 * (1.0 - y[4])])])
 
 
-def test_washout_the_solve_itself_drove_to_zero_is_not_reported_converged():
-    """From a seeded biomass of 0.01 the step cuts it by a fixed factor each
-    iteration while ``z`` settles, to about 1e-24: below the rounding error of
-    its floor, where an absent population is left out of the stability test.
-    It was present at the start, so it is kept, and the root's washout mode
-    (its positive eigenvalue at washout, in closed form below) makes it not
-    converged; judged at the root alone,
-    the largest eigenvalue left was ``z``'s ``-0.01`` and it was reported
-    converged."""
+def test_a_small_seed_beside_a_slow_state_is_followed_to_the_operating_point():
+    """The search ends where the dynamics do, though ``z`` is still settling long after
+    the biomass has grown (the step used to cut the biomass by a fixed factor each
+    iteration meanwhile, to about 1e-24)."""
+    y0 = jnp.array([S0, 0.01, S0, 0.01, 10.0])
+    y, _, _, converged = ptc_forward(_two_cells_and_a_slow_state, None, y0)
+    assert bool(converged)
+    in_time = _in_time(_two_cells_and_a_slow_state, y0, 3000.0)
+    np.testing.assert_allclose(np.asarray(y), in_time, rtol=1e-6)
+
+
+def test_a_population_the_start_held_is_kept_in_the_stability_of_a_root_without_it():
+    """At washout with the biomass below the rounding error of its floor, a population
+    absent from the start too is left out of the stability test, and the largest eigenvalue
+    left is ``z``'s ``-0.01``. One that the start held is kept, and the root's washout mode
+    (its positive eigenvalue, in closed form below) shows that the dynamics do not settle
+    there."""
     from aquakin.integrate.steady import root_growth_rate, steady_scale_floor
 
     y0 = jnp.array([S0, 0.01, S0, 0.01, 10.0])
-    y, residual, _, converged = ptc_forward(_two_cells_and_a_slow_state, None, y0)
     floor = steady_scale_floor(y0)
-    assert float(residual) <= 1e-6
-    assert float(jnp.max(y[jnp.array([1, 3])])) <= float(jnp.finfo(y.dtype).eps * floor[1])
-    assert not bool(converged)
+    y = jnp.array([S0, 1e-24, S0, 1e-24, 1.0])
+    assert float(jnp.finfo(y.dtype).eps * floor[1]) >= 1e-24
     J = jax.jacfwd(lambda v: _two_cells_and_a_slow_state(v, None))(y)
     # The washout eigenvalue in closed form: at S = S0 the biomass block is
     # [[g - D - E, E], [D + E, g - D - E]] with g = mu(S0), whose larger
