@@ -22,6 +22,9 @@ from aquakin.integrate._transforms import to_unconstrained
 from aquakin.plant.flow_setpoint import checked_settings
 from aquakin.plant.units import SharedLimitUnit
 
+#: A loss this much over another, relative to it or to the data's mean square, is as good.
+_AS_GOOD = 1e-9
+
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
 
@@ -81,8 +84,10 @@ def continued_within_shared_limits(plant: Plant, problem, run):
     Returns
     -------
     callable
-        A runner of the same signature. It keeps the continued search where that ends
-        on settings the plant can run at, and else what ``run`` found.
+        A runner of the same signature. It gives the continued search where that ends
+        on settings the plant can run at. Where it does not, it gives the point the
+        search was continued from, if that is allowed and fits as well as what ``run``
+        found, and else what ``run`` found.
     """
     n = problem.n_rate
 
@@ -105,8 +110,15 @@ def continued_within_shared_limits(plant: Plant, problem, run):
             for name, transform in zip(problem.free_params, problem.transforms, strict=True)
         ]
         again = run(cfg, bundle, theta0, opt_bounds, **{**options, "starts": [start]})
-        if settings_refused(plant, params_at(again.x)[0]) is not None:
-            return found
-        return again._replace(nit=found.nit + again.nit)
+        nit = found.nit + again.nit
+        if settings_refused(plant, params_at(again.x)[0]) is None:
+            return again._replace(nit=nit)
+        within_bounds = np.all((start >= opt_bounds[1]) & (start <= opt_bounds[2]))
+        if within_bounds and settings_refused(plant, params_at(start)[0]) is None:
+            # The data may tell the fractions apart no further: this point is as good.
+            loss = float(bundle.value_and_grad(jnp.asarray(start))[0]) * bundle.loss_scale
+            if loss <= found.fun + _AS_GOOD * max(found.fun, bundle.data_mean_square or 0.0):
+                return found._replace(x=start, fun=loss, nit=nit)
+        return found
 
     return runner
