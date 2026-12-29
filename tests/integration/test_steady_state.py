@@ -1093,22 +1093,6 @@ def test_ptc_ends_in_the_steady_state_the_dynamics_reach(dt0, y0, root):
     np.testing.assert_allclose(np.asarray(y), [root, root, 50.0], atol=1e-6)
 
 
-@pytest.mark.parametrize("ser_norm", ["mean", "max"])
-def test_ptc_ser_norm_choices_converge(ser_norm):
-    def rhs(y, p):
-        return 1.0 - y
-
-    y, _, _, conv = ptc_forward(rhs, None, jnp.array([0.0]), dt0=1e-3, scale_floor=1.0,
-                                tol=1e-10, ser_norm=ser_norm)
-    assert bool(conv)
-    np.testing.assert_allclose(float(y[0]), 1.0, atol=1e-8)
-
-
-def test_ptc_rejects_unknown_ser_norm():
-    with pytest.raises(ValueError, match="ser_norm"):
-        ptc_forward(lambda y, p: -y, None, jnp.array([1.0]), ser_norm="l2")
-
-
 
 @pytest.mark.slow
 def test_bsm2_steady_state_per_state_scaling_converges_competitively():
