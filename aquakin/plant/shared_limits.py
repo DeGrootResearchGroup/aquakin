@@ -69,6 +69,18 @@ def within_shared_limits(plant: Plant, fitted: dict[str, float], params) -> dict
     return {**fitted, **changed} if changed else fitted
 
 
+def start_within_shared_limits(plant: Plant, params, free: list[str]) -> jnp.ndarray:
+    """The vector ``params`` with the settings named in ``free`` brought within the limits
+    they share with the others, which keep their values: where a fit of the free ones
+    can start."""
+    fitted = {n: float(params[plant.parameter_index(n)]) for n in free}
+    within = within_shared_limits(plant, fitted, params)
+    for name in within:
+        if within[name] != fitted[name]:
+            params = params.at[plant.parameter_index(name)].set(within[name])
+    return params
+
+
 def continued_within_shared_limits(plant: Plant, problem, run):
     """The multistart runner ``run``, continued once where it ends past a shared limit.
 

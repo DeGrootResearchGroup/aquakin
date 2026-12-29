@@ -108,6 +108,7 @@ from aquakin.plant.calibrate import (
 )
 from aquakin.plant.sensitivity import output_sensitivity
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
+from aquakin.plant.shared_limits import start_within_shared_limits
 from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.switch_constants import refuse_switch_parameters, switch_parameters
 from aquakin.plant.units import stream_model
@@ -1229,7 +1230,7 @@ def plant_profile_likelihood(
             observations,
             t_obs,
             inner_free,
-            params=init_p.at[p_idx].set(value),
+            params=start_within_shared_limits(plant, init_p.at[p_idx].set(value), inner_free),
             loss=loss,
             sigma=sigma,
             free_ic=free_ic,
