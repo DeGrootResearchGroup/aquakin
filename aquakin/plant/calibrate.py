@@ -89,8 +89,9 @@ from aquakin.integrate.seam import (
     _SweepPoint,
 )
 from aquakin.plant.dynamic_solve import check_start_finite
-from aquakin.plant.flow_setpoint import checked_settings, setting_limits
+from aquakin.plant.flow_setpoint import setting_limits
 from aquakin.plant.measures import channel_name, channel_unit, measure_map, weights_at
+from aquakin.plant.shared_limits import continued_within_shared_limits, settings_refused
 from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.switch_constants import refuse_switch_parameters
 from aquakin.plant.units import DeclaredStateUnit, stream_model
@@ -651,15 +652,14 @@ def _hold_to_unit_limits(
 def _warn_of_settings_refused(plant: Plant | CompiledPlant, params: jnp.ndarray) -> None:
     """Warn when a unit refuses the settings in the fit's final vector ``params``.
 
-    A limit on several settings together (a splitter's fractions sum to at most 1) is
-    not a bound the optimizer can keep: inside the solve the unit scales the fractions
-    down, so the search can settle on values the plant cannot be given."""
-    try:
-        checked_settings(plant, params)
-    except ValueError as err:
+    A limit on several settings together is not a bound the optimizer can keep. A
+    search that ends past one has been continued from within it by now
+    (:mod:`aquakin.plant.shared_limits`), and still ended past it."""
+    refused = settings_refused(plant, params)
+    if refused is not None:
         warnings.warn(
-            f"calibrate: the fit ended on settings the plant cannot run at: {err} Start it "
-            "from other values, or from several with OptimizerConfig(n_starts=...).",
+            f"calibrate: the fit ended on settings the plant cannot run at: {refused} Start "
+            "it from other values, or from several with OptimizerConfig(n_starts=...).",
             RuntimeWarning,
             stacklevel=3,
         )
@@ -1307,7 +1307,7 @@ def calibrate_plant(
         point.ic_start,
         progress,
         build_objective=_build_objective,
-        run_multistart=_run_multistart,
+        run_multistart=continued_within_shared_limits(plant, problem, _run_multistart),
     )
     _warn_of_settings_refused(plant, result.params)
     return result
