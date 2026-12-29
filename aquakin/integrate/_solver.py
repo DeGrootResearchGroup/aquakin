@@ -25,6 +25,7 @@ import lineax as lx
 import numpy as np
 import optimistix as optx
 from diffrax._root_finder._verychord import _small as _chord_small
+from diffrax._root_finder._verychord import _VeryChordState
 from jax.extend import core as jex_core
 from jax.typing import ArrayLike
 
@@ -1067,6 +1068,29 @@ def _is_stage_equation(args) -> bool:
     return isinstance(args, tuple) and len(args) in (7, 8)
 
 
+#: A residual that one correction leaves above this share of itself was not reduced.
+RESIDUAL_HELD = 0.5
+#: The share of the stage tolerance that an unsolved residual may leave over the step.
+UNSOLVED = 0.1
+
+
+class StageState(_VeryChordState):
+    """The chord iteration's state, with the stage equation's last residual and
+    whether the correction before it left that residual unsolved."""
+
+    residual: Any
+    unsolved: Any
+
+
+def _with_residual(state) -> StageState:
+    """The start ``state`` of an iteration, with no residual known yet."""
+    if isinstance(state, StageState):
+        return state
+    fields = {f.name: getattr(state, f.name) for f in dataclasses.fields(_VeryChordState)}
+    zero = jax.tree.map(jnp.zeros_like, state.diff)
+    return StageState(**fields, residual=zero, unsolved=jnp.array(False))
+
+
 class StageChord(diffrax.VeryChord):
     """The stage iteration of every implicit solve: :class:`diffrax.VeryChord`
     with a convergence test that round-off cannot fail.
@@ -1126,7 +1150,7 @@ class StageChord(diffrax.VeryChord):
         if "init_state" in options:
             return options["init_state"]
         if not _is_stage_equation(args):
-            return self.linearized(fn, y, args, options, f_struct, aux_struct, tags)
+            return _with_residual(self.linearized(fn, y, args, options, f_struct, aux_struct, tags))
         static: list = []
 
         def formed():
@@ -1154,13 +1178,76 @@ class StageChord(diffrax.VeryChord):
                 lambda s: (s.linear_state[1], s.diffsize, s.diffsize_prev), blank, start
             )
 
-        return eqx.combine(jax.lax.cond(args[1] == 0, identity, replayed), static[0])
+        return _with_residual(
+            eqx.combine(jax.lax.cond(args[1] == 0, identity, replayed), static[0])
+        )
+
+    def step(self, fn, y, args, options, state: Any, tags):
+        """One chord iteration, noting an equation it leaves unsolved.
+
+        The correction ``M^-1 F`` measures how far the iterate is from the root only
+        if ``M`` is near the Jacobian there. Where a rate turns on a constant far
+        below the tolerance, ``M`` can hold a slope that exists only within that
+        constant of the present value: every correction is then tiny, while the
+        residual ``F``, in the units of the unknown itself, stays large. An iteration
+        that converges shrinks ``F``; ``unsolved`` marks one with an entry of ``F``
+        above the tolerance that the last correction did not halve.
+        """
+        fx, aux = fn(y, args)
+        jac, linear_state = state.linear_state
+        sol = lx.linear_solve(
+            jac, fx, self.linear_solver, state=jax.lax.stop_gradient(linear_state), throw=False
+        )
+        diff = sol.value
+        new_y = jax.tree.map(lambda a, d: a - d, y, diff)
+        scale = jax.tree.map(
+            lambda a, tol: tol + self.rtol * jnp.abs(a), new_y, self._atol_like(new_y)
+        )
+        diffsize = self.norm(jax.tree.map(lambda d, s: d / s, diff, scale))
+        held = self._held(fx, state.residual, args)
+        unsolved = (state.step > 0) & held
+        new_state = StageState(
+            linear_state=state.linear_state,
+            diff=diff,
+            diffsize=diffsize,
+            diffsize_prev=state.diffsize,
+            result=optx.RESULTS.promote(sol.result),
+            step=state.step + 1,
+            residual=fx,
+            unsolved=unsolved,
+        )
+        return new_y, new_state, aux
+
+    def _held(self, fx, before, args):
+        """Whether an entry of the residual was not reduced, and would leave the
+        state off by more than ``UNSOLVED`` of the stage tolerance over the step."""
+        if not _is_stage_equation(args):
+            return jnp.array(False)
+        if len(args) == 8:
+            *_, prod, _, base, _, control = args
+            change = prod(fx, control)
+        else:
+            *_, base, _, _ = args
+            change = fx
+
+        def entry(f, last, dy, y, tol):
+            scale = tol + self.rtol * jnp.abs(y)
+            return jnp.any((jnp.abs(dy) > UNSOLVED * scale) & (f * last > RESIDUAL_HELD * last**2))
+
+        held = jax.tree.map(entry, fx, before, change, base, self._atol_like(base))
+        return jnp.any(jnp.asarray(jax.tree.leaves(held)))
+
+    def _atol_like(self, y):
+        """``atol`` for each leaf of ``y``: one value for all, or a matching tree."""
+        if jax.tree.structure(self.atol) == jax.tree.structure(y):
+            return self.atol
+        return jax.tree.map(lambda _: self.atol, y)
 
     def linearized(self, fn, y, args, options, f_struct, aux_struct, tags):
         """The iteration's start with the Jacobian of ``fn`` at ``y`` formed."""
-        return super().init(fn, y, args, options, f_struct, aux_struct, tags)
+        return _with_residual(super().init(fn, y, args, options, f_struct, aux_struct, tags))
 
-    def terminate(self, fn, y, args, options, state, tags):
+    def terminate(self, fn, y, args, options, state: Any, tags):
         """Decide whether the chord iteration stops, and how.
 
         Returns
@@ -1181,6 +1268,7 @@ class StageChord(diffrax.VeryChord):
         moved = jax.tree.map(lambda new, step: jnp.any(new + step != new), y, state.diff)
         absorbed = jnp.invert(jnp.any(jnp.asarray(jax.tree.leaves(moved))))
         converged = _chord_small(state.diffsize) | (remaining < self.kappa) | absorbed
+        converged = converged & jnp.invert(state.unsolved & jnp.invert(absorbed))
         iterate_on = self.persistent & (rate < 1) & jnp.invert(converged)
         terminate = at_least_two & jnp.invert(iterate_on)
         chord_result = optx.RESULTS.where(
