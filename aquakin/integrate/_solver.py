@@ -1478,7 +1478,7 @@ class StepTimes(eqx.Module):
 
     ts: jax.Array
     repeats: jax.Array
-    jumps: jax.Array
+    jumps: jax.Array = eqx.field(default_factory=lambda: jnp.zeros((0,)))
 
     def with_times(self, times: jax.Array) -> StepTimes:
         """These times and ``times``."""
@@ -1537,7 +1537,9 @@ def sample_times(fn) -> jax.Array | StepTimes | None:
     if fn.repeats is None and fn.jumps is None:
         return fn.step_ts
     repeats = jnp.zeros((0, 2)) if fn.repeats is None else fn.repeats
-    return StepTimes(fn.step_ts, repeats, jnp.zeros((0,)) if fn.jumps is None else fn.jumps)
+    if fn.jumps is None:
+        return StepTimes(fn.step_ts, repeats)
+    return StepTimes(fn.step_ts, repeats, fn.jumps)
 
 
 def with_sample_times(fn: Callable, times: jax.Array) -> SampledCallable:
