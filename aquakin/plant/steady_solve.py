@@ -29,6 +29,7 @@ from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly
 from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
 from aquakin.integrate.seam import _run_diffeqsolve
 from aquakin.integrate.steady import steady_scale_floor
+from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.influent import warn_if_outside_records
@@ -36,7 +37,7 @@ from aquakin.plant.results import (
     SteadyStateResult,
 )
 from aquakin.plant.state_checks import check_returned_state, check_solve_start
-from aquakin.plant.washed_out import warn_washed_out
+from aquakin.plant.washed_out import CHECK_RUN_DAYS, warn_washed_out
 
 #: How far past ``ss_rtol`` a single state's scaled residual may sit before a
 #: ``criterion="norm"`` convergence is reported as misleading (see
@@ -753,7 +754,8 @@ def _steady_forward_frozen(
     # Compiled once per plant and settings, where the right-hand side is one that
     # can be told apart by its influent time.
     if isinstance(rhs, _FrozenRhs):
-        key = ("forward", rhs, float(max_time), float(rtol), int(max_steps), *test.values())
+        numbers = (float(x) for x in (max_time, rtol, ss_rtol, ss_atol, tol))
+        key = ("forward", rhs, criterion, int(max_steps), *numbers)
         compiled = self._solve_cache.get("steady_jit", key)
         if compiled is None:
             compiled = jax.jit(run)
@@ -1061,10 +1063,11 @@ def steady_state(
         Extra keyword arguments for the arclength rung.
     check_washout : bool
         Check a converged state for organisms (a model's declared
-        ``populations``) that ``y0`` held and the state has lost. The search does
+        ``populations``) that a unit held in ``y0`` and has lost. The search does
         not follow the plant's path in time, so it can find a true steady state
         without them that the plant does not reach. Where one is lost, the plant is
-        run forward from ``y0`` as ``fallback`` does it (with ``fallback_kwargs``),
+        run forward from ``y0`` as ``fallback`` does it (with ``fallback_kwargs``;
+        for at most 1000 d unless they set ``max_time``),
         and a :class:`~aquakin.plant.washed_out.WashedOutWarning` is given if the
         organism survives there or the run cannot tell. ``state`` is not changed.
         The run takes seconds to minutes and is repeated on each call; without a
@@ -1157,7 +1160,8 @@ def steady_state(
             )
         check_returned_state(self, result.state, params, influent_time, 3, design=design)
         if check_washout:
-            args = (rhs, params, y0, design, tol, scale_floor, fallback_kwargs)
+            run_time = {"max_time": CHECK_RUN_DAYS * per_day_factor(self)}
+            args = (rhs, params, y0, design, tol, scale_floor, run_time | (fallback_kwargs or {}))
             warn_washed_out(self, y0, result, lambda: _forward_fallback(self, *args))
         return result
 

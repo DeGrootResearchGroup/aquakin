@@ -57,7 +57,8 @@ def test_a_failed_digester_that_the_plant_does_not_reach_warns(digester, soured)
     found, (warned,) = _washout_warnings(lambda: digester.steady_state(fallback=False))
     np.testing.assert_array_equal(found.state, soured)
     assert found.converged and found.method == "ptc"
-    assert "ac (X_ac)" in str(warned.message) and "check_washout=False" in str(warned.message)
+    assert "ac (X_ac)" in str(warned.message) and " in dig, " in str(warned.message)
+    assert "check_washout=False" in str(warned.message)
     assert warned.filename == __file__
 
 
@@ -80,6 +81,29 @@ def test_a_sensitivity_passes_the_switch_on(digester, soured):
     assert len(warned) == 1
     _, warned = _washout_warnings(lambda: digester.steady_state_sensitivity(check_washout=False, **out))
     assert warned == []
+
+
+def test_a_true_washout_is_silent_on_an_hour_clock(asm1):
+    """The forward run gets days enough on any clock: over 1000 h these nitrifiers, drawn off
+    faster than they grow, were still on their way out, and were reported as kept."""
+    plant = Plant("p", time_unit="h")
+    plant.add_unit(CSTRUnit(name="tank", model=asm1, volume=1000.0, input_port_names=["inlet"], conditions={"T": 293.15}))
+    feed = InfluentSeries.constant(asm1, SS=60.0, SNH=30.0, XB_H=100.0, Q=1000.0 / 24.0)
+    plant.add_influent("feed", feed, to="tank.inlet")
+    start = plant.initial_state()
+    found, warned = _washout_warnings(lambda: plant.steady_state(y0=start))
+    assert found.converged and found.method == "ptc"
+    assert [o.biomass for o in washed_out(plant, start, found.state)] == ["XB_A"]
+    assert warned == []
+
+
+@pytest.mark.parametrize("given", [
+    dict(tol=jnp.asarray(1e-6), fallback_kwargs={"max_time": 1.0}),
+    dict(fallback_kwargs={"max_time": 1.0, "criterion": "norm", "ss_rtol": jnp.asarray(1e-3)}),
+])
+def test_the_fallback_takes_its_tolerances_as_arrays(digester, given):
+    """The key its compiled program is kept under is made of plain numbers."""
+    assert digester.steady_state(max_iter=1, **given).method == "ptc->forward"
 
 
 def test_a_traced_solve_makes_no_check(digester, monkeypatch):
@@ -131,14 +155,14 @@ def _state(tank, asm1, one, two=0.0, hetero=100.0):
 
 
 @pytest.mark.parametrize("one, two, lost", [
-    (0.099, 0.0, True),  # below a thousandth of the start's 100
-    (0.101, 0.0, False),
-    (0.0, 5.0, False),  # moved to another tank, not lost from the plant
+    (0.099, 0.099, ["one", "two"]),  # below a thousandth of the start's 100
+    (0.101, 0.101, []),
+    (0.0, 100.0, ["one"]),  # the other tank does not hide it
 ])
-def test_an_organism_is_lost_below_a_thousandth_over_the_whole_plant(tank, asm1, one, two, lost):
+def test_an_organism_is_lost_below_a_thousandth_unit_by_unit(tank, asm1, one, two, lost):
     tank.initial_state()
-    found = washed_out(tank, _state(tank, asm1, 100.0), _state(tank, asm1, one, two))
-    assert [biomass for _, biomass in found] == (["XB_A"] if lost else [])
+    found = washed_out(tank, _state(tank, asm1, 100.0, 100.0), _state(tank, asm1, one, two))
+    assert [(o.unit, o.biomass) for o in found] == [(unit, "XB_A") for unit in lost]
 
 
 def test_an_organism_the_start_did_not_hold_is_not_lost(tank, asm1):
@@ -160,7 +184,7 @@ def test_an_organism_held_by_a_biofilm_is_not_lost(asm1):
     assert float(start[names.index("XB_A")]) > 0.0
     assert washed_out(plant, start, liquid) == []
     films = jnp.asarray([i for i, n in enumerate(names) if n.endswith("XB_A")])
-    assert [b for _, b in washed_out(plant, start, start.at[films].set(0.0))] == ["XB_A"]
+    assert [o.biomass for o in washed_out(plant, start, start.at[films].set(0.0))] == ["XB_A"]
 
 
 def test_a_model_that_declares_no_populations_is_not_checked(simple_model):
@@ -189,14 +213,14 @@ def test_a_true_washout_is_silent(tank, asm1):
 
 
 @pytest.mark.parametrize("settled, said", [
-    (True, "the plant settles with A (XB_A), so it does not reach the state returned"),
-    (False, "still held A (XB_A) after 50 d, though it had not settled"),
+    (True, "the plant settles with them, so it does not reach the state returned"),
+    (False, "still held them after 50 d, so it probably does not reach the state returned. That could not be confirmed"),
 ])
 def test_an_organism_the_plant_keeps_is_named(tank, asm1, settled, said):
     """Heterotrophs, which neither state loses, are not."""
     run = SteadyStateResult(state=_state(tank, asm1, 80.0), converged=settled, time=50.0)
     (warned,) = _check(tank, asm1, lambda: run)
-    assert said in str(warned.message) and "XB_H" not in str(warned.message)
+    assert "without A (XB_A) in one, which" in str(warned.message) and said in str(warned.message)
 
 
 def test_a_forward_run_that_fails_is_reported(tank, asm1):
