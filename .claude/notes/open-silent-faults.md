@@ -59,7 +59,7 @@ part: its ticked steps say what is done.
 | #2198 | `steady_state()` lands on another true steady state than the plant reaches (washed out, a soured digester), from a start moved by 1 % in 3 of 30 cases. The digester in 0.6.0 too | SS, after 0.7.0; no cure is ready | the steady states of such plants |
 | #2217 | The editor drops an edit made in the first 5 to 20 ms (65 at most) after a unit's form appears, when another unit is then clicked. The same code is in 0.6.0 | UU found it; after 0.7.0 | the editor only |
 | #2229, #2230 | The Model tab ignores the file's own value typed over a set's, and saves a unit the set's value cannot be converted to | none; `check()` lists the second |
-| #1900, #1960 | The editor does not show the warnings of a run, such as BSM1 on plain `asm1` at 15 °C (19.3 g N/m³ of ammonia for 1.73) | near the top for the next version |
+| #1960 | The Checks tab does not say that BSM1 on plain `asm1` at 15 °C is wrong (19.3 g N/m³ of ammonia for 1.73). A study's results do show the run's warning (#1900, done in 0.7.0) | second on the owner's list; ZZ |
 | #2225 | BSM2 without `params=` runs on `asm1`'s general parameters | the owner chooses; next version |
 | #2224 | The editor's Save and Open can stay grey: not a wrong result, listed in the known limits | UU, next version |
 | #2160 | An operating cost takes default USD prices for what was not priced. It now lists and marks them (#2222) | the rest of #2160 |
