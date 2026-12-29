@@ -121,7 +121,9 @@ def compile_plant(self: Plant) -> CompiledPlant:
     UserWarning
         When a unit that cannot be built again to itself holds a value that its
         settings do not give, or one of your own class was edited and keeps a value
-        it worked out before.
+        it worked out before. Also when the plant has a method of its own, from a
+        subclass of ``Plant`` or assigned on it, in place of one the compiled plant
+        has: the compiled plant uses the one of ``Plant``.
 
     Examples
     --------
@@ -142,6 +144,7 @@ def compile_plant(self: Plant) -> CompiledPlant:
         if self._solve_cache.taken:
             plant_edited(self)  # another compiled plant holds its caches
         held = (inputs, CompiledPlant(self))
+        _warn_of_methods_not_used(self)
         for name, kept in held[1]._copied_units.items():
             _warn_of_kept_values(name, self.units[name], kept, self._units_as_built.get(name))
         self._units_as_built = {
@@ -155,6 +158,34 @@ def compile_plant(self: Plant) -> CompiledPlant:
     compiled.design_flow = self.design_flow
     compiled.effluent_endpoint = self.effluent_endpoint
     return compiled
+
+
+def _warn_of_methods_not_used(plant: Plant) -> None:
+    """Name the methods of the caller's own that the compiled plant does not have.
+
+    It holds the package's functions, so a method that a subclass of ``Plant``
+    overrides, or that was assigned on the plant, is not called by a solve.
+    """
+    shared = {
+        n for n in vars(CompiledPlant) if callable(getattr(CompiledPlant, n)) and n[:2] != "__"
+    }
+    package = __name__.partition(".")[0]
+    own = {
+        n
+        for cls in type(plant).__mro__
+        if cls.__module__.partition(".")[0] not in (package, "builtins")
+        for n in vars(cls)
+    }
+    names = sorted(shared & (own | set(vars(plant))))
+    if names:
+        listed = ", ".join(f"'{n}'" for n in names)
+        warnings.warn(
+            f"plant '{plant.name}' has its own {listed}, which its solves do not use: they run "
+            f"on a CompiledPlant, which has Plant's own. Give a solve what the method changes "
+            f"as an argument instead (y0=, params=), or call the method yourself",
+            UserWarning,
+            skip_file_prefixes=USER_CALL_SKIP,
+        )
 
 
 class CompiledPlant:
@@ -238,6 +269,20 @@ class CompiledPlant:
         out.__dict__.update({k: copy.deepcopy(v, memo) for k, v in vars(self).items()})
         out._built_from = plant_inputs(out)
         return out
+
+    def __getattr__(self, name: str):
+        """Say where a plant is edited, for a method that only a ``Plant`` has."""
+        plant = self.__dict__.get("_copied_from")
+        if not name.startswith("_") and callable(getattr(type(plant), name, None)):
+            raise AttributeError(
+                f"a CompiledPlant has no '{name}', since it is never changed: call it on the "
+                f"Plant it was compiled from, and solve or compile that again",
+                name=name,
+                obj=self,
+            )
+        raise AttributeError(
+            f"'{type(self).__name__}' object has no attribute '{name}'", name=name, obj=self
+        )
 
     def _refuse_edits(self) -> None:
         """Refuse a compiled plant one of whose parts was changed in place.

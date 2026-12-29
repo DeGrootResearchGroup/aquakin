@@ -185,3 +185,59 @@ def test_a_setting_edited_to_an_invalid_value_gets_the_constructor_s_message(sim
     clarifier.t_m = 0.125
     with pytest.raises(ValueError, match=r"initial_flow .* must be given"):
         plant.solve((0.0, 0.1))
+
+
+def _fill(plant, model):
+    plant.add_unit(CSTRUnit("tank", model, volume=10.0, input_port_names=["in"],
+                            conditions={"T": 293.15}))
+    plant.add_influent("feed", model.influent({"A": 1.0}, Q=1.0), to="tank")
+
+
+class _TwiceAsFull(Plant):
+    def initial_state(self):
+        return 2.0 * super().initial_state()
+
+
+def _refilled(plant):
+    usual = plant.initial_state
+    plant.initial_state = lambda: 2.0 * usual()
+    return plant
+
+
+@pytest.mark.parametrize("make", [lambda: _TwiceAsFull("own", time_unit="d"),
+                                  lambda: _refilled(Plant("own", time_unit="d"))],
+                         ids=["subclass", "assigned"])
+def test_a_method_of_the_users_own_that_a_solve_does_not_use_is_named(simple_model, make):
+    """A solve runs on the compiled plant, which starts from ``Plant.initial_state``."""
+    plant = make()
+    _fill(plant, simple_model)
+    with pytest.warns(UserWarning, match="plant 'own' has its own 'initial_state', which its solves") as caught:
+        sol = plant.solve((0.0, 0.1), t_eval=jnp.array([0.0, 0.1]))
+    assert caught[0].filename == __file__
+    np.testing.assert_allclose(sol.state[0], plant.initial_state() / 2.0, rtol=1e-12)
+
+
+def test_a_subclass_that_only_adds_methods_is_not_warned_of(simple_model):
+    class Named(Plant):
+        def label(self):
+            return self.name
+
+        def add_influent(self, *args, **kwargs):
+            return super().add_influent(*args, **kwargs)
+
+    plant = Named("own", time_unit="d")
+    _fill(plant, simple_model)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # any warning fails the test
+        plant.solve((0.0, 0.1))
+
+
+def test_an_edit_called_on_a_compiled_plant_says_where_to_make_it(simple_model):
+    plant = Plant("own", time_unit="d")
+    _fill(plant, simple_model)
+    compiled = plant.compile()
+    with pytest.raises(AttributeError, match="has no 'add_unit', since it is never changed: call it on the Plant"):
+        compiled.add_unit(None)
+    with pytest.raises(AttributeError, match="'CompiledPlant' object has no attribute 'nonsense'"):
+        _ = compiled.nonsense
+    assert not hasattr(compiled, "_nonsense")
