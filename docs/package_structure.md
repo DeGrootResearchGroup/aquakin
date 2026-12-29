@@ -303,6 +303,7 @@ aquakin/
 │   │   ├── design_flow.py           # DesignFlowWarning: a feed far from plant.design_flow
 │   │   ├── state_checks.py          # check_returned_state: the one check of a returned
 │   │   │                            #   steady state (store limits, digester producers, minerals)
+│   │   ├── shared_limits.py         # a fit past a limit its settings share is continued within it
 │   │   ├── washed_out.py            # WashedOutWarning: a steady state without an organism the plant keeps
 │   │   ├── misread_constants.py     # a builder's rate constants read at the wrong temperature
 │   │   ├── solids_check.py          # suspended solids missing from a plant's TSS: a feed or reagent
