@@ -88,7 +88,7 @@ steps. The main causes, and what to do:
   288.15 in every tank's `conditions`. If your influent or tanks have a temperature other
   than 20 °C, load the model with `aquakin.load_model("asm1", parameter_set="bsm")`: plain
   `asm1` now warns there, and nitrifies far too little (19.3 g N/m³ at 15 °C, where 0.6.0
-  gave 1.90). The editor does not show that warning.
+  gave 1.90). The editor shows that warning with a study's results, not in its **Checks**.
 - **Fits, profiles and reverse-mode sensitivities of a plant with 50 or more
   states** could be wrong, sometimes with `converged=True` and no warning, when the
   feed, a pump or the aeration was constant at first and changed days after the
@@ -820,14 +820,13 @@ What can still go wrong in this version, who meets it, how to notice it and what
     benchmark's. (BSM1 has its own set by default from 0.7.0.)
   - Notice: no message. Over a dry week from the warm start the OCI is 7522, not 10033.
   - Do: pass `params=bsm2_parameters(asm1, adm1)` to every solve and evaluation.
-- **BSM1 on plain `asm1` with a temperature other than 20 °C nitrifies far too little, and the
-  editor does not say so** ([#1966](https://github.com/DeGrootResearchGroup/aquakin/issues/1966); the editor's part is [#1900](https://github.com/DeGrootResearchGroup/aquakin/issues/1900) and [#1960](https://github.com/DeGrootResearchGroup/aquakin/issues/1960)). New since 0.6.0 for
-  a plant run without `params=`.
+- **BSM1 on plain `asm1` with a temperature other than 20 °C nitrifies far too little**
+  ([#1856](https://github.com/DeGrootResearchGroup/aquakin/issues/1856), [#1960](https://github.com/DeGrootResearchGroup/aquakin/issues/1960)). New since 0.6.0 for a plant run without `params=`.
   - Who: anyone who builds BSM1 on `load_model("asm1")` and gives its influent or tanks a
     temperature, or runs a flowsheet saved from such a plant. At 15 °C tank-5 ammonia is
     19.3 g N/m³, where 1.73 is right and 0.6.0 gave 1.90.
-  - Notice: Python warns (`ParameterSetWarning`). The editor shows nothing: the warning goes
-    to the run's standard error.
+  - Notice: a solve warns (`ParameterSetWarning`), and the editor shows the warning on the
+    study's card and with its results. The **Checks** tab does not say so before the run.
   - Do: `aquakin.load_model("asm1", parameter_set="bsm")`; in a flowsheet file,
     `parameter_set: bsm` in the `asm1` entry and `T` at 288.15 in every tank's `conditions`.
 - **[#2098](https://github.com/DeGrootResearchGroup/aquakin/issues/2098), a digester's gas read from its effluent stream is 0, so a fit to it learns
