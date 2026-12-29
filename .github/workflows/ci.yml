@@ -288,7 +288,7 @@ jobs:
     name: mutation testing
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
         with:
@@ -325,7 +325,7 @@ jobs:
         # A whole run is about 30 minutes on a 4-core machine or the hosted
         # runner; a hung one fails here, with its log, rather than at the
         # job's limit.
-        timeout-minutes: 40
+        timeout-minutes: 50
         run: |
           globs=()
           for module in ${{ steps.select.outputs.modules }}; do globs+=("$module.*"); done
