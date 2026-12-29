@@ -85,11 +85,12 @@ def test_a_sensitivity_passes_the_switch_on(digester, soured):
 
 
 def test_a_true_washout_is_silent_on_an_hour_clock(asm1):
-    """The forward run gets days enough on any clock: over 1000 h these nitrifiers, drawn off
-    faster than they grow, were still on their way out, and were reported as kept."""
+    """The forward run gets days enough on any clock. Without air these nitrifiers cannot
+    grow, and at a residence time of 24 d they were still on their way out after 1000 h, and
+    were reported as kept."""
     plant = Plant("p", time_unit="h")
     plant.add_unit(CSTRUnit(name="tank", model=asm1, volume=1000.0, input_port_names=["inlet"], conditions={"T": 293.15}))
-    feed = InfluentSeries.constant(asm1, SS=60.0, SNH=30.0, XB_H=100.0, Q=1000.0 / 24.0)
+    feed = InfluentSeries.constant(asm1, SS=60.0, SNH=30.0, XB_H=100.0, Q=1000.0 / 24.0)  # m3/d, as the model's clock
     plant.add_influent("feed", feed, to="tank.inlet")
     start = plant.initial_state()
     found, warned = _washout_warnings(lambda: plant.steady_state(y0=start))
