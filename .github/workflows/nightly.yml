@@ -46,6 +46,9 @@ jobs:
           - {tier: integration, group: 4}
           - {tier: integration, group: 5}
           - {tier: integration, group: 6}
+          - {tier: integration, group: 7}
+          - {tier: integration, group: 8}
+          - {tier: integration, group: 9}
           - {tier: slow, group: 1}
           - {tier: slow, group: 2}
           - {tier: slow, group: 3}
@@ -80,7 +83,7 @@ jobs:
         run: |
           set -o pipefail
           pytest tests/integration -m "not validation and not slow" -v -rfE -n 2 \
-            --splits 6 --group ${{ matrix.group }} \
+            --splits 9 --group ${{ matrix.group }} \
             --durations-path "$RUNNER_TEMP/count-split-not-durations.json" \
             --timeout=600 --timeout-method=thread --max-worker-restart=0 \
             2>&1 | tee pytest.log
