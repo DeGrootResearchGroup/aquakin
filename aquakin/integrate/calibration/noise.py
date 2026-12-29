@@ -59,7 +59,7 @@ class NoiseInformation:
     fixed : np.ndarray of bool, shape (d,)
         Coordinates held on an optimizer bound.
     unseen : np.ndarray of bool or None
-        Coordinates that change nothing in the objective: its Hessian is zero there.
+        Coordinates that the data do not see: the Hessian there is round-off.
         ``None`` when none was formed. Not saved with a fit: only the profile that
         makes the fit reads it.
     """
