@@ -396,13 +396,13 @@ jobs:
   #     about 4 GB at `-n 4`), and two shards of two workers left half of each
   #     runner's cores idle; one job takes 40 % less runner time and stays well
   #     inside the integration shards' wall time (docs/ci.md).
-  #   - `integration`: tests/integration, 6 shards of TWO workers, split EVEN BY
+  #   - `integration`: tests/integration, 9 shards of TWO workers, split EVEN BY
   #     COUNT on purpose.
   #     Memory follows the number of solves a worker compiles, not their wall time,
   #     and balancing by duration could pile many quick solves into one shard. The
   #     run step points pytest-split at a durations file that does not exist so the
   #     count split holds whatever `.test_durations` records.
-  # Each integration worker now runs ~1/12 of the set instead of ~1/8, and a shard
+  # Each integration worker now runs ~1/18 of the set instead of ~1/8, and a shard
   # holds two workers instead of four, so a shard peaks near half its old
   # footprint and a moved boundary no longer reaches the floor.
   #

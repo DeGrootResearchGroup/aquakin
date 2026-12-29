@@ -194,7 +194,9 @@ nor concentrating it in a few files makes the whole suite fast.
     There were six shards until shard 2 was stopped by a time limit in three
     different jobs in three days, with no test failing (#2189). From the times of
     the run of 8468643c, nine shards take the longest from 19 to 13 min of tests,
-    and more than nine gains nothing: the slow tests sit together in the order.
+    and more than nine gains nothing in CI: the slow tests sit together in the
+    order. The nightly could gain from twelve (about 46 to 32 min for its longest
+    shard, on a slow runner), if nine shards turn out too few for its limit.
     The workers take tests one at a time (xdist's default `--dist load`).
     `--dist loadscope`, which keeps a module on one worker so its module
     fixtures are built once, was measured and not adopted: on Python 3.14
