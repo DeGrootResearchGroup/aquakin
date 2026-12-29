@@ -60,23 +60,23 @@ needs the reactor to carry its own inputs (the axial reactors' `inlet=`).
 
 ### Solver
 
-**Diffrax** is the JAX-native ODE library used throughout. Default stiff solver:
-`Kvaerno3` (`IntegratorConfig(order=3)`; `order=5` selects `Kvaerno5`). Adjoint
-sensitivity (`diffrax.RecursiveCheckpointAdjoint`) is the default for parameter
-estimation — memory-efficient for the long integration times of reactors.
+Default stiff solver: diffrax's `Kvaerno3` (`IntegratorConfig(order=3)`; `order=5` selects
+`Kvaerno5`). `diffrax.RecursiveCheckpointAdjoint` is the default for parameter estimation.
 
 **The stage root finder is `StageChord` (`integrate/_solver.py`), which accepts a stage on
-its remaining error `d·r/|1−r| < κ`.** diffrax's `VeryChord` fails every stage with `r ≥ 1`,
-so near rest it reads round-off as divergence (#1687). Never accept on a small `d` alone:
-slow contraction or growth passes with a large error. The lean loop has its own test, which
-accepts a small first correction. A subclass forms its Jacobian in `linearized`, never
-`init`, which skips the one diffrax asks for at a zero implicit weight each step.
-`persistent_newton=True` makes the chord iterate while it contracts; `reuse_jacobian=True`
-(`reused_jacobian.py`) also keeps one Jacobian over steps. Keep both opt-in: they move golden
-numbers. They travel as the solver `configured_solver(integrator)` gives, on every path that
-honours `IntegratorConfig.solver`; do not thread a flag. Keep the matrix out of a `lax.cond`
-around the stages: it cost 25 % on BSM2. The lean loop, the plant's sensitivity correctors and
-the PTC steady solve take neither, a reactor's `solve_sensitivity` only `persistent_newton`.
+its remaining error `d·r/|1−r| < κ`** (`VeryChord` reads round-off near rest as divergence,
+#1687). Never accept on a small `d` alone. The lean loop has its own test, which accepts a
+small first correction. **Both refuse a stage whose equation is unsolved** (#2148): a residual
+entry moving its state over a tolerance in the step, that one correction did not halve (rounding
+excepted: `ROUNDING`). The test reads diffrax's stage arguments, so a solver that runs its own
+stages passes them too. A subclass forms its Jacobian in `linearized`, not `init` (skipped at a
+zero implicit weight). `persistent_newton=True` makes the chord iterate while it contracts;
+`reuse_jacobian=True` (`reused_jacobian.py`) also keeps one Jacobian over steps. Keep both
+opt-in: they move golden numbers. They travel as the solver `configured_solver(integrator)`
+gives, on every path that honours `IntegratorConfig.solver`; do not thread a flag. Keep the
+matrix out of a `lax.cond` around the stages: it cost 25 % on BSM2. The lean loop, the plant's
+sensitivity correctors and the PTC steady solve take neither, a reactor's `solve_sensitivity`
+only `persistent_newton`.
 
 **A step whose stage solve failed has a zero derivative.** Differentiating
 through `diffeqsolve` differentiates every attempted step, and a failed root

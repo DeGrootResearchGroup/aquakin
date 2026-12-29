@@ -23,6 +23,7 @@ diffrax differentiates its stages; the kept ``J`` carries no tangent.
 """
 
 import functools
+import operator
 from collections.abc import Callable
 from typing import Any, NamedTuple, cast
 
@@ -173,7 +174,9 @@ def _stages(root_finder, vf, times, y0, args, f0, h, matrix):
     def solve(carry, i):
         slopes, slowest, ok = carry
         base = y0 + h * (jnp.asarray(A)[i] @ slopes)
-        stage = _stage_equation(vf, times[i], base, h * gamma, args)
+        # What diffrax passes with a stage equation: the root finder's test of an
+        # unsolved one reads the state it starts from and the step.
+        stage = (i, gamma, vf, operator.mul, times[i], base, args, h)
         guess = jnp.asarray(predictor)[i] @ slopes
         # After a failed stage the step is tried again, so the rest are skipped.
         k, last, ok = _iterated(stage, root_finder, start, guess, skip=~ok)
@@ -186,8 +189,8 @@ def _stages(root_finder, vf, times, y0, args, f0, h, matrix):
     return carry
 
 
-def _iterated(residual, root_finder, start, guess, *, skip):
-    """``root_finder``'s iteration on ``residual`` from ``guess``, at most
+def _iterated(stage, root_finder, start, guess, *, skip):
+    """``root_finder``'s iteration on the equation of ``stage`` from ``guess``, at most
     :data:`MAX_ITERATIONS` times: ``(root, final state, converged)``. With
     ``skip`` it takes none, and has not converged.
 
@@ -195,6 +198,9 @@ def _iterated(residual, root_finder, start, guess, *, skip):
     matrix and its factorization through every iteration; here they stay outside.
     """
     factors = start.linear_state
+
+    _, gamma, vf, _, t, base, args, h = stage
+    residual = _stage_equation(vf, t, base, h * gamma, args)
 
     def equation(k, _):
         return residual(k), None
@@ -205,8 +211,8 @@ def _iterated(residual, root_finder, start, guess, *, skip):
     def iterate(carry):
         k, state, _, _ = carry
         state = eqx.tree_at(lambda s: s.linear_state, state, factors, is_leaf=lambda x: x is None)
-        k, state, _ = root_finder.step(equation, k, None, {}, state, frozenset())
-        ended, result = root_finder.terminate(equation, k, None, {}, state, frozenset())
+        k, state, _ = root_finder.step(equation, k, stage, {}, state, frozenset())
+        ended, result = root_finder.terminate(equation, k, stage, {}, state, frozenset())
         finite = jnp.all(jnp.isfinite(k))
         converged = ended & finite & (result == optx.RESULTS.successful)
         return k, light(state), ended | ~finite, converged

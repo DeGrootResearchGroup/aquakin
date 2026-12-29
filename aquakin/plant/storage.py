@@ -48,13 +48,17 @@ import jax.numpy as jnp
 from aquakin.plant._constants import check_fraction, check_not_negative, check_positive
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
-from aquakin.plant.streams import Stream
+from aquakin.plant.streams import Stream, at_least, within
 from aquakin.plant.units import DeclaredStateUnit, context_state
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
 
-_EPS_V = 1e-9  # guard the 1/V mixing term
+# The least volume the feed mixes with, as a fraction of ``Vmax``. A tank that starts
+# empty takes up its feed's concentrations at ``Q_in/V``, which has no bound as ``V``
+# rises from 0: at a floor near zero no step can follow the first inflow. At this
+# one the tank misses less than 1e-6 of the mass it holds once half full.
+_MIXING_FLOOR = 1e-6
 
 #: The level band, as a fraction of a holding volume, over which a release pump
 #: that would draw it below its lower limit cuts back to what arrives
@@ -95,8 +99,12 @@ def limited_release(level, cut_out, band, demand, supply, refills: bool = False)
         The release (m³ per time).
     """
     pumping = jnp.clip((level - cut_out) / band, -1.0 if refills else 0.0, 1.0)
-    release = pumping * demand + (1.0 - pumping) * jnp.minimum(demand, supply)
-    return jnp.maximum(release, 0.0) if refills else release
+    release = pumping * demand + (1.0 - pumping) * jnp.where(supply < demand, supply, demand)
+    release = at_least(release, 0.0) if refills else release
+    # Neither fed nor asked for: a pump that opens finds only what is held, and a feed
+    # that starts is not released. No one branch above has both derivatives.
+    idle = (demand == 0.0) & (supply == 0.0)
+    return jnp.where(idle, at_least(pumping, 0.0) * demand, release)
 
 
 #: How near its full level, in bands, a tank counts as at rest when a derivative is
@@ -175,7 +183,14 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         Release pump capacity (m³/d); caps the controlled release. Default
         unbounded.
     initial_fraction : float, optional
-        Initial liquid volume as a fraction of ``volume`` (default 0.5).
+        Initial liquid volume as a fraction of ``volume`` (default 0.5). A tank
+        that starts empty or nearly so keeps near its ``initial_concentrations``
+        until water has come in: the feed mixes with at least a millionth of
+        ``volume``, so an empty one with ``V`` held since is still
+        ``volume / (2.7e6 V)`` of the way from the feed's concentrations to the
+        initial ones. Given 60 g/m³ and fed 100, a 1000 m³ tank is 16 % short of
+        its feed at 0.9 L, 0.1 % at 127 L and 0.0015 % at 10 m³. The volume is
+        right, so the difference is mass the tank does not account for.
     full_fraction, empty_fraction : float, optional
         Upper / lower safety levels as fractions of ``volume`` (defaults 0.9 /
         0.1) at which the bypass engages / the release falls to the inflow (over
@@ -246,7 +261,8 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
     def held_water(self, state: jnp.ndarray, inputs: dict[str, Stream], params):
         """The liquid volume held (m³) and the inflow stored, the bypass left out."""
         V = state[self.model.n_species]
-        return jnp.maximum(V, _EPS_V), self._flow_split(V, inputs[self.input_port].Q, params).stored
+        flows = self._flow_split(V, inputs[self.input_port].Q, params)
+        return self._mixed_volume(V, params), flows.stored
 
     def held_shares(self, state: jnp.ndarray, inputs: dict[str, Stream], params) -> dict:
         """The part of the bypass that the tank held: what a level above full
@@ -272,6 +288,11 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         V0 = jnp.asarray([self.initial_fraction * float(self.volume)])
         return jnp.concatenate([C0, V0])
 
+    def _mixed_volume(self, V: jnp.ndarray, params) -> jnp.ndarray:
+        """The water (m³) the feed mixes with: the level, at least
+        :data:`_MIXING_FLOOR` of the tank."""
+        return jnp.maximum(V, _MIXING_FLOOR * self._size("volume", params))
+
     def _release_request(self, V: jnp.ndarray, params=None) -> jnp.ndarray:
         """The requested release flow: fixed, or the level-control law, at the
         unit's parameter vector ``params`` (its own settings when ``None``)."""
@@ -280,7 +301,7 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         bias = self._setting("output_flow_bias", params)
         gain = self._setting("level_gain", params)
         Q = bias + gain * (V - self._setting("level_setpoint", params))
-        return jnp.clip(Q, 0.0, self.output_flow_max)
+        return within(Q, 0.0, self.output_flow_max)
 
     def _flow_split(self, V: jnp.ndarray, Q_in: jnp.ndarray, params) -> _Split:
         """Where the inflow and the tank's water go, from the level and inflow."""
@@ -356,7 +377,6 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         C_tank = state[: self.model.n_species]
         V = state[-1]
         flows = self._flow_split(V, s_in.Q, params)
-        V_safe = jnp.maximum(V, _EPS_V)
-        dC = flows.stored / V_safe * (s_in.C - C_tank)
+        dC = flows.stored / self._mixed_volume(V, params) * (s_in.C - C_tank)
         dV = jnp.reshape(flows.rise, (1,))
         return jnp.concatenate([dC, dV])

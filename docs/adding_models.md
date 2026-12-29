@@ -346,7 +346,8 @@ acknowledgements, and drops one by giving it an empty reason (`COD: ""`).
 A model with biomass declares its populations: which species is each one's
 biomass, which stores it keeps, what it grows on, and which oxidized nitrogen
 species it may produce. The rates do not read the block, but checks and tools
-do, so they need not guess from species names:
+do, so they need not guess from species names (without it, `Plant.steady_state`
+cannot warn that an organism was lost):
 
 ```yaml
 populations:

@@ -20,7 +20,7 @@ import aquakin
 from aquakin.core.temperature import arrhenius_factor
 from aquakin.plant import Aeration
 from aquakin.plant.bsm import direct_n2o_emission
-from aquakin.plant.cstr import CSTRUnit, aeration_transfer, delivered_kla
+from aquakin.plant.cstr import CSTRUnit, aeration_transfer, delivered_kla, vectors_at_parameters
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.plant import Plant
 from aquakin.plant.results import PlantSolution
@@ -100,6 +100,18 @@ def test_unknown_stripped_species_raises(toy):
 
 
 # --- vectors and transfer term ------------------------------------------------
+
+
+def test_oxygen_settings_as_parameters_leave_a_gases_saturation(toy):
+    """Setting the oxygen saturation (9 x 0.95 x 0.9) and ``alpha`` from the
+    parameter vector moves neither the stripped gas's saturation nor its ratio."""
+    built = _tank(toy, Aeration(kla=KLA, stripped={"SN2O": (RATIO, 0.3)}))._av
+    av = vectors_at_parameters(built, 9.0, 0.95, 0.6, 0.9)
+    idx = toy.species_index
+    assert float(av.sat_vec[idx["SN2O"]]) == 0.3
+    assert float(av.sat_vec[idx["SO"]]) == pytest.approx(9.0 * 0.95 * 0.9, rel=1e-12)
+    assert av.alpha == 0.6
+    assert av.stripped == built.stripped
 
 
 def test_open_loop_gas_kla_is_ratio_times_o2_kla(toy):

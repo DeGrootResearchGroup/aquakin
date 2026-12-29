@@ -27,7 +27,7 @@ from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.derived import derived
 from aquakin.plant.kinetic import KineticUnit, StaticReactionTemperature, held_temperature_scalars
 from aquakin.plant.state_layout import StateLayout, species_block
-from aquakin.plant.streams import FEED_T_SCALAR, Stream, mixed_feed, mixed_scalars, total_flow
+from aquakin.plant.streams import FEED_T_SCALAR, Stream, feed_dilution, mixed_scalars, total_flow
 from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -320,10 +320,8 @@ class ADM1DigesterUnit(
         params: jnp.ndarray,
         signals: dict | None = None,
     ) -> jnp.ndarray:
-        # Mix inflows (Q-weighted) into one feed composition.
-        Q_total, C_in = mixed_feed(inputs, self.input_port_names)
-
         # Reactions, gas transfer and gas outflow, per the plant's time unit.
         reaction = self._reaction(state, params, self._reaction_conditions(inputs, signals, params))
-        dilution = (Q_total / self._size("volume", params)) * (C_in - state) * self._liquid_mask
-        return reaction + dilution
+        volume = self._size("volume", params)
+        dilution = feed_dilution(inputs, self.input_port_names, state, volume)
+        return reaction + dilution * self._liquid_mask
