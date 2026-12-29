@@ -8,11 +8,14 @@ quantile, and for the thresholds their coverage by simulation.
 """
 
 import json
+import re
+import warnings
+from types import SimpleNamespace
 
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from scipy.optimize import curve_fit
+from scipy.optimize import brentq, curve_fit, minimize_scalar
 from scipy.stats import t as student_t
 
 import aquakin
@@ -20,10 +23,11 @@ from aquakin import FreeICConfig, LaplaceConfig, OptimizerConfig
 from aquakin.integrate.calibration import noise
 from aquakin.integrate.calibration.saved import fit_summary
 from aquakin.integrate.charts import profile_chart
-from aquakin.integrate.profile import _threshold
+from aquakin.integrate.profile import _profile_result, _rise_or_open, _threshold
 from aquakin.plant import Plant, plant_profile_likelihood
 from aquakin.plant.cstr import CSTRUnit
 from aquakin_ui.results import analysis_view
+from tests.conftest import FIXTURES
 
 K = "A_to_B.k"
 T_OBS = np.array([0.0, 3.0, 6.0, 10.0, 15.0, 20.0, 27.0])
@@ -210,6 +214,20 @@ def test_one_output_takes_the_exact_threshold(shared_decay_reactor):
     np.testing.assert_array_equal(fixed.loss, prof.loss)  # only the threshold differs
 
 
+def test_one_output_does_not_count_a_pool_on_its_bound(shared_decay_reactor):
+    """The data put the pool at 1.05, below its bound of 1.2, where every fit leaves
+    it: it followed no noise, so only the rate is counted, 6 degrees of freedom."""
+    with pytest.warns(RuntimeWarning, match="ended on an"):
+        prof = _profile(shared_decay_reactor, free_ic=FreeICConfig(["A"], bounds=(1.2, 10.0)), n=5)
+    assert all(fit.at_bound for fit in prof.fits)
+    assert prof.delta == pytest.approx(_one_output_threshold(7, 1))
+
+
+def test_one_degree_of_freedom_still_bounds_the_interval():
+    """Three points and two quantities: a wide threshold, not an open interval."""
+    assert _rise_or_open(1.0, 3.0, K) == pytest.approx(_one_output_threshold(3, 2), rel=1e-12)
+
+
 def test_a_known_noise_keeps_the_threshold_of_192(shared_decay_reactor):
     assert _profile(shared_decay_reactor, sigma=0.02, n=5).delta == 1.92
 
@@ -256,6 +274,209 @@ def test_a_best_point_on_a_bound_falls_back_to_counting(shared_decay_reactor):
     assert prof.delta == pytest.approx(expected)
 
 
+# --- Fitted quantities that the data do not see --------------------------------
+
+CHAIN_T = np.array([2.0, 5.0, 9.0, 14.0, 20.0])
+CHAIN_A = np.exp(-0.1 * CHAIN_T) + np.array([0.02, -0.03, 0.02, 0.01, -0.02])
+
+
+@pytest.fixture(scope="module")
+def chain():
+    """A batch reactor on ``A -> B -> C -> D``."""
+    model = aquakin.load_model_from_file(FIXTURES / "decay_chain.yaml")
+    return aquakin.BatchReactor(model, model.default_conditions())
+
+
+def _chain_profile(chain, obs, free, species, param="k1", grid=None, **kw):
+    options = {**ESTIMATE, "optimizer": OptimizerConfig(n_starts=1), **kw}
+    return aquakin.profile_likelihood(
+        chain, chain.model.default_concentrations(), obs, CHAIN_T[: len(obs)], free,
+        grid=np.linspace(0.07, 0.14, 15) if grid is None else grid,
+        profile_param=param, observed_species=species, **options,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(("n", "unseen"), [(5, ["k2"]), (3, ["k2", "k3"])])
+def test_unseen_parameters_use_up_no_degrees_of_freedom(chain, n, unseen):
+    """A depends on k1 alone, so k1's interval is that of a fit of k1 alone, from the
+    closed form. Counting the others widens it, and with three points and two of them
+    leaves it open. The Laplace interval agrees."""
+    t, y = CHAIN_T[:n], CHAIN_A[:n]
+
+    def sse(k):
+        return np.sum((np.exp(-k * t) - y) ** 2)
+
+    best = minimize_scalar(sse, bounds=(0.05, 0.2), method="bounded", options={"xatol": 1e-12}).x
+    rise = _one_output_threshold(n, 1)
+
+    def excess(k):
+        return 0.5 * n * np.log(sse(k) / sse(best)) - rise
+
+    grid = np.linspace(0.05, 0.2, 61)
+    prof = _chain_profile(chain, y[:, None], ["k1", *unseen], ["A"], grid=grid)
+    assert prof.delta == pytest.approx(rise)
+    right = brentq(excess, 0.01, best), brentq(excess, best, 0.5)
+    assert prof.ci == pytest.approx(right, rel=2e-3)
+
+    fit = aquakin.calibrate(
+        chain, chain.model.default_concentrations(), y[:, None], t, ["k1", *unseen],
+        observed_species=["A"], laplace=LaplaceConfig(method="gauss_newton"), **ESTIMATE,
+    )  # fmt: skip
+    assert fit.degrees_of_freedom["k1"] == pytest.approx(n - 1)
+    assert prof.ci == pytest.approx(fit.intervals()["k1"], rel=0.03)
+
+
+def test_an_unseen_parameter_changes_nothing_with_several_outputs(chain):
+    """A and B do not depend on k3, but changing it changes the solver's steps, which
+    finite differences of the solve would take for an effect."""
+    k1, k2 = 0.1, 0.05
+    B = k1 / (k2 - k1) * (np.exp(-k1 * CHAIN_T) - np.exp(-k2 * CHAIN_T))
+    obs = np.column_stack([CHAIN_A, B + np.array([-0.02, 0.01, 0.03, -0.02, 0.01])])
+    profiles, fits = [], []
+    for free in (["k1", "k2"], ["k1", "k2", "k3"]):
+        profiles.append(_chain_profile(chain, obs, free, ["A", "B"]))
+        fits.append(
+            aquakin.calibrate(
+                chain, chain.model.default_concentrations(), obs, CHAIN_T, free,
+                observed_species=["A", "B"], laplace=LaplaceConfig(method="fd"), **ESTIMATE,
+            )
+        )  # fmt: skip
+    assert profiles[1].delta == pytest.approx(profiles[0].delta, rel=1e-4)
+    assert profiles[1].ci == pytest.approx(profiles[0].ci, rel=1e-3)
+    for name in ("k1", "k2"):
+        without, beside = (f.degrees_of_freedom[name] for f in fits)
+        assert beside == pytest.approx(without, rel=1e-3)
+    assert np.isnan(fits[1].degrees_of_freedom["k3"])
+
+
+def test_a_quantity_seen_only_in_a_sum_has_the_interval_its_partners_bounds_give(two_rate_reactor):
+    """Only ``k1 + k2`` is seen, with k2 between 0.4 and 0.6, so k1 has no standard
+    deviation. Its interval is the sum's, whose noise is that of a fit of k1 alone, less
+    0.6 at the lower end and 0.4 at the upper one."""
+    t = np.array([0.3, 0.7, 1.2, 1.8, 2.5])
+    wiggle = np.array([0.02, -0.03, 0.02, 0.01, -0.02])
+    A, B = np.exp(-t) + wiggle, 1.0 - np.exp(-t) + 0.7 * wiggle[::-1]
+    C0, obs = two_rate_reactor.model.default_concentrations(), np.column_stack([A, B])
+    options = {**ESTIMATE, "observed_species": ["A", "B"]}
+    alone = aquakin.calibrate(
+        two_rate_reactor, C0, obs, t, ["A_to_B.k1"], laplace=LaplaceConfig(method="gauss_newton"), **options
+    )
+    ratio = alone._noise_information.variance_ratio([5, 5])[0]
+    rise = noise.profile_rise_95(alone.degrees_of_freedom["A_to_B.k1"], ratio)
+
+    def loss(total):
+        x = np.exp(-total * t)
+        return 2.5 * (np.log(np.mean((x - A) ** 2)) + np.log(np.mean((1.0 - x - B) ** 2)))
+
+    best = minimize_scalar(loss, bounds=(0.7, 1.4), method="bounded", options={"xatol": 1e-10}).x
+    low = brentq(lambda total: loss(total) - loss(best) - rise, 0.5, best)
+    high = brentq(lambda total: loss(total) - loss(best) - rise, best, 2.0)
+
+    free = ["A_to_B.k1", "A_to_B.k2"]
+    prof = aquakin.profile_likelihood(
+        two_rate_reactor, C0, obs, t, free, grid=np.linspace(0.2, 0.9, 71), profile_param=free[0],
+        transforms=dict.fromkeys(free, "none"),
+        optimizer=OptimizerConfig(n_starts=1, bounds={free[1]: (0.4, 0.6)}), **options,
+    )  # fmt: skip
+    assert prof.delta == pytest.approx(rise, rel=2e-3)
+    assert prof.ci == pytest.approx((low - 0.6, high - 0.4), abs=3e-3)
+
+
+def test_the_noise_of_a_profiled_quantity_on_a_bound_or_seen_by_a_spent_output():
+    """From the record alone. On a bound, all observations together less the
+    directions seen; undetermined when the only output that sees it is spent."""
+    F = np.array([[[4.0, 0.0], [0.0, 0.0]]])
+    on_bound = np.array([True, False])
+    rms = noise.NoiseInformation(np.array([6.0]), F, np.zeros((2, 2)), on_bound)
+    assert noise.profiled_dof(rms, 0) == pytest.approx((5.0, 6.0 / 5.0))
+
+    J = np.vstack([[1.0, 0.0], np.column_stack([np.zeros(6), np.ones(6)])])
+    rows = np.array([0, *[1] * 6])
+    _, rms = noise.several_outputs([1, 6], J, rows, [0.1, 0.1], np.zeros(2, dtype=bool), 2)
+    assert not noise.profiled_dof(rms, 0)[0] > 0.0
+    assert noise.profiled_dof(rms, 1)[0] == pytest.approx(5.0)
+
+
+# --- A grid too coarse for the interval ----------------------------------------
+
+
+def test_a_grid_too_coarse_for_the_interval_says_which_range_to_use(chain):
+    """Four points a decade against an interval of 5 %: the warning's range holds the
+    interval, and following it gives the right one without a warning."""
+    k1, k2 = 0.1, 0.05
+    B = k1 / (k2 - k1) * (np.exp(-k1 * CHAIN_T) - np.exp(-k2 * CHAIN_T))
+    obs = np.column_stack([np.exp(-k1 * CHAIN_T), B]) + np.tile([[0.01], [-0.01]], (3, 2))[:5]
+
+    def profile(grid):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            prof = _chain_profile(chain, obs, ["k1", "k2"], ["A", "B"], grid=grid, sigma=0.01)
+        return prof, [str(w.message) for w in caught if "too coarse" in str(w.message)]
+
+    right, quiet = profile(np.linspace(0.09, 0.11, 21))
+    coarse, said = profile(np.geomspace(0.01, 1.0, 9))
+    assert not quiet and len(said) == 1
+    width = right.ci[1] - right.ci[0]
+    assert np.max(np.abs(np.subtract(coarse.ci, right.ci))) > 0.1 * width
+    for _ in range(2):  # the range is 40 times the interval, then 6 times
+        start, end = map(float, re.search(r"between (\S+) and (\S+)\.$", said[0]).groups())
+        assert start < right.ci[0] and right.ci[1] < end
+        finer, said = profile(np.linspace(start, end, 15))
+        if not said:
+            break
+    assert not said
+    assert finer.ci == pytest.approx(right.ci, abs=0.02 * width)
+
+
+def _beside_a_wall(offset):
+    """A profile that rises steeply above its minimum and in a nearly straight line below
+    it, on a grid of half-unit cells, with its bounds. Seven points lie below the
+    threshold."""
+
+    def rise(u):
+        return 1.92 * (np.exp(8.0 * u) - 1.0 - 8.0 * u) / 23.0
+
+    bounds = [brentq(lambda u: rise(u) - 1.92, *ends) for ends in ((-5.0, 0.0), (0.0, 1.0))]
+    grid = np.linspace(-3.5, 1.5, 11) + offset
+    fits = [SimpleNamespace(loss=rise(u)) for u in grid]
+    return grid, fits, bounds
+
+
+@pytest.mark.parametrize("side", [1, -1], ids=["wall above", "wall below"])
+def test_the_minimum_beside_a_steep_wall_is_not_put_below_the_profile(side, recwarn):
+    """The parabola through the lowest point and the one on the wall reached so far down
+    that the lower bound came out at -0.49; it is -3."""
+    grid, fits, (low, high) = _beside_a_wall(0.15)
+    prof = _profile_result("k", np.sort(side * grid), fits[::side], 1.92)
+    assert np.sum(prof.delta_loss < 1.92) == 7
+    flat, steep = [side * bound for bound in prof.ci[::side]]
+    assert flat == pytest.approx(low, abs=0.15) and steep == pytest.approx(high, abs=0.2)
+    assert not recwarn.list
+
+
+@pytest.mark.parametrize("offset", [0.0, 0.2, 0.5, 0.8])
+@pytest.mark.parametrize("skew", [-0.8, 0.0, 0.8])
+def test_three_points_below_the_threshold_place_the_interval(skew, offset):
+    """A skewed profile whose interval holds three grid points is off by at most 4 % of
+    its width, and draws no warning; with a third of the points, one does."""
+
+    def rise(u):  # 1.92 at u = 1 or nearby, steeper on one side
+        return 1.92 * u**2 if skew == 0.0 else 3.84 * (np.expm1(skew * u) - skew * u) / skew**2
+
+    low, high = brentq(lambda u: rise(u) - 1.92, -5.0, 0.0), brentq(lambda u: rise(u) - 1.92, 0.0, 5.0)
+    width = high - low
+    # The first of three points inside, a fraction of the way along its cell.
+    fine = low + width / 3.0 * (np.arange(-3, 7) + 0.1 + 0.8 * offset)
+    for grid, warns in ((fine, False), (fine[::3], True)):
+        fits = [SimpleNamespace(loss=rise(u)) for u in grid]
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            prof = _profile_result("k", grid, fits, 1.92)
+        assert len(caught) == warns
+        if not warns:
+            assert prof.ci == pytest.approx((low, high), abs=0.04 * width)
+
+
 def test_no_degrees_of_freedom_leave_the_interval_open(shared_decay_reactor):
     """Two points and two fitted quantities: a warning, an infinite threshold and no
     bound, and a chart without a threshold line."""
@@ -267,6 +488,26 @@ def test_no_degrees_of_freedom_leave_the_interval_open(shared_decay_reactor):
         )  # fmt: skip
     assert prof.delta == float("inf") and prof.ci == (None, None)
     assert len(profile_chart(K, prof.grid, prof.delta_loss, None).references) == 0
+
+
+def test_one_failed_grid_point_leaves_the_interval_as_it_was(shared_decay_reactor):
+    """A gap at the first of nine points, outside the interval: the threshold is
+    still that of the fits that worked, not the large-sample 1.92, and the best
+    value and both bounds are the same."""
+    prof = _profile(shared_decay_reactor, half=0.03, n=9)
+    assert prof.grid[1] < prof.ci[0]
+    fits = [None, *prof.fits[1:]]
+    delta = _threshold(None, "estimate", prof.grid, fits, None, K)
+    expected = pytest.approx(_one_output_threshold(7, 2))
+    assert prof.delta == expected and delta == expected
+    gap = _profile_result(K, prof.grid, fits, delta)
+    assert gap.mle == prof.mle and gap.ci == pytest.approx(prof.ci, rel=1e-9)
+
+
+def test_a_grid_out_of_order_is_refused(shared_decay_reactor):
+    """One step back among steps forward is enough: the bounds are read in order."""
+    with pytest.raises(ValueError, match="strictly ascending"):
+        _profile(shared_decay_reactor, grid=[0.08, 0.12, 0.1, 0.14])
 
 
 def test_a_profile_of_gaps_has_the_large_sample_threshold():

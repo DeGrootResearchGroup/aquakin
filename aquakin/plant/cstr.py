@@ -16,7 +16,7 @@ further species with ``kLa_gas = ratio * kLa_O2`` and a saturation of ~0
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
@@ -29,8 +29,14 @@ from aquakin.core.gases import (
     temperature_and_pH,
     volatile_concentration,
 )
-from aquakin.core.temperature import T_REF_20C, arrhenius_factor
-from aquakin.plant._constants import check_positive, grams_per_m3_factors
+from aquakin.core.temperature import T_REF_20C, arrhenius_factor, refuse_temperature_on_other_scale
+from aquakin.plant._constants import (
+    MOST_TRANSFER_FACTOR,
+    check_fraction,
+    check_not_negative,
+    check_positive,
+    grams_per_m3_factors,
+)
 from aquakin.plant.clock_defaults import day_default, day_value
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.derived import derived
@@ -306,6 +312,9 @@ class Aeration:
         check_transfer_corrections(self)
         if self.kla is not None and self.kla < 0.0:
             raise ValueError(f"Aeration kla must be >= 0, got {self.kla}.")
+        check_not_negative(
+            "Aeration", do_sat=self.do_sat, do_setpoint=self.do_setpoint, kla_min=self.kla_min
+        )
         kla_max = day_value(self, "kla_max")
         if not self.kla_min <= kla_max:
             raise ValueError(
@@ -362,6 +371,9 @@ def check_transfer_corrections(spec) -> None:
     for name in ("alpha", "beta", "pressure_factor"):
         if getattr(spec, name) < 0.0:
             raise ValueError(f"{what} {name} must be >= 0, got {getattr(spec, name)}.")
+    # A factor above 1 is unusual but real (a surfactant can speed the transfer).
+    check_fraction(what, MOST_TRANSFER_FACTOR, alpha=spec.alpha, beta=spec.beta)
+    refuse_temperature_on_other_scale(spec.ref_T, "kelvin", what=f"{what} ref_T")
     if spec.kla_theta <= 0.0:
         raise ValueError(f"{what} kla_theta must be > 0, got {spec.kla_theta}.")
 
@@ -903,6 +915,14 @@ class AerationUnit(FlowParameterized):
         """The ``Aeration`` the readers apply: the unit's ``aeration`` setting
         (``None`` for an unaerated tank)."""
         return self.aeration
+
+    def settings_at(self, values: Mapping[str, float]) -> dict[str, object]:
+        """The ``aeration`` parameters (``kla``, ``alpha``, ``beta``, ``do_sat``)
+        put in the tank's spec, with the unit's own settings."""
+        spec = self.aeration
+        inside = {k: v for k, v in values.items() if k in self._aeration_setpoints()}
+        aeration = {} if spec is None or not inside else {"aeration": replace(spec, **inside)}
+        return {**super().settings_at(values), **aeration}
 
     @property
     def _open_loop(self) -> bool:

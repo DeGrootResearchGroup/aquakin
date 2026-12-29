@@ -122,6 +122,32 @@ def test_design_summary_is_self_consistent():
     assert "Blower power" in dp.report() and "SOTE" in dp.report()
 
 
+def test_the_documented_defaults_size_a_tank():
+    """kLa 100 /d in 1000 m3 at 5 m, with every default written out: clean-water
+    saturation 9.09 g/m3, 6 %/m transfer, 0.279 kg O2 per m3 of air, no extra
+    head on 101.325 kPa, adiabatic (gamma 1.4) at 60 % wire-to-air. The report
+    carries the same numbers, the air flow also per minute."""
+    dp = design_summary(100.0, 1000.0, AerationSystem(depth=5.0))
+    airflow = 100.0 * 9.09 * 1000.0 / 1000.0 / (0.06 * 5.0 * 0.279)
+    ratio = (101.325 + 9.80665 * 5.0) / 101.325
+    power = airflow / 86400.0 * 101.325 / 0.6 * 3.5 * (ratio ** (0.4 / 1.4) - 1.0)
+    assert dp.sotr == pytest.approx(909.0, rel=1e-12)
+    assert dp.airflow == pytest.approx(airflow, rel=1e-12)
+    assert dp.power == pytest.approx(power, rel=1e-12)
+    report = " ".join(dp.report().split())
+    assert "SOTE 30.00 % SOTR 909.0 kg O2/d" in report
+    assert f"Air flow {airflow:.1f} m3/d ({airflow / 1440.0:.2f} m3/min)" in report
+    assert f"Discharge pressure 150.36 kPa Blower power {power:.2f} kW" in report
+
+
+def test_a_transfer_efficiency_of_one_is_allowed():
+    """The whole range is ``(0, 1]``: at 1 the air holds exactly the oxygen transferred."""
+    s = AerationSystem(depth=5.0, sote=1.0)
+    assert float(required_airflow(100.0, 1000.0, s)) == pytest.approx(909.0 / 0.279, rel=1e-12)
+    with pytest.raises(ValueError, match="effective SOTE must be in"):
+        AerationSystem(depth=5.0, sote=1.05)
+
+
 # --- validation -------------------------------------------------------------
 
 def test_validation():
@@ -135,6 +161,7 @@ def test_validation():
         AerationSystem(depth=5.0, sote=0.2, o2_per_air=0.0)
     with pytest.raises(ValueError, match="gamma must be > 1"):
         AerationSystem(depth=5.0, sote=0.2, gamma=1.0)
+    assert AerationSystem(depth=0.5).depth == 0.5  # shallow is allowed
 
 
 # --- AD ---------------------------------------------------------------------

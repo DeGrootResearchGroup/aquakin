@@ -14,6 +14,7 @@ from aquakin.core.gases import ModelGases
 from aquakin.core.hints import did_you_mean
 from aquakin.core.nodes import ASTNode, RateCallable
 from aquakin.core.parameter_set import ParameterSet
+from aquakin.core.plausibility import warn_implausible
 from aquakin.core.populations import Population
 from aquakin.core.positivity import limited_rates
 from aquakin.core.provenance import Source
@@ -382,6 +383,13 @@ class CompiledModel:
         >>> model.concentrations(SS=50.0)
         >>> model.concentrations({"SS": 50.0, "SNH": 25.0}, base="zero")
         """
+        vec = self._concentrations(overrides, base, kwargs)  # refuses a bad name first
+        warn_implausible(self, {**(overrides or {}), **kwargs}, "the concentrations")
+        return vec
+
+    def _concentrations(self, overrides, base, kwargs) -> jnp.ndarray:
+        """:meth:`concentrations` unchecked: a reagent's stock is legitimately
+        strong, and a feed is checked where it joins a plant."""
         if base == "defaults":
             vec = self.default_concentrations()
         elif base == "zero":

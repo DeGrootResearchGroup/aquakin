@@ -427,6 +427,14 @@ def zero_order_pair(zero_order_pair_model):
     return model, aquakin.BatchReactor(model, model.default_conditions())
 
 
+@pytest.fixture(scope="module")
+def two_rate_reactor():
+    """A batch reactor on ``A -> B`` at the rate ``(k1 + k2) [A]``, of which only the sum
+    is seen; read only."""
+    model = aquakin.load_model_from_file(FIXTURES / "two_rate_decay.yaml")
+    return aquakin.BatchReactor(model, model.default_conditions())
+
+
 @pytest.fixture
 def decay_reactor(simple_model):
     """A batch reactor on the A -> B model, new for each test (its compiled

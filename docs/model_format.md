@@ -139,8 +139,8 @@ constants are in `1/s` and 600 days for one in `1/d`. aquakin reads that unit
 from the parameter units and reports it as `model.time_unit` (`"s"`, `"min"`,
 `"h"` or `"d"`); `model.summary()` prints it. It is `None` when no rate constant
 declares a time unit, or when two of them disagree, which is almost always a
-mistake. Declare a unit on every rate constant, and write them all on
-the same time unit.
+mistake: solving a plant with such a model warns and names the two. Declare a
+unit on every rate constant, and write them all on the same time unit.
 
 **They let `check_units` find dimensional mistakes**, as described in
 [Checking units](#checking-units).
@@ -534,8 +534,8 @@ when iterating in a notebook.
 
 A stiff solve can step a nearly depleted species slightly below zero, where a
 Monod or ratio term gives a large, wrong rate and the solve can blow up. Two
-opt-in keys guard against it. Both leave the solution unchanged wherever every
-concentration is non-negative.
+opt-in keys guard against it. Where every concentration is non-negative the first
+changes nothing; the second changes rates only below its threshold.
 
 - `clip_negative_states: true` evaluates the rates (and a state-derived pH)
   with negative concentrations treated as zero. Transport and the reported

@@ -48,7 +48,7 @@ load-bearing and easy to get wrong.
   `DEFAULT_BIOFILM_DENSITY` (1e4 g COD/m³, the one such constant) when that is
   `None`, as saved specs store it. A given `biofilm_density` is in the model's
   units (the growing film divides by it raw); the default is in g/m³, so the
-  seed weighs each species by `grams_per_m3_factors` against it (#1643). A mature film holds its seed for the whole
+  seed weighs each species by `weights_in_grams` against it (#1643). A mature film holds its seed for the whole
   run, so seeding it at suspended-liquor concentrations silently understates
   removal.
 - **Steady state.** Do not run an IFAS plant to steady state with

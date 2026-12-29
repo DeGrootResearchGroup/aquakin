@@ -187,6 +187,31 @@ def test_fixed_total_fisher_matches_joint_hessian(two_pool, fixed_total_fit):
     assert np.isfinite(rep.std["ic[0].X:S"])
 
 
+@pytest.mark.parametrize("fixed_total", [True, False])
+def test_two_experiments_add_their_information(two_pool, fixed_total):
+    """Independent experiments add: the information of two, of different totals and
+    pools, is each one's alone in the rate's row and column and in the rows and
+    columns of its own three pools, with none between the pools of one and the
+    other's."""
+    _, reactor = two_pool
+    pools = FreeICConfig(["S", "X", "P"], fixed_total=fixed_total)
+    both = [
+        Experiment(jnp.asarray(C0), T_OBS, sigma=sigma, observed_species=["P"])
+        for C0, sigma in (([0.3, 0.7, 0.5], 0.01), ([1.5, 0.5, 0.2], 0.03))
+    ]
+    fim = aquakin.fisher_information(reactor, both, ["fast.kS"], free_ic=pools)
+    m = 2 if fixed_total else 3
+    assert len(fim.names) == 1 + 2 * m
+    expected = np.zeros((1 + 2 * m, 1 + 2 * m))
+    for e, experiment in enumerate(both):
+        at = np.r_[0, 1 + e * m : 1 + (e + 1) * m]
+        alone = aquakin.fisher_information(reactor, experiment, ["fast.kS"], free_ic=pools)
+        expected[np.ix_(at, at)] += alone.matrix
+        assert [fim.names[i] for i in at[1:]] == [n.replace("ic[0]", f"ic[{e}]") for n in alone.names[1:]]
+        assert [fim.values[fim.names[i]] for i in at] == pytest.approx(list(alone.values.values()))
+    np.testing.assert_allclose(fim.matrix, expected, rtol=1e-9, atol=1e-9 * expected.max())
+
+
 def test_fixed_total_multi_dataset_uses_each_total(two_pool):
     """Each dataset keeps its own total from its C0."""
     model, reactor = two_pool
@@ -208,6 +233,38 @@ def test_fixed_total_multi_dataset_uses_each_total(two_pool):
     assert r.ic_named[0]["S"] == pytest.approx(0.3, rel=1e-3)
     assert r.ic_named[1]["S"] == pytest.approx(1.0, rel=1e-3)
     assert r.ic_named[1]["S"] + r.ic_named[1]["X"] == pytest.approx(2.0, rel=1e-12)
+
+
+@pytest.mark.parametrize("fixed_total", [True, False])
+def test_each_datasets_pools_have_their_own_standard_deviation(two_pool, fixed_total):
+    """Two datasets of three pools: each pool's standard deviation comes from its
+    own dataset's coordinates. With a fixed total those are ``z_j = log(C_j /
+    C_S)``, and ``dC_i/dz_j = C_i (delta_ij - f_j)``; without one they are
+    ``log C_i``, and ``dC_i/dz_i = C_i``."""
+    _, reactor = two_pool
+    pools = ["S", "X", "P"]
+    truth = [np.array([0.3, 0.7, 0.5]), np.array([1.5, 0.5, 0.2])]
+    r = aquakin.calibrate(
+        reactor,
+        [jnp.full(3, C.sum() / 3.0) for C in truth],
+        [reactor.solve(jnp.asarray(C), t_span=(0.0, 20.0), t_eval=T_OBS).C_named("P") for C in truth],
+        **{**_COMMON, "t_obs": [T_OBS, T_OBS]},
+        free_ic=FreeICConfig(pools, fixed_total=fixed_total),
+        laplace=LaplaceConfig(method="gauss_newton", include_ic=True),
+    )
+    names = list(r.joint_names)
+    for k, C in enumerate(truth):
+        if fixed_total:
+            at = [names.index(f"ic[{k}].{s}:S") for s in pools[1:]]
+            slope = C[:, None] * (np.eye(3) - C / C.sum())[:, 1:]
+        else:
+            at = [names.index(f"ic[{k}].{s}") for s in pools]
+            slope = np.diag(C)
+        cov = slope @ np.asarray(r.joint_cov)[np.ix_(at, at)] @ slope.T
+        expected = dict(zip(pools, np.sqrt(np.diag(cov)), strict=True))
+        assert r.ic_named_std[k] == pytest.approx(expected, rel=5e-3)
+    # The datasets differ by far more than the tolerance above, so a mix-up shows.
+    assert r.ic_named_std[0]["S"] != pytest.approx(r.ic_named_std[1]["S"], rel=0.02)
 
 
 def test_per_species_bounds(two_pool):

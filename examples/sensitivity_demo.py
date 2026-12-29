@@ -5,7 +5,12 @@
 3. Calibrate selected rate constants via MAP with positive-log transforms.
 4. Compute the Laplace covariance and report per-parameter standard
    deviations in physical space (delta-method projection).
-5. Print parameter-ranked sensitivities from the same fit.
+5. Print parameter-ranked relative sensitivities from the same fit.
+
+Bromate alone does not determine all three rate constants. The fit reports a
+standard deviation many times the value of ``O3_BrO2_oxidation.k3``: bromite is
+oxidized as fast as it forms, so its rate leaves no trace in these data. A
+standard deviation like that is the result to look for before trusting a fit.
 """
 
 import jax.numpy as jnp
@@ -18,7 +23,7 @@ def main() -> None:
     rng = np.random.default_rng(0)
 
     model = aquakin.load_model("ozone_bromate")
-    # Per-species atol: OH lives in the 1e-12 M band.
+    # Per-species atol: OH is near 5e-14 M, far below the other species.
     atol = model.atol({"OH": 1e-20}, default=1e-12)
     conditions = aquakin.OperatingConditions(pH=7.5, OH_scavenging=5.0e4)
     reactor = aquakin.BatchReactor(model, conditions, settings=aquakin.SolverSettings(atol=atol))
@@ -68,7 +73,7 @@ def main() -> None:
     print(f"Optimiser iterations:      {result.n_iter}")
 
     print()
-    print("Sensitivity ranking at the MAP (|dBrO3-(t_end)/d_param|):")
+    print("Sensitivity ranking at the MAP (|d ln BrO3-(t_end) / d ln param|):")
     sens = aquakin.sensitivity(
         reactor,
         C0,

@@ -35,9 +35,9 @@ import aquakin
 from aquakin import SpatialConditions, TanksInSeries
 from aquakin.core.tolerance import default_atol
 from aquakin.integrate.fisher import Experiment
-from aquakin.plant import CSTRUnit, Plant
+from aquakin.plant import Plant
 from aquakin.plant.identifiability import plant_fisher_information
-from tests.helpers import load_model_file, model_files
+from tests.helpers import load_model_file, model_files, tank_class
 
 #: The decay model's rate constant and the tank's dilution rate Q/V (1/s).
 K, D = 0.1, 0.1
@@ -130,7 +130,7 @@ def one_cstr_plant(model):
     concentrations (no feed temperature, so the tank's conditions apply)."""
     plant = Plant("one_cstr", time_unit=model.time_unit)
     plant.add_unit(
-        CSTRUnit(
+        tank_class(model)(
             name="tank",
             model=model,
             volume=VOLUME,

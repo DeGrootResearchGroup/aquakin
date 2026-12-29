@@ -828,15 +828,44 @@ def test_a_model_without_comments_or_made_from_a_shipped_one_has_no_warning(bsm1
     ed, _, _ = bsm1
     ed.open_model("asm1")
     draft = _draft(ed)
-    draft["parameters"][0]["value"] = "5.0"
+    draft["parameters"][0]["description"] = "growth"
     ed.apply_model(draft)
     assert ed.state.model_dialog_new and ed.state.model_dialog_warning == ""
     ed.answer_model_dialog("save", "asm1_bsm1")
     draft = _draft(ed)  # now asm1_bsm1, a file written without comments
-    draft["parameters"][0]["value"] = "4.0"
+    draft["parameters"][0]["description"] = "growth rate"
     ed.apply_model(draft)
     assert not ed.state.model_dialog_open and ed.state.model_dialog_warning == ""
     assert ed.state.message.startswith("saved model asm1_bsm1")
+
+
+def test_editing_a_constant_the_flowsheets_set_gives_makes_it_the_flowsheets_own(bsm1):
+    """A new BSM1 project loads ``asm1`` with the benchmark's set; the edit goes on
+    top of it, and the tab then shows it as the flowsheet's own value (#1980)."""
+    ed, _, _ = bsm1
+    ed.open_model("asm1")
+    draft = _draft(ed)
+    muH = next(p for p in draft["parameters"] if p["name"] == "muH")
+    muH["value"] = "5.0"
+    ed.apply_model(draft)
+    assert ed.state.model_dialog_warning == ""
+    ed.answer_model_dialog("save", "asm1_bsm1")
+    assert ed.state.message.startswith("saved model asm1_bsm1")
+    assert ed.doc.model_parameters("asm1_bsm1") == {"muH": 5.0}
+    assert ed.state.model_own_values == {"muH": "5.0"}
+
+
+def test_a_unit_the_flowsheets_set_does_not_fit_is_refused_in_the_dialog(bsm1):
+    """The dialog says which value the plant could not load, and saving is refused (#2200)."""
+    ed, _, _ = bsm1
+    ed.open_model("asm1")
+    draft = _draft(ed)
+    next(p for p in draft["parameters"] if p["name"] == "KS")["units"] = "kg_COD/m3"
+    ed.apply_model(draft)
+    assert "parameter set 'bsm', and with it KS is 0.01 kg_COD/m3" in ed.state.model_dialog_error
+    ed.answer_model_dialog("save", "asm1_bsm1")
+    assert ed.state.model_dialog_open and "KS is 0.01" in ed.state.model_dialog_error
+    assert set(ed.doc.meta["models"]) == {"asm1"}
 
 
 # -- species -------------------------------------------------------------------

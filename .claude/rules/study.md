@@ -84,7 +84,8 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   wrapped by `_on_plant`, which builds the plant), its required fields in `_REQUIRED`
   (`simulate`'s are `()`; `_check_kind` refuses one that saves nothing), its
   form entry in `form._KINDS`, its result reader in `form._READERS`, its charts in
-  `charts.CHARTED` (drawn here, shown by the editor as SVG; `_none` for a kind of tables),
+  `charts.CHARTED` (drawn here, shown by the editor as SVG; `_none` for a kind of tables; a chart
+  spec holds every saved row, since its maximum and counts are stated from it: only a renderer thins),
   and its view in `aquakin_ui/results.py` (`ANALYSIS_VIEWS`, or the editor's own for
   `SIMULATE`), and its fields in `common.KIND_FIELDS` / `REACTOR_KIND_FIELDS`: `_check_kind` refuses another kind's setting not at its default (#1485). `tests/unit/test_study_kinds.py` and `tests/ui/test_protocol.py` pin that each registry holds exactly `KINDS`. Never
   dispatch on a kind with an if / elif whose last branch assumes one: an unknown
@@ -114,7 +115,7 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
     `posterior.yaml` (per parameter optimum, mean, std, quantiles, R-hat, ESS).
   - `evaluate`: `simulation` (a simulate study's name), `window`, `limits`, `costs`, and
     the other `EvaluationSettings` fields by name (its default when unset); `evaluation.yaml`
-    (`PlantEvaluation.as_dict` but its limits, with each figure's unit) and
+    (`PlantEvaluation.as_dict` but its limits, with each figure's unit and `cost.prices`, which older results lack) and
     `compliance.csv` (one row per limit).
   - `design` (reactor only): `design.yaml`, the optimized experiments as an `experiments:` list
     (owner's decision on #933: it pastes into a fisher or calibrate study), the criterion and

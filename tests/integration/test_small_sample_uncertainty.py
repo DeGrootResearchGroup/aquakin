@@ -217,6 +217,24 @@ def test_identifiability_agrees_with_the_fit(shared_decay_reactor, method):
     assert 4.0 < fit.degrees_of_freedom[K] < 10.0
 
 
+def test_the_finite_difference_std_is_corrected_with_a_prior_too(shared_decay_reactor):
+    """A prior on the initial pool about as tight as the data, so between one and
+    two of the six degrees of freedom are spent and the correction is 10 to 20 %
+    of the rate's standard deviation: the finite-difference route, which has no
+    part of its Hessian per output, gives the Gauss-Newton route's figure to the
+    few percent of the model's own curvature."""
+    pool = FreeICConfig(["A"], bounds=(0.1, 10.0), prior_log_std=0.02)
+    fd, gn = (
+        _fit(shared_decay_reactor, free_ic=pool, laplace=LaplaceConfig(method=m, include_ic=True))
+        for m in ("fd", "gauss_newton")
+    )
+    spent = 6.0 - gn._noise_information.output_dof[0]
+    assert 1.2 < spent < 1.8
+    assert np.sqrt(gn._noise_information.variance_ratio([6])[0]) > 1.1
+    assert fd.degrees_of_freedom[K] == pytest.approx(gn.degrees_of_freedom[K], rel=1e-3)
+    assert fd.params_named_std[K] == pytest.approx(gn.params_named_std[K], rel=0.05)
+
+
 def test_a_parameter_on_a_bound_is_not_counted(shared_decay_reactor):
     """Held on its bound the rate followed no noise, so only the pool uses up a
     degree of freedom."""
@@ -366,3 +384,18 @@ def test_design_on_an_undetermined_fit_warns(shared_decay_reactor, one_point):
     design = aquakin.Experiment(shared_decay_reactor.model.default_concentrations(), T_OBS, sigma=0.02)
     with pytest.warns(UserWarning, match=r"buzzi_ferraris' holds \['A_to_B.k'\]"):
         aquakin.rank_discrimination(pair, pair, [design])
+
+
+def test_a_combination_the_data_do_not_see_costs_no_degree_of_freedom():
+    """A linear fit of 10 observations whose third column is the sum of the first
+    two: the residual has ``N - rank(X) = 8`` degrees of freedom, not ``N - 3``,
+    and a further coefficient held on its bound leaves it at 8."""
+    rng = np.random.default_rng(3)
+    X = rng.normal(size=(10, 2))
+    X = np.column_stack([X, X.sum(axis=1)])
+    H = X.T @ X
+    free = noise.one_output(10.0, H, np.array([False, False, False]), 3)
+    assert free.output_dof == pytest.approx([10 - np.linalg.matrix_rank(X)], abs=1e-12)
+    X = np.column_stack([rng.normal(size=10), X])
+    held = noise.one_output(10.0, X.T @ X, np.array([True, False, False, False]), 4)
+    assert held.output_dof == pytest.approx([10 - np.linalg.matrix_rank(X[:, 1:])], abs=1e-12)

@@ -6,7 +6,9 @@ carbon-footprint / cost trade-off study actually reports:
 - a **carbon footprint** (``carbon_footprint``): the plant's CO2-equivalent
   emission rate -- indirect energy CO2e (aeration + pumping + mixing at a grid
   carbon intensity), the digester methane fugitive emission, the avoided-emission
-  biogas credit, and the direct N2O (``direct_n2o_emission`` -- 0 here because
+  biogas credit (0 here: it needs the energy recovered from the biogas, which this
+  plant does not state, while the cost below does count the biogas's value), and
+  the direct N2O (``direct_n2o_emission`` -- 0 here because
   the standard BSM2 plant runs ASM1, which does not resolve nitrous oxide; an
   N2O-capable activated-sludge model gives a non-zero term);
 - a monetised **operating cost** (``operating_cost``): energy / carbon / sludge
@@ -60,7 +62,7 @@ def _scenario(do_control, asm1, adm1, params):
     )
     oc = aquakin.operating_cost(
         energy_kwh_per_d=ev.total_energy(), carbon_kg_cod_per_d=ev.carbon_mass,
-        sludge_kg_tss_per_d=ev.sludge_production,
+        sludge_kg_tss_per_d=ev.sludge_production - ev.sludge_storage_change,
         methane_kg_per_d=ev.methane_production, factors=COST,
         co2e_per_d=fp.total_co2e,
     )

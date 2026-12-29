@@ -44,7 +44,7 @@ Checklist still governs). How to keep these files useful is in
 | `.claude/rules/core-precipitation.md` | `core/precipitation*.py`, `core/ion_pairs.py`, `core/mineral_seeds.py` | mineral precipitation, ion pairs |
 | `.claude/rules/integration.md` | `aquakin/integrate/**` | solvers, splitting, events, solve caching |
 | `.claude/rules/integration-calibrate.md` | calibration, Fisher, profile and design modules | `calibrate()` and what `Plant.calibrate` shares |
-| `.claude/rules/integration-uncertainty.md` | `integrate/calibration/noise.py`, `laplace.py`, `result.py`, `saved.py`, `integrate/profile.py` | corrected standard deviations, degrees of freedom, profile thresholds |
+| `.claude/rules/integration-uncertainty.md` | `integrate/calibration/noise.py`, `laplace.py`, `result.py`, `saved.py`, `driver.py`, `response.py`, `integrate/profile.py` | corrected standard deviations, degrees of freedom, profile thresholds, a fit nothing responds to |
 | `.claude/rules/integration-sampling.md` | `integrate/calibration/sampling.py`, `plant/posterior.py` | `sample_posterior` |
 | `.claude/rules/integration-differentiation.md` | adjoint, sensitivity and solver-config modules | differentiating stiff models |
 | `.claude/rules/integration-transport.md` | `integrate/finite_volume.py`, `dispersed_flow.py`, `banded.py` | 1-D finite volumes, advection |
@@ -52,6 +52,7 @@ Checklist still governs). How to keep these files useful is in
 | `.claude/rules/schema-parameter-sets.md` | `models/parameter_sets/**`, `schema/parameter_sets.py`, `core/parameter_set.py` | published parameter sets |
 | `.claude/rules/plant.md` | `aquakin/plant/**` | the `Unit` contract, wiring, shared helpers |
 | `.claude/rules/plant-solve.md` | plant solve, recycle and cache modules | coloured Jacobian, solve caches, recycle |
+| `.claude/rules/plant-edits.md` | `plant/plant.py`, `compiled.py`, `solved_plant.py`, `solve_cache.py`, `derived.py` | editing a plant, compiled plants, solutions' copies |
 | `.claude/rules/plant-analysis.md` | `plant/calibrate.py`, `identifiability.py`, `measures.py`, `sensitivity.py` | plant calibration, sensor ranking |
 | `.claude/rules/plant-audits.md` | `plant/units_check.py`, `balance.py`, `metrics.py` | unit and mass-balance audits |
 | `.claude/rules/plant-ifas.md` | `plant/ifas.py`, `integrate/biofilm*.py` | the IFAS / MBBR unit |

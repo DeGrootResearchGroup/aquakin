@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 
 from aquakin.core.phases import particulate_species
-from aquakin.plant._constants import check_positive
+from aquakin.plant._constants import check_not_negative, check_positive
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.cstr import Aeration, AerationUnit
 from aquakin.plant.derived import derived
@@ -134,6 +134,15 @@ class MBRUnit(
 
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
+        check_positive(self.name, "membrane_area", self.membrane_area)
+        check_not_negative(
+            self.name,
+            fouling_rate=self.fouling_rate,
+            fouling_relax=self.fouling_relax,
+            initial_fouling=self.initial_fouling,
+            membrane_resistance=self.membrane_resistance,
+            tmp_viscosity=self.tmp_viscosity,
+        )
         if not (0.0 <= self.rejection <= 1.0):
             raise ValueError(
                 f"MBRUnit '{self.name}' rejection must be in [0, 1], got {self.rejection}."

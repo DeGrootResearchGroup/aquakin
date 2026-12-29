@@ -26,6 +26,7 @@ import jax.numpy as jnp
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.time_expr import CONSTANTS
+from aquakin.plant._constants import check_not_negative
 from aquakin.plant.control_law import (
     CHANNELS,
     ControlLaw,
@@ -209,6 +210,8 @@ class PIController(DeclaredStateUnit, FlowParameterized):
                     f"({', '.join(CHANNELS)}).{hint}"
                 )
             law = compile_law(text, {}, self.model, what=what)
+        if self.measured_signal is None:  # what a stream holds, unlike any signal, is not negative
+            check_not_negative(what, setpoint=self.setpoint)
         if self.Ti <= 0.0:
             raise ValueError(f"PIController '{self.name}': Ti must be > 0.")
         if not self.out_min <= self.out_max:
@@ -495,6 +498,16 @@ class ExpressionController(StatelessUnit, FlowParameterized):
             The switch times on the plant's clock, unsorted, shape ``(n,)``.
         """
         return self._law.switch_times(self._constant_values(params_unit))
+
+    def setpoint_repeating_switches(self, params_unit) -> jnp.ndarray:
+        """The switches that repeat (:func:`~aquakin.core.time_expr.clock_switches`),
+        on the plant's clock: rows of a time and a period, shape ``(n, 2)``."""
+        return self._law.repeating_switches(self._constant_values(params_unit))
+
+    def unlocated_switches(self) -> list[str]:
+        """The law, when a call of the clock in it switches at a time a solve cannot
+        find (:class:`~aquakin.plant.units.UnlocatedSwitchUnit`)."""
+        return [self.law] if self._law.unlocated_switches else []
 
     def switch_constants(self) -> frozenset[str]:
         """The law's named constants that set when it switches

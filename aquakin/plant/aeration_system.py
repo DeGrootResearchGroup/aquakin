@@ -44,7 +44,13 @@ from dataclasses import dataclass
 
 import jax.numpy as jnp
 
-from aquakin.plant._constants import HOURS_PER_DAY, MINUTES_PER_DAY, SECONDS_PER_DAY, per_day
+from aquakin.plant._constants import (
+    HOURS_PER_DAY,
+    MINUTES_PER_DAY,
+    SECONDS_PER_DAY,
+    check_fraction,
+    per_day,
+)
 from aquakin.plant.metrics import time_average
 
 # Standard physical constants (SI).
@@ -122,6 +128,7 @@ class AerationSystem:
         for name in ("o2_per_air", "blower_efficiency", "standard_do_sat"):
             if getattr(self, name) <= 0.0:
                 raise ValueError(f"AerationSystem {name} must be > 0, got {getattr(self, name)}.")
+        check_fraction("AerationSystem", blower_efficiency=self.blower_efficiency)
         if self.gamma <= 1.0:
             raise ValueError(f"AerationSystem gamma must be > 1, got {self.gamma}.")
 

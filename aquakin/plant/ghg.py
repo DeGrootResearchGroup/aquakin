@@ -144,8 +144,9 @@ class CarbonFootprint:
 
     Attributes
     ----------
-    direct_n2o : float
-        Direct N₂O emission (kg N₂O-N/d) stripped from the aerated reactors.
+    direct_n2o : float or None
+        Direct N₂O emission (kg N₂O-N/d) stripped from the aerated reactors,
+        ``None`` when it is not counted.
     energy_kwh : float
         Total electricity draw (kWh/d) attributed to the footprint
         (aeration + pumping + mixing).
@@ -160,36 +161,38 @@ class CarbonFootprint:
         The GWPs used.
     direct_n2o_co2e, energy_co2e, ch4_fugitive_co2e, biogas_credit_co2e : float
         The CO₂e contributions (kg CO₂e/d); ``biogas_credit_co2e`` is the avoided
-        emission (subtracted from the total).
+        emission (subtracted from the total), and ``direct_n2o_co2e`` is ``None``
+        when the N₂O is not counted.
     total_co2e : float
         Net carbon footprint (kg CO₂e/d).
+    n2o_reason : str
+        Why the N₂O is not counted, printed after "not counted"; empty when it is
+        counted, or when no reason is given.
     """
 
-    direct_n2o: float
+    direct_n2o: float | None
     energy_kwh: float
     ch4_fugitive: float
     biogas_recovered_kwh: float
     grid_factor: float
     gwp_n2o: float
     gwp_ch4: float
-    direct_n2o_co2e: float
+    direct_n2o_co2e: float | None
     energy_co2e: float
     ch4_fugitive_co2e: float
     biogas_credit_co2e: float
     total_co2e: float
-    note: str = (
-        "GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). "
-        "Direct N2O is stripped from the aerated reactors; energy CO2e uses the "
-        "supplied grid carbon intensity; the biogas credit is the avoided grid "
-        "emission of the recovered biogas energy. Defaults are representative -- "
-        "override the GWPs / grid factor for a specific standard or grid."
-    )
+    note: str = ""
+    n2o_reason: str = ""
 
     def kpis(self) -> dict:
-        """Headline GHG KPIs (kg CO₂e/d unless noted) for a comparison table."""
+        """Headline GHG KPIs (kg CO₂e/d unless noted) for a comparison table.
+        Direct N₂O that is not counted is left out."""
+        n2o = self.direct_n2o_co2e
+        counted = {} if n2o is None else {"N2O direct (kgCO2e/d)": n2o}
         return {
             "GHG total (kgCO2e/d)": self.total_co2e,
-            "N2O direct (kgCO2e/d)": self.direct_n2o_co2e,
+            **counted,
             "Energy (kgCO2e/d)": self.energy_co2e,
             "CH4 fugitive (kgCO2e/d)": self.ch4_fugitive_co2e,
             "Biogas credit (kgCO2e/d)": -self.biogas_credit_co2e,
@@ -212,6 +215,10 @@ class CarbonFootprint:
             f"  {'source':<{width}}  {'amount':>12}  {'unit':<9}  {'kg CO2e/d':>12}",
         ]
         for lbl, val, unit, co2e in terms:
+            if val is None or co2e is None:
+                why = f": {self.n2o_reason}" if self.n2o_reason else ""
+                lines.append(f"  {lbl:<{width}}  not counted{why}  ({unit})")
+                continue
             lines.append(f"  {lbl:<{width}}  {val:12.3f}  {unit:<9}  {co2e:12.1f}")
         lines.append("")
         lines += textwrap.wrap(
@@ -223,11 +230,23 @@ class CarbonFootprint:
         return self.report()
 
 
+def _footprint_note(gwp_n2o: float, gwp_ch4: float) -> str:
+    """What the footprint counts, with the warming potentials it was worked out at."""
+    ar6 = "IPCC AR6 GWPs" if (gwp_n2o, gwp_ch4) == (GWP_N2O, GWP_CH4) else "GWPs as given"
+    return (
+        f"GHG footprint as CO2e/d ({ar6}: N2O {gwp_n2o:g}, biogenic CH4 {gwp_ch4:g}). "
+        "Direct N2O is stripped from the aerated reactors; energy CO2e uses the "
+        "supplied grid carbon intensity; the biogas credit is the avoided grid "
+        "emission of the recovered biogas energy. Defaults are representative -- "
+        "override the GWPs / grid factor for a specific standard or grid."
+    )
+
+
 def carbon_footprint(
     energy_kwh_per_d: float,
     *,
     grid_factor: float = DEFAULT_GRID_FACTOR,
-    n2o_emission: float = 0.0,
+    n2o_emission: float | None = 0.0,
     methane_production: float = 0.0,
     ch4_fugitive_fraction: float = 0.0,
     biogas_recovered_kwh: float = 0.0,
@@ -243,9 +262,10 @@ def carbon_footprint(
         :class:`~aquakin.plant.bsm.BSM2Evaluation`.
     grid_factor : float
         Grid carbon intensity (kg CO₂e/kWh).
-    n2o_emission : float
+    n2o_emission : float or None
         Direct N₂O emission as an **N₂O-N** mass flow (kg N/d), e.g. from
-        :func:`aquakin.plant.bsm.direct_n2o_emission`.
+        :func:`aquakin.plant.bsm.direct_n2o_emission`. ``None`` when it is not
+        known: the footprint says "not counted" and its total leaves it out.
     methane_production : float
         Digester methane production (kg CH₄/d).
     ch4_fugitive_fraction : float
@@ -264,13 +284,13 @@ def carbon_footprint(
     CarbonFootprint
     """
     ch4_fugitive = float(ch4_fugitive_fraction) * float(methane_production)
-    direct_n2o_co2e = n2o_n_to_co2e(n2o_emission, gwp_n2o)
+    direct_n2o_co2e = None if n2o_emission is None else n2o_n_to_co2e(n2o_emission, gwp_n2o)
     energy_co2e = co2e_from_energy(energy_kwh_per_d, grid_factor)
     ch4_fugitive_co2e = methane_to_co2e(ch4_fugitive, gwp_ch4)
     biogas_credit_co2e = co2e_from_energy(biogas_recovered_kwh, grid_factor)
-    total = direct_n2o_co2e + energy_co2e + ch4_fugitive_co2e - biogas_credit_co2e
+    total = (direct_n2o_co2e or 0.0) + energy_co2e + ch4_fugitive_co2e - biogas_credit_co2e
     return CarbonFootprint(
-        direct_n2o=float(n2o_emission),
+        direct_n2o=None if n2o_emission is None else float(n2o_emission),
         energy_kwh=float(energy_kwh_per_d),
         ch4_fugitive=ch4_fugitive,
         biogas_recovered_kwh=float(biogas_recovered_kwh),
@@ -282,4 +302,5 @@ def carbon_footprint(
         ch4_fugitive_co2e=ch4_fugitive_co2e,
         biogas_credit_co2e=biogas_credit_co2e,
         total_co2e=total,
+        note=_footprint_note(float(gwp_n2o), float(gwp_ch4)),
     )

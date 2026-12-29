@@ -41,6 +41,7 @@ from aquakin.plant._constants import (
     ASM1_SETTLING_SPECIES,
     EPS_Q,
     MINUTES_PER_DAY,
+    check_not_negative,
     check_positive,
     species_mask,
 )
@@ -127,6 +128,12 @@ class PrimaryClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit):
             raise ValueError(
                 f"PrimaryClarifier '{self.name}': f_PS must be in (0, 1); got {self.f_PS}"
             )
+        check_not_negative(
+            self.name,
+            f_corr=self.f_corr,
+            f_X=self.f_X,
+            initial_flow=self.initial_flow,
+        )
         if self.t_m < 0.0:
             raise ValueError(f"PrimaryClarifier '{self.name}': t_m must be >= 0; got {self.t_m}")
         if self.t_m > 0.0 and self.initial_flow is None:

@@ -1509,3 +1509,66 @@ def test_check_reports_wiring_that_bypassed_connect(simple_model):
     assert not check.ok
     assert check.wiring_errors == ["input port 't1.in' is fed by 2 streams", "output port 't1.out' feeds 2 units"]
     assert "wiring (error): output port 't1.out' feeds 2 units" in check.summary()
+
+
+def _fed_twice(model):
+    """Two feeds, of which a solve let only the last arrive."""
+    p = Plant("x", time_unit="s")
+    p.add_unit(_tank("t1", model))
+    p.add_influent("f1", constant_feed(model, Q=1.0), to="t1.in")
+    p.add_influent("f2", constant_feed(model, Q=3.0))
+    p.connections.append(dataclasses.replace(p.connections[0], from_port="f2"))
+    return p, "input port 't1.in' is fed by 2 streams"
+
+
+def _used_twice(model):
+    """An outlet whose whole flow a solve sent to each of two tanks."""
+    p = Plant("x", time_unit="s")
+    for name in ("t1", "t2", "t3"):
+        p.add_unit(_tank(name, model))
+    p.add_influent("f1", constant_feed(model), to="t1.in")
+    p.connect("t1", "t2.in")
+    p.connections.append(dataclasses.replace(p.connections[-1], to_unit="t3"))
+    return p, "output port 't1.out' feeds 2 units"
+
+
+_RUNS = {
+    "check": lambda p: p.check(raise_on_error=True),
+    "solve": lambda p: p.solve((0.0, 1.0)),
+    "steady state": lambda p: p.steady_state(),
+    "compiled": lambda p: p.compile().solve((0.0, 1.0)),
+    "streams": lambda p: p.outputs_at(0.0, p.initial_state()),
+    "derivative": lambda p: p.derivative(p.initial_state()),
+    "sensitivity": lambda p: p.solve_sensitivity(
+        p.default_parameters(), p.parameter_names()[:1], t_span=(0.0, 1.0), t_eval=jnp.array([1.0])
+    ),
+    "calibration": lambda p: p.calibrate(
+        jnp.ones((1, 1)), jnp.array([1.0]), p.parameter_names()[:1], target="t1", observed_channels=["A"]
+    ),
+}
+
+
+@pytest.mark.parametrize("run", _RUNS)
+@pytest.mark.parametrize("fault", [_fed_twice, _used_twice])
+def test_a_port_fed_twice_or_an_outlet_used_twice_is_refused(simple_model, fault, run):
+    p, message = fault(simple_model)
+    with pytest.raises(aquakin.WiringError, match=message):
+        _RUNS[run](p)
+
+
+def test_an_edit_of_the_connections_that_keeps_one_stream_per_port_runs(simple_model):
+    """A connection moved in the list to another port, several feeds
+    on a tank's own ports, and a recycle through a splitter."""
+    p = Plant("x", time_unit="s")
+    p.add_unit(_tank("t1", simple_model, ("in", "b", "back")))
+    p.add_unit(_tank("t2", simple_model))
+    p.add_unit(RatioSplitter("split", simple_model, {"on": 0.5, "back": 0.5}))
+    p.add_influent("f1", constant_feed(simple_model, Q=1.0), to="t1.in")
+    p.add_influent("f2", constant_feed(simple_model, Q=3.0))
+    p.connections.append(dataclasses.replace(p.connections[0], from_port="f2", to_port="b"))
+    p.connect("t1", "split")
+    p.connect("split.back", "t1.back")
+    p.connect("split.on", "t2")
+    p.check(raise_on_error=True)
+    sol = p.solve((0.0, 20.0))
+    assert float(p.stream(sol, "t2.out").Q[-1]) == pytest.approx(4.0, rel=1e-9)

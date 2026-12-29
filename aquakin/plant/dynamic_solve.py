@@ -32,6 +32,7 @@ from aquakin.integrate._common import (
     IntegratorConfig,
     concrete_settings_key,
     friendly_solve_errors,
+    native_time_factor,
     to_native_time,
 )
 from aquakin.integrate._config import (
@@ -68,8 +69,11 @@ from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_dif
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.boundary_flux import BoundaryFlux, FluxLayout, flux_integrand, flux_layout
 from aquakin.plant.collapse import collapse_diagnoser
+from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.flow_setpoint import influent_with_parameters
 from aquakin.plant.influent import (
+    InfluentExpression,
+    pattern_errors,
     warn_if_outside_records,
 )
 from aquakin.plant.input_times import sampled_rhs
@@ -77,12 +81,13 @@ from aquakin.plant.mineral_check import check_plant_minerals
 from aquakin.plant.results import (
     PlantSolution,
 )
-from aquakin.plant.solved_plant import solved_copy
+from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.units import (
     CycleEventSource,
     InletFlowCheckedUnit,
     VolumeScheduledUnit,
 )
+from aquakin.plant.wiring import refuse_miswired
 
 
 def inlet_flow_errors(self, t0: float, t1: float, params) -> list[ValueError]:
@@ -95,6 +100,9 @@ def inlet_flow_errors(self, t0: float, t1: float, params) -> list[ValueError]:
     and :meth:`Plant.check` (which reports them all) run, so the two agree.
     """
     errors = []
+    for name, influent in self.influents.items():
+        if isinstance(influent, InfluentExpression):
+            errors += pattern_errors(name, influent_with_parameters(self, name, params), t0, t1)
     for name, unit in self.units.items():
         if isinstance(unit, InletFlowCheckedUnit):
             try:
@@ -188,13 +196,19 @@ def check_inlet_schedules(self, t_span) -> list[str]:
 
     Runs :func:`inlet_flow_errors` from the plant's default parameters over
     ``t_span``, or over one cycle of the
-    longest inlet schedule from ``t = 0`` when ``t_span`` is ``None``. Empty
-    for a plant with no :class:`~aquakin.plant.units.InletFlowCheckedUnit`.
+    longest inlet schedule from ``t = 0`` (a day, for a plant with none) when
+    ``t_span`` is ``None``. Empty for a plant with neither an
+    :class:`~aquakin.plant.units.InletFlowCheckedUnit` nor an influent written as
+    expressions.
     """
     checked = [u for u in self.units.values() if isinstance(u, InletFlowCheckedUnit)]
-    if not checked:
+    if checked:
+        t0, t1 = _check_span(self, t_span, checked)
+    elif any(isinstance(s, InfluentExpression) for s in self.influents.values()):
+        day = (native_time_factor(self.time_unit, "d") or 1.0) if self.time_unit else 1.0
+        t0, t1 = (0.0, float(day)) if t_span is None else t_span
+    else:
         return []
-    t0, t1 = _check_span(self, t_span, checked)
     self._build_state_layout()  # puts the influents on the plant's clock, as a solve does
     self._build_parameter_layout()
     errors = inlet_flow_errors(self, t0, t1, self.default_parameters())
@@ -244,6 +258,24 @@ def _auto_colored(n_states, min_states):
         ``"colored"`` when ``n_states >= min_states``, else ``"dense"``.
     """
     return "colored" if wants_colored_jacobian("auto", n_states, min_states) else "dense"
+
+
+def colored_jacobian_decision(self):
+    """Report the auto coloured-Jacobian decision (the forward solve and the
+    stable-adjoint backward):
+    ``("colored" | "dense", n_states)``, or ``None`` while the state layout
+    cannot be built (a wiring, name or units error, each a ``ValueError``
+    or ``KeyError``; any other error propagates).
+
+    Deterministic from the plant size (:attr:`_COLORED_MIN_STATES`):
+    both are auto-enabled iff the plant has at least that many states. (With ``colored_jacobian=True``/``False`` the choice is forced and
+    this size gate does not apply.)
+    """
+    try:
+        n = int(self.initial_state().shape[0])
+    except (ValueError, KeyError):
+        return None
+    return (_auto_colored(n, self._COLORED_MIN_STATES), n)
 
 
 def _solve_initial_state(self, y0):
@@ -300,7 +332,12 @@ def check_start_finite(self, params, y0, *, state_label: str = "y0") -> None:
     ------
     ValueError
         If either vector holds a non-finite entry.
+    WiringError
+        If a port is fed twice, an outlet used twice, or a model assigned to a
+        unit no longer fits a connection
+        (:func:`~aquakin.plant.wiring.refuse_miswired`).
     """
+    refuse_miswired(self)
     _check_finite_entries(
         state_label,
         y0,
@@ -387,6 +424,7 @@ def _window_events(self, events, t0, t1, time_factor, params):
         events = events_to_native_time(events, time_factor)
     _check_inlet_flows(self, t0, t1, params)
     warn_if_outside_records(self.influents, t0, t1, self.time_unit)
+    warn_far_from_design_flow(self, t0, t1)
     unit_events: list[Event] = []
     for unit in self.units.values():
         if isinstance(unit, CycleEventSource):
@@ -837,6 +875,7 @@ def _run_one_time_guards(self, t0, params, y0):
     limitation -- see issue #255.)
     """
     if not any(is_traced(v) for v in (params, y0)):
+        check_solve_start(self, params)
         self._recycle._refuse_closed_loops(jnp.asarray(t0), params, self._split_state(y0))
         if not self._flow_affinity_checked:
             self._flow_affinity_checked = True
@@ -884,7 +923,7 @@ def _finalize_solution(self, ts, ys, *, params, time_factor, time_unit, events_l
     return PlantSolution(
         t=ts,
         state=ys,
-        plant=solved_copy(self),
+        plant=self._solution_plant(),
         events_log=events_log,
         _requested_time_unit=time_unit,
         params=params,

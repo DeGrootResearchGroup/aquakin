@@ -21,21 +21,26 @@ if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
 
 
-def reactor_conditions(model: CompiledModel) -> dict[str, float]:
+def reactor_conditions(
+    model: CompiledModel, *, at_reference: bool | None = None
+) -> dict[str, float]:
     """The scalar ``conditions=`` dict for the activated-sludge reactors.
 
     Each condition the model requires, set to the model's declared default via the
     public :meth:`~aquakin.core.model.CompiledModel.condition_defaults` accessor
     (so the builders do not reach into the private ``_condition_defaults``).
 
-    A model loaded with a published parameter set runs at the temperature its
-    rate constants are referenced to, when they share one: a benchmark set
-    published for 15 °C then gives the benchmark's rates, not those rates
-    carried to the model's default 20 °C.
+    With ``at_reference`` the temperature is the one the model's rate constants
+    are referenced to, when they share one: a benchmark set published for 15 °C
+    then gives the benchmark's rates, not those rates carried to the model's
+    default 20 °C. By default that holds for a model loaded with a published
+    parameter set.
     """
+    if at_reference is None:
+        at_reference = model.parameter_set is not None
     defaults = model.condition_defaults()
     conditions = {name: defaults[name] for name in model.conditions_required}
-    if model.parameter_set is not None and "T" in conditions:
+    if at_reference and "T" in conditions:
         references = {ref_T for _, _, ref_T, name in model.temperature_corrections if name == "T"}
         if len(references) == 1:
             conditions["T"] = float(references.pop())

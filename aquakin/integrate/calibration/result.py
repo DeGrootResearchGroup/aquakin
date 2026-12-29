@@ -191,7 +191,8 @@ class CalibrationResult:
         ``0.5*||residual||^2`` drops. It is therefore not ``-log_likelihood``;
         use ``log_likelihood`` for model comparison.
     converged : bool
-        Whether SciPy declared convergence.
+        Whether SciPy declared convergence; ``False`` for a fit whose observations
+        respond to nothing it fits, which SciPy stops at once.
     message : str
         Optimiser status message.
     n_iter : int
