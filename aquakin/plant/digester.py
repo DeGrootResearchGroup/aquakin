@@ -212,17 +212,32 @@ class ADM1DigesterUnit(
         )
 
     def operating_pH(self, state: jnp.ndarray, params: jnp.ndarray) -> jnp.ndarray:
-        """The digester's instantaneous, state-derived pH.
+        """The digester's instantaneous, state-derived pH, at its own temperature.
 
         Read from the charge-balance speciation the model already solves each
-        step. The ASM<->ADM interfaces use it because BSM2 evaluates
-        their inorganic-carbon charge balance at the digester pH. Falls back to
-        the static ``pH`` condition if the model declares no speciation.
+        step. Falls back to the static ``pH`` condition if the model declares no
+        speciation.
         """
+        return self._liquid_pH(state, params, self._static_conditions(params))
+
+    def pH_at(self, state: jnp.ndarray, params: jnp.ndarray, T) -> jnp.ndarray:
+        """The pH the digester's liquid would have at the temperature ``T`` (K).
+
+        The ASM<->ADM interfaces read it at their own ``T_op``, because BSM2
+        evaluates their charge balance at the digester's pH, and that balance
+        holds only with constants at the temperature the pH was taken at.
+        """
+        conditions = self._static_conditions(params)
+        if "T" in conditions:
+            conditions = {**conditions, "T": jnp.reshape(self._model_T(T), (1,))}
+        return self._liquid_pH(state, params, conditions)
+
+    def _liquid_pH(self, state, params, conditions) -> jnp.ndarray:
+        """The pH of the liquid ``state`` from the model's speciation at ``conditions``."""
         fn = self.model.derived_condition_fn
         if fn is None:
             return jnp.reshape(self._condition_arrays["pH"], ())
-        return fn(state, params, self._static_conditions(params), 0)["pH"]
+        return fn(state, params, conditions, 0)["pH"]
 
     def _state_volume_vector(self, params: jnp.ndarray):
         """Per-species holdup volume (m³): the liquid volume for every state,

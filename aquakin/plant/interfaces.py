@@ -313,7 +313,9 @@ class ASM1toADM1:
     pH_adm : float
         Digester pH used in the inorganic-carbon / charge balance (default 7.0).
     T_op : float
-        Operating temperature (K) of the digester/interface (default 308.15).
+        Temperature (K) of the interface's equilibrium constants (default 308.15).
+        The digester may be at another: a plant gives the interface the pH the
+        digester's liquid would have at ``T_op``.
     """
 
     #: The species, by name, it reads from the source stream and writes into the target.
@@ -631,7 +633,9 @@ class ADM1toASM1:
     target_model : CompiledModel
         ASM1 model.
     pH_adm, T_op : float
-        Digester pH and operating temperature for the charge balance.
+        Digester pH, and the temperature (K) of the equilibrium constants, for the
+        charge balance. The digester may be at another temperature: a plant gives the
+        interface the pH its liquid would have at ``T_op``.
     """
 
     #: The species, by name, it reads from the source stream and writes into the target.
@@ -644,7 +648,7 @@ class ADM1toASM1:
     T_op: float = 308.15
     # The alkalinity (SALK) charge balance is evaluated at the digester pH. The
     # source of this map is the digester, or a unit its effluent passes, so the
-    # plant feeds that unit's pH, or the stream's own at ``T_op``, via
+    # plant feeds that unit's pH, or the stream's own, at ``T_op`` via
     # ``translate(..., digester_pH=...)``; ``pH_adm`` is the standalone fallback.
     needs_src_pH: bool = True
 

@@ -620,6 +620,16 @@ class PHOperating(Protocol):
 
 
 @runtime_checkable
+class PHAtTemperature(Protocol):
+    """A unit that can give the pH its liquid would have at another temperature.
+
+    An interface whose constants are at one temperature
+    (:class:`FixedTemperatureTranslator`) reads the unit's pH there."""
+
+    def pH_at(self, state: jnp.ndarray, params: jnp.ndarray, T) -> jnp.ndarray: ...
+
+
+@runtime_checkable
 class FixedVolumeUnit(Protocol):
     """A unit with a fixed liquid volume, its ``volume`` setting (m³): a CSTR,
     the digester, an MBR, a storage tank, the Takacs clarifier (area × height).
