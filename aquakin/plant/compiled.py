@@ -151,6 +151,7 @@ def compile_plant(self: Plant) -> CompiledPlant:
     compiled = held[1]
     self._parameter_layout = compiled._parameter_layout  # the plant's own reads take it
     compiled.influent_endpoint = self.influent_endpoint
+    compiled.design_flow = self.design_flow
     compiled.effluent_endpoint = self.effluent_endpoint
     return compiled
 
@@ -194,11 +195,13 @@ class CompiledPlant:
         self.recycle_max_passes = work.recycle_max_passes
         self._declared_time_unit = work._declared_time_unit
         self._parameter_defaults = _layout.ReadOnlyMapping(work._parameter_defaults)
+        self._misread_defaults = work._misread_defaults
         self._COLORED_MIN_STATES = work._COLORED_MIN_STATES
 
         self.named_streams = plant.named_streams
         self.labels = plant.labels
         self.influent_endpoint = plant.influent_endpoint
+        self.design_flow = plant.design_flow
         self.effluent_endpoint = plant.effluent_endpoint
 
         self._insertion_order = tuple(work._insertion_order)

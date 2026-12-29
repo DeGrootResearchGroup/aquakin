@@ -451,6 +451,23 @@ _FIGURE_SECTIONS = (
 )
 
 
+def _prices_used(prices: dict, lines: list, tables: list) -> None:
+    """The prices an operating cost was computed with, each marked given or default;
+    nothing for results saved before they were recorded."""
+    if not prices:
+        return
+    rows = [
+        [name, fmt(p.get("value")), p.get("unit") or "", "default" if p.get("default") else "given"]
+        for name, p in prices.items()
+    ]
+    tables.append(_table("Prices used", ["price", "value", "unit", "source"], rows))
+    if any(p.get("default") for p in prices.values()):
+        lines.append(
+            "A price marked default was not given: it is a representative figure in USD, "
+            "whatever the currency named."
+        )
+
+
 def _evaluate_view(results: dict, summary: dict, lines: list, tables: list) -> None:
     """An evaluation: the window, whether every limit was met, the effluent,
     each limit, and every other figure with its unit; then what was left out."""
@@ -512,7 +529,10 @@ def _evaluate_view(results: dict, summary: dict, lines: list, tables: list) -> N
         rows = [[k, fmt(figures[k]), u] for k, u in shown.items() if k in figures]
         if rows:
             tables.append(_table(title, ["figure", "value", "unit"], rows))
+    if reason := (ev.get("carbon") or {}).get("n2o_reason"):
+        lines.append(f"Direct N2O not counted: {reason}.")
     lines.extend(f"Left out: {note}" for note in ev.get("notes") or [])
+    _prices_used((ev.get("cost") or {}).get("prices") or {}, lines, tables)
 
 
 def _scenarios_view(results: dict, summary: dict, lines: list, tables: list) -> None:
@@ -553,6 +573,7 @@ def _scenarios_view(results: dict, summary: dict, lines: list, tables: list) -> 
     )
     if comparison:
         tables.append(_comparison_table(comparison, results.get("units") or {}))
+    _prices_used(results.get("prices") or {}, lines, tables)
 
 
 def unmet_limits(results: dict) -> str:

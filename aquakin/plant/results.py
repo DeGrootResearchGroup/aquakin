@@ -78,10 +78,13 @@ class PlantCheck:
         them), one message each. **Errors**: :meth:`Plant.solve` refuses the
         same inlets over the same span.
     warnings : list[str]
-        Findings that make a figure wrong without stopping a solve: suspended
-        solids missing from the plant's TSS, a clarifier or separator that leaves
-        out a particulate of its model, or counts the model's solids state
-        together with its parts (:mod:`aquakin.plant.solids_check`). Not errors:
+        What a solve would warn about that can be told without solving (a digester
+        far from the temperature its kinetics hold at, a feed far from the design
+        flow, a concentration that is too high to be real), and findings that make a
+        figure wrong without stopping a solve: suspended solids missing from the
+        plant's TSS, a clarifier or separator that leaves out a particulate of its
+        model, or counts the model's solids state together with its parts
+        (:mod:`aquakin.plant.solids_check`). Not errors:
         they leave :attr:`ok` as it is.
     """
 

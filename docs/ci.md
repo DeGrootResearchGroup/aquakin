@@ -738,7 +738,7 @@ updated by hand, and to the weekly checks below.
 
 **Weekly checks (`.github/workflows/weekly.yml`).** Things that go stale
 without any pull request breaking them, checked Mondays at 08:47 UTC and on
-demand. None of the four jobs is a required check:
+demand. None of the four checks is a required check:
 - **`scripts still run`** runs `scripts/run_scripts.py`: one short real run of
   each probe, benchmark and generator under `scripts/`, about twenty minutes in
   all. A run passes when it exits 0; a generator (the BSM influent files) must
@@ -763,11 +763,16 @@ demand. None of the four jobs is a required check:
   than aquakin's floor, so it is not installed and the `test_mcp_*` files are
   left out.
 
+The two dependency checks run in five shards each: the unit tier (with ui), and the
+integration tier split into four by count. In one job they took 132 minutes and more than
+145 on 28 December, and the second was cut off. A job of its own reports each check once
+its shards are done.
+
 The scripts and examples jobs are one reusable workflow,
 `.github/workflows/script-runs.yml` (`workflow_call`, inputs `check` and
 `report`), which the release workflow also calls (**Release gate**, below).
 
-Each job reports to its own issue, labelled `weekly-<check>`
+Each check reports to its own issue, labelled `weekly-<check>`
 (`scripts/weekly_issue.py`): a failure opens it, or comments on it when it is
 open, and the next clean run closes it. A test job's issue step runs whatever
 the earlier steps did, so a failed install is reported too, with the log's last

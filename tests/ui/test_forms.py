@@ -27,7 +27,7 @@ def test_rows_come_from_the_catalogue(bsm1_flowsheet):
     assert rows["label"]["value"] == "Aerobic zone 1"
     assert rows["model"]["widget"] == "select" and "asm1" in rows["model"]["items"]
     assert rows["volume"]["value"] == "1333" and rows["volume"]["label"] == "Volume *"
-    assert rows["conditions.T"]["value"] == "293.15"
+    assert rows["conditions.T"]["value"] == "288.15"
     assert rows["aeration.mode"]["value"] == "kla" and rows["aeration.value"]["value"] == "240"
     assert "Tank liquid volume" in rows["volume"]["hint"]
 
@@ -106,7 +106,7 @@ def test_conditions_are_kept_when_the_model_cannot_be_described(bsm1_flowsheet):
     rows = forms.rows_for(bsm1_flowsheet, "tank3", lambda name: None)
     assert not any(r["key"].startswith("conditions.") for r in rows)
     _, settings = forms.read_rows(bsm1_flowsheet, "tank3", rows)
-    assert settings["conditions"] == {"T": 293.15}
+    assert settings["conditions"] == {"T": 288.15}
     bsm1_flowsheet.units["tank3"].settings.pop("conditions")  # none to keep
     assert "conditions" not in forms.read_rows(bsm1_flowsheet, "tank3", rows)[1]
 

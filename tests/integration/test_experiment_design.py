@@ -544,22 +544,25 @@ def test_the_gradient_of_the_times_at_the_edges_of_the_window():
 
 
 @pytest.mark.parametrize(
-    ("window", "start", "spacing", "criterion", "least"),
+    ("window", "start", "spacing", "criterion", "least", "max_iter"),
     [
-        ((1.0, 1800.0), (5.0, 900.0, 8), 5.0, "D", 12.88),
-        ((0.0, 7200.0), (60.0, 600.0, 6), 10.0, "D", 12.69),
-        ((1.0, 86400.0), (600.0, 7200.0, 8), 60.0, "D", 12.83),
-        ((1.0, 1800.0), (5.0, 900.0, 8), 5.0, "E", 28.2),
+        ((1.0, 1800.0), (5.0, 900.0, 8), 5.0, "D", 12.88, 100),
+        ((0.0, 7200.0), (60.0, 600.0, 6), 10.0, "D", 12.69, 100),
+        ((1.0, 86400.0), (600.0, 7200.0, 8), 60.0, "D", 12.83, 100),
+        ((1.0, 1800.0), (5.0, 900.0, 8), 5.0, "E", 28.2, 400),
     ],
 )
 def test_a_design_with_a_wide_window_converges(
-    ozone_demand_model, window, start, spacing, criterion, least
+    ozone_demand_model, window, start, spacing, criterion, least, max_iter
 ):
     """Early samples carry the information about the fast reaction, so the search has
     long steps to take; several of these sent times out of order or stopped before
     the optimum. For D, ``least`` is just under the best value found by any of the ways
     of posing the search that were tried; for E, whose criterion is not smooth, it is
-    what a search over the times themselves reached."""
+    what a search over the times themselves reached. It is a floor, not
+    the value to expect: rounding chooses which of E's local optima a search ends at
+    (35.2, 43.5 or 47.3 here), so two JAX versions can end at different designs. The
+    way to one of them can take just over the default 100 iterations."""
     model = ozone_demand_model
     reactor = aquakin.BatchReactor(model, model.default_conditions())
     C0 = model.concentrations({"O3": 50.0, "D": 15.0, "M": 1000.0})
@@ -567,7 +570,7 @@ def test_a_design_with_a_wide_window_converges(
     best = aquakin.optimize_experiment(
         reactor, experiment, ["fast.k1", "slow.k2"], criterion=criterion, time_bounds=window,
         min_spacing=spacing,
-        initial_bounds={"O3": (20.0, 150.0)},
+        initial_bounds={"O3": (20.0, 150.0)}, max_iter=max_iter,
     )  # fmt: skip
     assert best.success, best.message
     assert best.value > least
@@ -576,14 +579,14 @@ def test_a_design_with_a_wide_window_converges(
     assert times[0] >= window[0] and times[-1] <= window[1]
 
 
-def _wide_window_design(model, times, ozone=50.0, criterion="D"):
+def _wide_window_design(model, times, ozone=50.0, criterion="D", max_iter=100):
     """The six-sample case of the test above from other ``times``."""
     reactor = aquakin.BatchReactor(model, model.default_conditions())
     C0 = model.concentrations({"O3": ozone, "D": 15.0, "M": 1000.0})
     return aquakin.optimize_experiment(
         reactor, Experiment(C0, times, sigma=1.0, observed_species=["O3"]),
         ["fast.k1", "slow.k2"], criterion=criterion, time_bounds=(0.0, 7200.0),
-        min_spacing=10.0, initial_bounds={"O3": (20.0, 150.0)},
+        min_spacing=10.0, initial_bounds={"O3": (20.0, 150.0)}, max_iter=max_iter,
     )  # fmt: skip
 
 
@@ -614,9 +617,12 @@ def test_rounding_does_not_choose_the_design(ozone_demand_model, seed):
 def test_a_start_after_the_reaction_gives_a_good_design(ozone_demand_model, criterion, reached):
     """All samples at the end of the window, where the ozone is gone. The criterion
     changes by many powers of ten on the way from there; a search and a threshold at the
-    scale of the start stopped at an A of 0.71 and a modified E of 1064, with success."""
+    scale of the start stopped at an A of 0.71 and a modified E of 1064, with success.
+    Rounding chooses the way E's search takes to one of its local optima (28.1 or 31.2
+    here), and it can take over the default 100 iterations: 219 was the most seen."""
     late = 7200.0 - 10.0 * np.arange(8)[::-1]
-    best = _wide_window_design(ozone_demand_model, late, criterion=criterion)
+    max_iter = 400 if criterion == "E" else 100
+    best = _wide_window_design(ozone_demand_model, late, criterion=criterion, max_iter=max_iter)
     assert best.success, best.message
     if criterion in ("A", "modified_E"):  # smaller is better
         assert best.value < reached

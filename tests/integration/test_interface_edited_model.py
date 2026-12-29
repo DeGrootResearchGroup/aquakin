@@ -97,7 +97,8 @@ def test_a_copy_assigned_to_the_units_is_what_the_interface_reads(tmp_path, asm1
     copy = _copy(tmp_path, "asm1", **CASES[case])
     got = _received(_assign(_line(asm1, adm1), asm1=copy))
     want = _received(_line(copy, adm1))
-    for a, b in zip(got, want, strict=True):
+    # As numpy arrays: ``pytest.approx`` reads ``.flat``, which JAX arrays refuse.
+    for a, b in zip(got, map(np.asarray, want), strict=True):
         assert a == pytest.approx(b, rel=1e-12)
     protein = adm1.species_index["X_pr"]
     assert got[0][protein] < 0.9 * _received(_line(asm1, adm1))[0][protein]  # the case bites
@@ -107,7 +108,7 @@ def test_the_digester_s_copy_is_read_too(tmp_path, asm1, adm1):
     copy = _copy(tmp_path, "adm1", "digester_model", values={"N_aa": 0.008}, reverse=True)
     got = _received(_assign(_line(asm1, adm1), adm1=copy))
     want = _received(_line(asm1, copy))
-    for a, b in zip(got, want, strict=True):
+    for a, b in zip(got, map(np.asarray, want), strict=True):
         assert a == pytest.approx(b, rel=1e-12)
 
 

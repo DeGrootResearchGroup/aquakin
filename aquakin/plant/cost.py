@@ -15,10 +15,40 @@ already computed by ``evaluate_bsm2``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from yaml.representer import Representer, SafeRepresenter
 
 # Days per year for annualising CAPEX and reporting annual OPEX.
 _DAYS_PER_YEAR = 365.0
+
+#: What a report calls each price of :class:`CostFactors` (not as it calls the cost, which
+#: is a line of its own), and per which unit it is stated.
+PRICES = {
+    "energy_price": ("Energy price", "kWh"),
+    "carbon_price": ("External carbon price", "kg_COD"),
+    "sludge_disposal_price": ("Sludge disposal price", "kg_TSS"),
+    "biogas_value": ("Biogas value", "kg_CH4"),
+    "ghg_price": ("GHG carbon price", "kg_CO2e"),
+    "capex_annual": ("Annual capital cost", "yr"),
+}
+
+#: What a price marked as a default is, for the reports that mark one.
+DEFAULT_PRICES_NOTE = (
+    "A price marked default was not given: it is a representative figure in USD, whatever the "
+    "currency named."
+)
+
+
+class _Default(float):
+    """A price :class:`CostFactors` supplies itself: the same number, told from one a
+    caller gives, also when the two are equal or the prices are copied with
+    :func:`dataclasses.replace`."""
+
+
+# YAML writes a number by its exact type, so it has to be told that this one is a float.
+for _representer in (SafeRepresenter, Representer):
+    _representer.add_representer(_Default, SafeRepresenter.represent_float)
 
 
 @dataclass(frozen=True)
@@ -51,12 +81,50 @@ class CostFactors:
     """
 
     currency: str = "USD"
-    energy_price: float = 0.12
-    carbon_price: float = 0.50
-    sludge_disposal_price: float = 0.35
-    biogas_value: float = 0.20
-    ghg_price: float = 0.0
-    capex_annual: float = 0.0
+    energy_price: float = _Default(0.12)
+    carbon_price: float = _Default(0.50)
+    sludge_disposal_price: float = _Default(0.35)
+    biogas_value: float = _Default(0.20)
+    ghg_price: float = _Default(0.0)
+    capex_annual: float = _Default(0.0)
+
+
+@dataclass(frozen=True)
+class PriceUsed:
+    """One price an operating cost was computed with.
+
+    Attributes
+    ----------
+    value : float
+    unit : str
+        In the cost's currency, such as ``"CAD/kWh"``.
+    default : bool
+        ``True`` when it was not given, so :class:`CostFactors` supplied it.
+    """
+
+    value: float
+    unit: str
+    default: bool
+
+
+def default_prices() -> dict[str, tuple[float, str]]:
+    """The price :class:`CostFactors` supplies for each one not given, and the unit
+    it is stated per: ``{"energy_price": (0.12, "kWh"), ...}``."""
+    supplied = CostFactors()
+    return {name: (float(getattr(supplied, name)), per) for name, (_, per) in PRICES.items()}
+
+
+def _prices_used(factors: CostFactors, *, footprint: bool) -> dict[str, PriceUsed]:
+    """The prices of ``factors`` as a cost reports them; the carbon charge's only
+    with a ``footprint``, since without one it is not used."""
+    values = {name: getattr(factors, name) for name in PRICES}
+    return {
+        name: PriceUsed(
+            float(value), f"{factors.currency}/{PRICES[name][1]}", isinstance(value, _Default)
+        )
+        for name, value in values.items()
+        if footprint or name != "ghg_price"
+    }
 
 
 @dataclass(frozen=True)
@@ -87,6 +155,10 @@ class OperatingCost:
         OPEX + CAPEX (currency/d).
     annual_total : float
         ``total_per_day × 365`` (currency/yr).
+    prices : dict of str to PriceUsed
+        Every price the cost was computed with, by its :class:`CostFactors` name,
+        each marked when it is a default. ``ghg_price`` is among them only when a
+        footprint was charged.
     """
 
     currency: str
@@ -99,6 +171,7 @@ class OperatingCost:
     capex_per_day: float
     total_per_day: float
     annual_total: float
+    prices: dict[str, PriceUsed] = field(default_factory=dict, hash=False)
 
     def kpis(self) -> dict:
         """Headline cost KPIs for a comparison table (currency/d, annual/yr)."""
@@ -132,7 +205,20 @@ class OperatingCost:
         lines.append(f"  {'OPEX subtotal':<{width}}  {self.opex_per_day:14.2f}")
         if self.capex_per_day:
             lines.append(f"  {'CAPEX (annualised)':<{width}}  {self.capex_per_day:14.2f}")
-        return "\n".join(lines)
+        return "\n".join([*lines, *self._price_lines()])
+
+    def _price_lines(self) -> list[str]:
+        """The part of :meth:`report` that states each price used."""
+        if not self.prices:
+            return []
+        width = max(len(PRICES[name][0]) for name in self.prices)
+        lines = ["", "  Prices used"]
+        for name, price in self.prices.items():
+            mark = "  (default)" if price.default else ""
+            lines.append(f"  {PRICES[name][0]:<{width}}  {price.value:10.4g} {price.unit}{mark}")
+        if any(price.default for price in self.prices.values()):
+            lines += ["", f"  {DEFAULT_PRICES_NOTE}"]
+        return lines
 
     def __str__(self) -> str:
         return self.report()
@@ -190,4 +276,5 @@ def operating_cost(
         capex_per_day=capex_per_day,
         total_per_day=total,
         annual_total=total * _DAYS_PER_YEAR,
+        prices=_prices_used(f, footprint=co2e_per_d is not None),
     )

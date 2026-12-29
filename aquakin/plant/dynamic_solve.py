@@ -69,6 +69,7 @@ from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_dif
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.boundary_flux import BoundaryFlux, FluxLayout, flux_integrand, flux_layout
 from aquakin.plant.collapse import collapse_diagnoser
+from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.flow_setpoint import influent_with_parameters
 from aquakin.plant.influent import (
     InfluentExpression,
@@ -80,6 +81,7 @@ from aquakin.plant.mineral_check import check_plant_minerals
 from aquakin.plant.results import (
     PlantSolution,
 )
+from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.units import (
     CycleEventSource,
     InletFlowCheckedUnit,
@@ -422,6 +424,7 @@ def _window_events(self, events, t0, t1, time_factor, params):
         events = events_to_native_time(events, time_factor)
     _check_inlet_flows(self, t0, t1, params)
     warn_if_outside_records(self.influents, t0, t1, self.time_unit)
+    warn_far_from_design_flow(self, t0, t1)
     unit_events: list[Event] = []
     for unit in self.units.values():
         if isinstance(unit, CycleEventSource):
@@ -873,6 +876,7 @@ def _run_one_time_guards(self, t0, params, y0):
     limitation -- see issue #255.)
     """
     if not any(is_traced(v) for v in (params, y0)):
+        check_solve_start(self, params)
         self._recycle._refuse_closed_loops(jnp.asarray(t0), params, self._split_state(y0))
         if "flow affinity" not in self._checked_once:
             self._checked_once.add("flow affinity")

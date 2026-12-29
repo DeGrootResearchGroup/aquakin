@@ -10,7 +10,7 @@ name: Weekly
 #    Python;
 #  - lowest-deps: the fast tiers pass against the oldest releases the
 #    requirements allow, on the oldest supported Python.
-# Each job reports to its own issue, labelled weekly-<check>
+# Each check reports to its own issue, labelled weekly-<check>
 # (scripts/weekly_issue.py): a failure opens it or comments on it, and the next
 # clean run closes it. None of these is a required check.
 on:
@@ -54,13 +54,23 @@ jobs:
       check: examples
       report: true
 
+  # The two dependency jobs run the fast tiers in shards: the unit tier (with ui)
+  # whole, the integration tier split even by count, as CI splits it. A job of
+  # its own reports the shards' result, since one clean shard must not close the
+  # issue that another opens.
   latest-deps:
-    name: fast tiers at the newest dependency releases
+    name: fast tiers at the newest dependency releases (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 155
-    permissions:
-      contents: read
-      issues: write
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {shard: unit-ui, select: tests/unit tests/ui}
+          - {shard: integration-1, select: tests/integration --splits 4 --group 1}
+          - {shard: integration-2, select: tests/integration --splits 4 --group 2}
+          - {shard: integration-3, select: tests/integration --splits 4 --group 3}
+          - {shard: integration-4, select: tests/integration --splits 4 --group 4}
     steps:
       - uses: actions/checkout@v7
 
@@ -79,11 +89,48 @@ jobs:
           } 2>&1 | tee check.log
 
       - name: Run the fast tiers
-        timeout-minutes: 145
+        timeout-minutes: 90
         run: |
           set -o pipefail
-          python -m pytest tests/unit tests/integration tests/ui -m "$FAST_MARKERS" \
-            -n 4 -p no:cacheprovider --tb=short -rfE 2>&1 | tee -a check.log
+          python -m pytest ${{ matrix.select }} -m "$FAST_MARKERS" \
+            --durations-path "$RUNNER_TEMP/count-split-not-durations.json" \
+            -n 4 -p no:cacheprovider --tb=short -v -rfE 2>&1 | tee -a check.log
+
+      - name: Keep the log of a failed shard for the report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: latest-deps-log-${{ matrix.shard }}
+          path: check.log
+          if-no-files-found: ignore
+
+  latest-deps-report:
+    name: report to the weekly-latest-deps issue
+    needs: latest-deps
+    # Not after a cancelled run, which has shown nothing; but after a shard that its
+    # job's own limit cancelled, which `needs` gives as cancelled too.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Download the failed shards' logs
+        # After a clean run there are none to download.
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: latest-deps-log-*
+          path: logs
+
+      - name: Fail when a shard failed
+        run: test "${{ needs.latest-deps.result }}" = success
 
       - name: Write the weekly-latest-deps issue
         if: always()
@@ -91,15 +138,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python scripts/weekly_issue.py --repo "$REPO" --check latest-deps
-          --outcome "${{ job.status }}" --log check.log --run-url "$RUN_URL"
+          --outcome "${{ job.status }}"
+          --log $(find logs -name check.log 2>/dev/null | sort)
+          --run-url "$RUN_URL"
 
   lowest-deps:
-    name: fast tiers at the oldest dependency releases allowed
+    name: fast tiers at the oldest dependency releases allowed (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 155
-    permissions:
-      contents: read
-      issues: write
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {shard: unit, select: tests/unit}
+          - {shard: integration-1, select: tests/integration --splits 4 --group 1}
+          - {shard: integration-2, select: tests/integration --splits 4 --group 2}
+          - {shard: integration-3, select: tests/integration --splits 4 --group 3}
+          - {shard: integration-4, select: tests/integration --splits 4 --group 4}
     steps:
       - uses: actions/checkout@v7
 
@@ -111,7 +166,8 @@ jobs:
       # its floor, the dataframe and plot extras' included, so their floors are
       # tested too. The test tools come after, at their newest releases but held
       # to those versions (`coverage` because a unit test reads its path
-      # handling). The mcp extra needs a newer pydantic than aquakin's
+      # handling, `pytest-split` because it makes the shards and a unit test
+      # imports it). The mcp extra needs a newer pydantic than aquakin's
       # floor, so it is not installed and its tests are left out; the ui
       # package never imports aquakin, so its tests have nothing to learn here.
       - name: Install aquakin at the oldest releases its requirements allow
@@ -122,17 +178,54 @@ jobs:
             uv pip install --system --resolution lowest-direct -e ".[dataframe,plot]"
             uv pip freeze --system | grep -v '^-e ' > lowest.txt
             uv pip install --system -c lowest.txt -e ".[dataframe,plot]" \
-              pytest pytest-xdist pytest-timeout sybil hypothesis coverage
+              pytest pytest-xdist pytest-timeout pytest-split sybil hypothesis coverage
             cat lowest.txt
           } 2>&1 | tee check.log
 
       - name: Run the fast tiers
-        timeout-minutes: 145
+        timeout-minutes: 90
         run: |
           set -o pipefail
-          python -m pytest tests/unit tests/integration -m "$FAST_MARKERS" \
-            --ignore-glob="*test_mcp_*" -n 4 -p no:cacheprovider --tb=short -rfE \
-            2>&1 | tee -a check.log
+          python -m pytest ${{ matrix.select }} -m "$FAST_MARKERS" \
+            --ignore-glob="*test_mcp_*" \
+            --durations-path "$RUNNER_TEMP/count-split-not-durations.json" \
+            -n 4 -p no:cacheprovider --tb=short -v -rfE 2>&1 | tee -a check.log
+
+      - name: Keep the log of a failed shard for the report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lowest-deps-log-${{ matrix.shard }}
+          path: check.log
+          if-no-files-found: ignore
+
+  lowest-deps-report:
+    name: report to the weekly-lowest-deps issue
+    needs: lowest-deps
+    # Not after a cancelled run, which has shown nothing; but after a shard that its
+    # job's own limit cancelled, which `needs` gives as cancelled too.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Download the failed shards' logs
+        # After a clean run there are none to download.
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: lowest-deps-log-*
+          path: logs
+
+      - name: Fail when a shard failed
+        run: test "${{ needs.lowest-deps.result }}" = success
 
       - name: Write the weekly-lowest-deps issue
         if: always()
@@ -140,4 +233,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python scripts/weekly_issue.py --repo "$REPO" --check lowest-deps
-          --outcome "${{ job.status }}" --log check.log --run-url "$RUN_URL"
+          --outcome "${{ job.status }}"
+          --log $(find logs -name check.log 2>/dev/null | sort)
+          --run-url "$RUN_URL"
