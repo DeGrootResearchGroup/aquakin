@@ -151,3 +151,37 @@ def test_a_negative_amount_is_refused():
 def test_a_non_finite_answer_is_refused():
     c_a, c_b, _ = _exact()
     assert not _accepted(c_a, c_b, np.nan)
+
+
+@pytest.mark.parametrize(
+    ("broken", "totals"),
+    [
+        (lambda c_a, c_b, X: (c_a, c_b, X * (1.0 + 1e-6)), (T_A, T_B)),
+        (lambda c_a, c_b, X: (T_A, T_B, 0.0), (T_A, T_B)),
+        (lambda c_a, c_b, X: (c_a / 2.0, c_b - c_a / 2.0, X + c_a / 2.0), (T_A, T_B)),
+        (lambda c_a, c_b, X: (1.01e-4, 1.01e-4, -1e-6), (1e-4, 1e-4)),
+    ],
+    ids=["open mass balance", "supersaturated", "undersaturated", "negative"],
+)
+@pytest.mark.parametrize("first", [True, False])
+def test_one_mineral_at_equilibrium_does_not_excuse_another(broken, totals, first):
+    """Two minerals that share no ion, one of them exactly at equilibrium: the
+    answer is refused for the other's fault, whichever comes first."""
+
+    def answer(minerals):
+        """``minerals``: each one's dissolved totals and amount, and its totals."""
+        w = [np.log10(c) for m, _ in minerals for c in m[:2]] + [m[2] for m, _ in minerals]
+        return bool(
+            pe._accepted(
+                jnp.array(w),
+                jnp.array([t for _, pair in minerals for t in pair]),
+                jnp.array([[1.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]]),
+                lambda u: jnp.array([u[0] + u[1], u[2] + u[3]]) - LOG10_KSP,
+                jnp.array([False, False]),
+            )
+        )
+
+    exact = (_exact(), (T_A, T_B))
+    faulty = (broken(*_exact()), totals)
+    assert answer([exact, exact])
+    assert not answer([faulty, exact] if first else [exact, faulty])
