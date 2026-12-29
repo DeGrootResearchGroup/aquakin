@@ -115,8 +115,8 @@ nor concentrating it in a few files makes the whole suite fast.
   so of two labels applied together each run sees both.
 - The **`mutation`** job (job name **`mutation testing`**, 3.12, pull requests
   and pushes to `main`) runs mutmut over the modules in `[tool.mutmut]`
-  (`pyproject.toml`): the expression languages, pure Python whose tests run in
-  seconds. On a pull request its first step (`scripts/check_mutants.py
+  (`pyproject.toml`): the expression languages, the unit conversion factors and
+  the operating cost, pure Python whose tests run in seconds. On a pull request its first step (`scripts/check_mutants.py
   --select`) picks the modules whose source, or a package module they import,
   the PR changed, or all of them when the PR changes the shared test setup
   (`conftest.py`, `tests/conftest.py`, `tests/helpers.py`,
@@ -148,7 +148,9 @@ nor concentrating it in a few files makes the whole suite fast.
   tests (`forkserver_warmup = "collect"`), so no worker imports aquakin
   itself; this needs every aquakin module to compute no JAX array when it is
   imported (`tests/unit/test_check_mutants.py` checks it). A whole run
-  is about 7 minutes on 4 cores. It is required through `fast gate`, which
+  is about 30 minutes on 4 cores (measured 2026-12-29; the job took 18 to 32 on
+  the hosted runner that week, and its mutation step is stopped at 40). It is
+  required through `fast gate`, which
   needs it; a PR that touches none of those files spends seconds on it.
 - The **`docs`** job (job name **`docs (sphinx)`**, 3.12) runs on **every PR and
   every push**: it installs the `docs` and `test` extras (autodoc imports the
