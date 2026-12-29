@@ -1,0 +1,1 @@
+`plant.solve` with `IntegratorConfig(persistent_newton=True)` now uses the sparse (coloured) Jacobian that the default solve uses, on a plant of 50 states or more. It formed the full Jacobian at every step, whatever `colored_jacobian` said, so it ran slower than it had to. Results agree to round-off.

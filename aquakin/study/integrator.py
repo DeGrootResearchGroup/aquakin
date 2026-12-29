@@ -34,7 +34,17 @@ from aquakin.study.common import _STRICT, StudyError, _to_float
 KINDS = ("simulate", "scenarios", "fisher", "calibrate", "profile", "rank")
 
 #: The settings of :class:`~aquakin.IntegratorConfig` a study may give.
-_STEP_SETTINGS = ("order", "factormax", "dtmax", "max_steps", "colored_jacobian")
+_STEP_SETTINGS = (
+    "order",
+    "factormax",
+    "dtmax",
+    "max_steps",
+    "colored_jacobian",
+    "reuse_jacobian",
+)
+
+#: Those that are chosen, not given as a positive number.
+_CHOSEN = ("colored_jacobian", "reuse_jacobian")
 
 #: The settings a forward sensitivity solve (``sensitivity: forward``) takes.
 _FORWARD_SETTINGS = ("rtol", "atol", "factormax", "dtmax", "max_steps")
@@ -53,6 +63,8 @@ class PlantIntegrator(BaseModel):
     ``max_steps`` and ``colored_jacobian`` (``auto``, ``true`` or ``false``) are
     the fields of :class:`~aquakin.IntegratorConfig`; ``colored_jacobian`` also
     chooses the colouring of the stable discrete adjoint's backward Jacobian.
+    ``reuse_jacobian`` (``true`` or ``false``) keeps the Jacobian over several
+    steps, with the third-order method.
     ``adjoint_max_steps`` bounds the discrete adjoint's step buffer
     (:class:`~aquakin.DifferentiationConfig`); a reverse-mode gradient's forward
     solve takes no more steps than the smaller of it and ``max_steps``.
@@ -66,6 +78,7 @@ class PlantIntegrator(BaseModel):
     dtmax: float | None = None
     max_steps: int | None = None
     colored_jacobian: Literal["auto"] | bool | None = None
+    reuse_jacobian: bool | None = None
     adjoint_max_steps: int | None = None
 
     _floats = field_validator("rtol", "atol", "factormax", "dtmax", mode="before")(_to_float)
@@ -109,8 +122,9 @@ def check_integrator(study, where: str) -> None:
         raise StudyError(f"{where}: {_a(study.kind)} study takes no integrator settings")
     given = integrator.given()
     for name, value in given.items():
-        if name != "colored_jacobian" and not value > 0:
+        if name not in _CHOSEN and not value > 0:
             raise StudyError(f"{where}: integrator.{name} must be positive; got {value}")
+    check_reuse_order(given, f"{where}: integrator")
     if study.kind in ("simulate", "scenarios"):
         if study.time is None:
             raise StudyError(
@@ -142,6 +156,28 @@ def check_integrator(study, where: str) -> None:
                 f"{'is a setting' if len(extra) == 1 else 'are settings'} of "
                 f"sensitivity: reverse"
             )
+
+
+def check_reuse_order(given: dict, where: str) -> None:
+    """Refuse ``reuse_jacobian: true`` with another method than the third-order one.
+
+    Parameters
+    ----------
+    given : dict
+        The integrator settings a study gives, by name.
+    where : str
+        The block they are in, for messages.
+
+    Raises
+    ------
+    StudyError
+        If the two are given together.
+    """
+    if given.get("reuse_jacobian") and given.get("order", 3) != 3:
+        raise StudyError(
+            f"{where}.reuse_jacobian works with the third-order method only; give "
+            f"order: 3, or leave reuse_jacobian out"
+        )
 
 
 def _a(word: str) -> str:

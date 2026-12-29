@@ -163,7 +163,7 @@ _FIELDS = {
         "Reactor",
         "A batch reactor to study in place of the flowsheet: its model (a model file, "
         "or a shipped model's name), its conditions by name, and optionally a published "
-        "parameter set to load the model with (parameter_set) and its integrator settings (rtol, atol, order, dtmax, max_steps).",
+        "parameter set to load the model with (parameter_set) and its integrator settings (rtol, atol, order, dtmax, max_steps, reuse_jacobian).",
         None,
     ),
     "experiments": (
@@ -241,8 +241,10 @@ _FIELDS = {
         "(3 or 5), factormax the largest step growth, dtmax the largest step (not in a "
         "fit or a reverse sensitivity), max_steps the step budget (raise it for a long run) "
         "and adjoint_max_steps the step buffer of a fit's gradient. A forward sensitivity "
-        "takes rtol, atol, factormax, dtmax and max_steps. colored_jacobian (auto, true or false) chooses whether the "
-        "implicit solver's Jacobian is built by graph colouring. Not for a steady state.",
+        "takes rtol, atol, factormax, dtmax and max_steps. colored_jacobian (auto, true or "
+        "false) chooses whether the implicit solver's Jacobian is built by graph colouring. "
+        "reuse_jacobian (true or false) keeps it over several steps, which makes a long run "
+        "faster and a little less accurate, within the tolerances. Not for a steady state.",
         None,
     ),
     "streams": (

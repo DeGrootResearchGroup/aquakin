@@ -752,7 +752,7 @@ def _validate_solve_args(
     ``events=`` / the internal ``"stable_adjoint"`` route / traced inputs (it is a
     non-differentiable concrete-only path) / a non-default integrator
     ``solver`` / ``order`` / ``factormax`` / ``dtmax`` / ``colored_jacobian`` /
-    ``persistent_newton``
+    ``persistent_newton`` / ``reuse_jacobian``
     (it honours only ``rtol`` / ``atol`` / ``max_steps``).
     """
     # Single-argument validity + the stable-vs-dtmax cross-check, folded here
@@ -840,6 +840,7 @@ def _validate_solve_args(
                 "dtmax",
                 "colored_jacobian",
                 "persistent_newton",
+                "reuse_jacobian",
             )
             if getattr(integrator, name) != getattr(default, name)
         ]

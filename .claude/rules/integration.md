@@ -71,12 +71,12 @@ so near rest it reads round-off as divergence (#1687). Never accept on a small `
 slow contraction or growth passes with a large error. The lean loop has its own test, which
 accepts a small first correction. A subclass forms its Jacobian in `linearized`, never
 `init`, which skips the one diffrax asks for at a zero implicit weight each step.
-`persistent_newton=True` makes the chord iterate on while it contracts, not only twice. Keep
-it opt-in: it moves golden numbers. It travels as the solver `configured_solver(integrator)`
-gives, through every path that honours `IntegratorConfig.solver` and the reactor forward
-sensitivity; `build_implicit_solver` carries it into the coloured and discrete-adjoint root
-finders, so do not thread a separate flag. The plant's lean loop, both sensitivity
-correctors and PTC steady solve do not take it yet.
+`persistent_newton=True` makes the chord iterate while it contracts; `reuse_jacobian=True`
+(`reused_jacobian.py`) also keeps one Jacobian over steps. Keep both opt-in: they move golden
+numbers. They travel as the solver `configured_solver(integrator)` gives, on every path that
+honours `IntegratorConfig.solver`; do not thread a flag. Keep the matrix out of a `lax.cond`
+around the stages: it cost 25 % on BSM2. The lean loop, the plant's sensitivity correctors and
+the PTC steady solve take neither, a reactor's `solve_sensitivity` only `persistent_newton`.
 
 **A step whose stage solve failed has a zero derivative.** Differentiating
 through `diffeqsolve` differentiates every attempted step, and a failed root
