@@ -26,10 +26,11 @@ from aquakin.plant.units import SharedLimitUnit
 _AS_GOOD = 1e-9
 
 if TYPE_CHECKING:
+    from aquakin.plant.compiled import CompiledPlant
     from aquakin.plant.plant import Plant
 
 
-def settings_refused(plant: Plant, params) -> str | None:
+def settings_refused(plant: Plant | CompiledPlant, params) -> str | None:
     """Why a unit refuses the settings in the parameter vector ``params``, if one does."""
     try:
         checked_settings(plant, params)
@@ -38,7 +39,9 @@ def settings_refused(plant: Plant, params) -> str | None:
     return None
 
 
-def within_shared_limits(plant: Plant, fitted: dict[str, float], params) -> dict[str, float]:
+def within_shared_limits(
+    plant: Plant | CompiledPlant, fitted: dict[str, float], params
+) -> dict[str, float]:
     """The fitted values, with those past a limit they share brought within it.
 
     Parameters
@@ -69,7 +72,7 @@ def within_shared_limits(plant: Plant, fitted: dict[str, float], params) -> dict
     return {**fitted, **changed} if changed else fitted
 
 
-def continued_within_shared_limits(plant: Plant, problem, run):
+def continued_within_shared_limits(plant: Plant | CompiledPlant, problem, run):
     """The multistart runner ``run``, continued once where it ends past a shared limit.
 
     Parameters
