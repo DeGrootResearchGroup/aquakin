@@ -17,6 +17,8 @@ plant's methods, as in :mod:`aquakin.plant.dynamic_solve`.
 from __future__ import annotations
 
 import warnings
+from dataclasses import dataclass, field
+from typing import Any
 
 import diffrax
 import jax
@@ -27,6 +29,7 @@ from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly
 from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
 from aquakin.integrate.seam import _run_diffeqsolve
 from aquakin.integrate.steady import steady_scale_floor
+from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.influent import warn_if_outside_records
@@ -34,6 +37,7 @@ from aquakin.plant.results import (
     SteadyStateResult,
 )
 from aquakin.plant.state_checks import check_returned_state, check_solve_start
+from aquakin.plant.washed_out import CHECK_RUN_DAYS, warn_washed_out
 
 #: How far past ``ss_rtol`` a single state's scaled residual may sit before a
 #: ``criterion="norm"`` convergence is reported as misleading (see
@@ -724,35 +728,44 @@ def _steady_forward_frozen(
     y0 = jnp.asarray(y0)
     if atol is None:
         atol = self._default_atol(y0, atol_factor=atol_factor)
-    event, floor = self._steady_forward_event(
-        y0,
-        criterion=criterion,
-        ss_rtol=ss_rtol,
-        ss_atol=ss_atol,
-        tol=tol,
-        scale_floor=scale_floor,
-    )
-    with friendly_solve_errors(what="plant steady-state fallback"):
+    test = dict(criterion=criterion, ss_rtol=ss_rtol, ss_atol=ss_atol, tol=tol)
+    _, floor = self._steady_forward_event(y0, scale_floor=scale_floor, **test)
+
+    def run(y0_, theta_, atol_, floor_):
+        event, _ = self._steady_forward_event(y0_, scale_floor=floor_, **test)
         # The shared forward-solve wrapper builds the implicit solver and step
         # controller, configured as plant.solve's default integrator.
         sol = _run_diffeqsolve(
             lambda _t, y, th: rhs(y, th),
             t0=0.0,
             t1=float(max_time),
-            y0=y0,
-            args=theta,
+            y0=y0_,
+            args=theta_,
             saveat=diffrax.SaveAt(t1=True),
             rtol=rtol,
-            atol=atol,
+            atol=atol_,
             max_steps=max_steps,
             event=event,
             order=_DEFAULT_INTEGRATOR.order,
             factormax=_DEFAULT_INTEGRATOR.factormax,
         )
-        sol = check_solve_result(
-            solve_status(sol), sol, max_steps=max_steps, what="plant steady-state fallback"
+        return saved_steps(sol), solve_status(sol)
+
+    # Compiled once per plant and settings, where the right-hand side is one that
+    # can be told apart by its influent time.
+    if isinstance(rhs, _FrozenRhs):
+        numbers = (float(x) for x in (max_time, rtol, ss_rtol, ss_atol, tol))
+        key = ("forward", rhs, criterion, int(max_steps), *numbers)
+        compiled = self._solve_cache.get("steady_jit", key)
+        if compiled is None:
+            compiled = jax.jit(run)
+            self._solve_cache.put("steady_jit", key, compiled)
+        run = compiled
+    with friendly_solve_errors(what="plant steady-state fallback"):
+        steps, status = run(y0, theta, jnp.asarray(atol), jnp.asarray(floor))
+        ts, ys = check_solve_result(
+            status, steps, max_steps=max_steps, what="plant steady-state fallback"
         )
-    ts, ys = saved_steps(sol)
     t_final = float(ts[-1])
     state = ys[-1]
     return self._steady_forward_result(
@@ -767,7 +780,22 @@ def _steady_forward_frozen(
     )
 
 
-def _steady_rhs(self, t, params, design):
+@dataclass(frozen=True)
+class _FrozenRhs:
+    """``rhs(y, params)`` of ``plant`` with its influents held at ``influent_time``.
+
+    Two of one plant are equal at the same time, so a compiled solve can be kept
+    under it.
+    """
+
+    plant: Any = field(compare=False)
+    influent_time: float
+
+    def __call__(self, y, params):
+        return self.plant._rhs(jnp.asarray(self.influent_time), y, params)
+
+
+def _steady_rhs(self, influent_time, params, design):
     """The steady residual ``rhs(y, theta)`` and the ``theta`` it is differentiated in.
 
     When design variables are supplied, the differentiated quantity is the
@@ -777,15 +805,11 @@ def _steady_rhs(self, t, params, design):
     parameter vector.
     """
     if design is None:
-
-        def rhs(y, theta):
-            return self._rhs(t, y, theta)
-
-        return rhs, params
+        return _FrozenRhs(self, influent_time), params
 
     def rhs(y, theta):
         p, d = theta
-        return self._rhs(t, y, p, design=d)
+        return self._rhs(jnp.asarray(influent_time), y, p, design=d)
 
     return rhs, (params, design)
 
@@ -875,6 +899,24 @@ def _cached_steady_forward(self, rhs, ptc, influent_time, start):
     return jitted(y0, params, jnp.asarray(scale_floor))
 
 
+def _steady_start(self, params, y0, influent_time, design):
+    """The checked ``(params, y0, t)`` a steady solve starts from, its layouts built.
+
+    ``t`` is the influent time as an array.
+    """
+    self._build_state_layout()
+    self._build_parameter_layout()
+    params = self.default_parameters() if params is None else self._coerce_params(params)
+    y0 = self.initial_state() if y0 is None else jnp.asarray(y0)
+    check_start_finite(self, params, y0)
+    check_solve_start(self, params)
+    warn_far_from_design_flow(self, float(influent_time), None)
+    t = jnp.asarray(float(influent_time))
+    if design is None and not any(is_traced(leaf) for leaf in (params, y0)):
+        self._recycle._refuse_closed_loops(t, params, self._split_state(y0))
+    return params, y0, t
+
+
 def steady_state(
     self,
     params: jnp.ndarray | None = None,
@@ -896,6 +938,7 @@ def steady_state(
     continuation_kwargs: dict | None = None,
     arclength: bool = True,
     arclength_kwargs: dict | None = None,
+    check_washout: bool = True,
 ) -> SteadyStateResult:
     """Solve the plant steady state algebraically by pseudo-transient continuation.
 
@@ -1018,6 +1061,18 @@ def steady_state(
         target. Default ``True``.
     arclength_kwargs : dict, optional
         Extra keyword arguments for the arclength rung.
+    check_washout : bool
+        Check a converged state for organisms (a model's declared
+        ``populations``) that a unit held in ``y0`` and has lost. The search does
+        not follow the plant's path in time, so it can find a true steady state
+        without them that the plant does not reach. Where one is lost, the plant is
+        run forward from ``y0`` as ``fallback`` does it (with ``fallback_kwargs``;
+        for at most 1000 d unless they set ``max_time``),
+        and a :class:`~aquakin.plant.washed_out.WashedOutWarning` is given if the
+        organism survives there or the run cannot tell. ``state`` is not changed.
+        The run takes seconds to minutes and is repeated on each call; without a
+        lost organism there is none. ``False`` skips the check. Skipped under a
+        ``jit``/``grad`` trace, as the fallback is. Default ``True``.
 
     Returns
     -------
@@ -1040,6 +1095,9 @@ def steady_state(
     InfluentRangeWarning
         When ``influent_time`` lies outside a time-varying influent record,
         where the feed is held at the nearest sample.
+    WashedOutWarning
+        When the state has lost an organism that ``y0`` held and the plant does
+        not lose in time (see ``check_washout``).
 
     Examples
     --------
@@ -1050,22 +1108,13 @@ def steady_state(
     """
     from aquakin.integrate.steady import solve_steady_state
 
-    self._build_state_layout()
-    self._build_parameter_layout()
-    params = self.default_parameters() if params is None else self._coerce_params(params)
-    y0 = self.initial_state() if y0 is None else jnp.asarray(y0)
-    check_start_finite(self, params, y0)
-    check_solve_start(self, params)
+    params, y0, t = _steady_start(self, params, y0, influent_time, design)
     warn_if_outside_records(self.influents, float(influent_time), None, self.time_unit)
-    warn_far_from_design_flow(self, float(influent_time), None)
-    t = jnp.asarray(float(influent_time))
-    if design is None and not any(is_traced(leaf) for leaf in (params, y0)):
-        self._recycle._refuse_closed_loops(t, params, self._split_state(y0))
 
     # Per-state pseudo-time / residual scaling (see ``_steady_scale_floor``).
     scale_floor = self._steady_scale_floor(y0, scale_floor)
 
-    rhs, theta = _steady_rhs(self, t, params, design)
+    rhs, theta = _steady_rhs(self, float(influent_time), params, design)
     jac_fn, primal_rhs = None, None
     if colored_jacobian:
         jac_fn, primal_rhs = _colored_steady_jacobian(self, t, params, y0, theta, tol, design)
@@ -1110,6 +1159,10 @@ def steady_state(
                 residual=residual,
             )
         check_returned_state(self, result.state, params, influent_time, 3, design=design)
+        if check_washout:
+            run_time = {"max_time": CHECK_RUN_DAYS * per_day_factor(self)}
+            args = (rhs, params, y0, design, tol, scale_floor, run_time | (fallback_kwargs or {}))
+            warn_washed_out(self, y0, result, lambda: _forward_fallback(self, *args))
         return result
 
     # The dense, design-free, concrete path reuses a compiled forward solver

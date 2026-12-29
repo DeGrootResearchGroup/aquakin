@@ -265,6 +265,10 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
         {"_is_concentration_unit", "_params_for_unit", "_split_state", "_unit_order"}
     ),
     "plant/temperature.py": frozenset({"_temperature_units"}),
+    # The right-hand side with the influents held, as a key of the compiled solves.
+    "plant/steady_solve.py": frozenset({"_rhs"}),
+    # Which organisms a steady state has lost, read from the units' states.
+    "plant/washed_out.py": frozenset({"_split_state", "_unit_order"}),
     # The wrong-scale check of the temperatures a parameter vector sets.
     "plant/temperature_check.py": frozenset({"_plant_param_index"}),
     "study/simulate.py": frozenset({"_parse_endpoint"}),
