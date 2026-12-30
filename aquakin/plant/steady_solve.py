@@ -191,15 +191,23 @@ def run_to_steady_state(
         tol=tol,
         scale_floor=scale_floor,
     )
+
     def segment(t0, start, event):
         sol = self.solve(
-            t_span=(t0, float(max_time)), params=params, y0=start, rtol=rtol, atol=atol,
-            event=event, integrator=IntegratorConfig(max_steps=max_steps),
+            t_span=(t0, float(max_time)),
+            params=params,
+            y0=start,
+            rtol=rtol,
+            atol=atol,
+            event=event,
+            integrator=IntegratorConfig(max_steps=max_steps),
         )
         return float(sol.t[-1]), sol.state[-1], sol
 
     f = lambda t: lambda y: self.derivative(y, params, t=t)
-    t_final, state, sol, left = _settle(self, segment, f, y0, event, criterion, tol, floor, max_time)
+    t_final, state, sol, left = _settle(
+        self, segment, f, y0, event, criterion, tol, floor, max_time
+    )
     result = self._steady_forward_result(
         state,
         self.derivative(state, params, t=t_final),
@@ -218,6 +226,7 @@ def run_to_steady_state(
 
 def _settle(self, segment, field, y0, event, criterion, tol, floor, max_time):
     from aquakin.integrate.steady import STEP_TOL, relative_newton_step, scaled_residual_event
+
     t, y, sol = segment(0.0, y0, event)
     if criterion == "norm":
         return t, y, sol, 0.0
@@ -225,7 +234,9 @@ def _settle(self, segment, field, y0, event, criterion, tol, floor, max_time):
     while True:
         # How far the linearized dynamics still carry the state within max_time:
         # (I/T - J)^-1 F. A conserved total has no rate, so it adds nothing.
-        f = field(t); F = f(y); J = jnp.eye(y.size) / T - jax.jacfwd(f)(y)
+        f = field(t)
+        F = f(y)
+        J = jnp.eye(y.size) / T - jax.jacfwd(f)(y)
         d = float(relative_newton_step(F, J, jnp.linalg.solve, y, floor))
         SETTLE_LOG.append((t, d))
         if d <= STEP_TOL * tol or t >= T:
@@ -764,9 +775,18 @@ def _steady_forward_frozen(
         # controller, configured as plant.solve's default integrator.
         def segment(t0, start, event):
             sol = _run_diffeqsolve(
-                lambda _t, y, th: rhs(y, th), t0=t0, t1=float(max_time), y0=start, args=theta,
-                saveat=diffrax.SaveAt(t1=True), rtol=rtol, atol=atol, max_steps=max_steps,
-                event=event, order=_DEFAULT_INTEGRATOR.order, factormax=_DEFAULT_INTEGRATOR.factormax,
+                lambda _t, y, th: rhs(y, th),
+                t0=t0,
+                t1=float(max_time),
+                y0=start,
+                args=theta,
+                saveat=diffrax.SaveAt(t1=True),
+                rtol=rtol,
+                atol=atol,
+                max_steps=max_steps,
+                event=event,
+                order=_DEFAULT_INTEGRATOR.order,
+                factormax=_DEFAULT_INTEGRATOR.factormax,
             )
             sol = check_solve_result(
                 solve_status(sol), sol, max_steps=max_steps, what="plant steady-state fallback"
@@ -775,7 +795,15 @@ def _steady_forward_frozen(
             return float(ts[-1]), ys[-1], sol
 
         t_final, state, _, left = _settle(
-            self, segment, lambda t: lambda y: rhs(y, theta), y0, event, criterion, tol, floor, max_time
+            self,
+            segment,
+            lambda t: lambda y: rhs(y, theta),
+            y0,
+            event,
+            criterion,
+            tol,
+            floor,
+            max_time,
         )
     return self._steady_forward_result(
         state,
@@ -890,7 +918,9 @@ def _cached_steady_forward(self, rhs, ptc, influent_time, start):
     if jitted is None:
 
         def _fwd(y0_, params_, scale_floor_):
-            return ptc_forward(rhs, params_, y0_, scale_floor=scale_floor_, day=per_day_factor(self), **ptc)
+            return ptc_forward(
+                rhs, params_, y0_, scale_floor=scale_floor_, day=per_day_factor(self), **ptc
+            )
 
         jitted = jax.jit(_fwd)
         self._solve_cache.put("steady_jit", key, jitted)
