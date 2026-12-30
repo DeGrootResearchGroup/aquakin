@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
+from aquakin.core.kernels import at_least
 from aquakin.integrate._common import PlottableSolutionMixin
 from aquakin.integrate._solution import species_columns
 from aquakin.integrate.seam import _HasNamedSpecies
@@ -195,31 +196,10 @@ def total_flow(flows) -> jnp.ndarray:
     return total
 
 
-def at_least(x, bound) -> jnp.ndarray:
-    """``max(x, bound)``, whose derivative is ``x``'s at ``x == bound``.
-
-    ``jnp.maximum`` gives each argument half of it at a tie, and a flow often is
-    exactly on its bound: a closed pump, a bypass that takes nothing.
-
-    Parameters
-    ----------
-    x : jax.typing.ArrayLike
-        The value to bound.
-    bound : float
-        Its lower bound.
-
-    Returns
-    -------
-    jnp.ndarray
-        The bounded value.
-    """
-    return jnp.where(x < bound, bound, x)
-
-
 def within(x, low, high) -> jnp.ndarray:
     """``clip(x, low, high)``, whose derivative is ``x``'s on either bound too.
 
-    The two-sided :func:`at_least`: a pump that is off, or that takes the whole feed.
+    The two-sided :func:`~aquakin.core.kernels.at_least`: a pump that is off, or that takes the whole feed.
 
     Parameters
     ----------

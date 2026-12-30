@@ -45,10 +45,11 @@ from typing import TYPE_CHECKING, NamedTuple
 import jax
 import jax.numpy as jnp
 
+from aquakin.core.kernels import at_least
 from aquakin.plant._constants import check_fraction, check_not_negative, check_positive
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
-from aquakin.plant.streams import Stream, at_least, within
+from aquakin.plant.streams import Stream, within
 from aquakin.plant.units import DeclaredStateUnit, context_state
 
 if TYPE_CHECKING:  # pragma: no cover

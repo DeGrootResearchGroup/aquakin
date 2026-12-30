@@ -190,3 +190,23 @@ def test_strong_cation_state_drives_pH():
     h = 1e-7  # 3e-5 relative to S_cat
     fd = (float(pH_of(3.0e-3 + h)) - float(pH_of(3.0e-3 - h))) / (2.0 * h)
     assert g == pytest.approx(fd, rel=1e-5)
+
+
+@pytest.mark.parametrize("ion", ["S_cat", "S_an"])
+def test_pH_responds_in_full_to_the_first_of_a_strong_ion(ion):
+    """With activity coefficients a strong ion acts on the pH by its charge and by the
+    ionic strength. From exactly 0 both slopes are the ones from above, so the
+    gradient matches a one-sided difference; the clip at zero gave half of it (#2076)."""
+    text = YAML_IONS.replace("  field: pH\n", "  field: pH\n  activity_model: davies\n")
+    net = compile_model(ModelSpec.model_validate(yaml.safe_load(text)))
+    C0 = net.default_concentrations().at[net.species_index[ion]].set(0.0)
+    p, fields = net.default_parameters(), SpatialConditions.uniform(1, T=20.0).fields
+
+    def pH_of(amount):
+        C = C0.at[net.species_index[ion]].set(amount)
+        return net.derived_condition_fn(C, p, fields, 0)["pH"]
+
+    h = 1e-8
+    fd = (4.0 * float(pH_of(h)) - float(pH_of(2.0 * h)) - 3.0 * float(pH_of(0.0))) / (2.0 * h)
+    assert abs(fd) > 1.0
+    assert float(jax.grad(pH_of)(0.0)) == pytest.approx(fd, rel=1e-4)
