@@ -17,6 +17,7 @@ import pytest
 
 from aquakin import OptimizerConfig
 from aquakin.plant import ActivatedSludgeTank, Aeration, MBRUnit, TankZone, evaluate_plant
+from aquakin.plant.compiled import CompiledPlant
 from aquakin.plant.derived import settings
 from aquakin.plant.errors import WiringError
 from aquakin.plant.plant import Plant
@@ -463,7 +464,7 @@ def test_a_fit_bound_a_unit_cannot_run_at_is_refused_before_a_solve(simple_model
     def solve(*_, **__):
         raise RuntimeError("solved")
 
-    monkeypatch.setattr(Plant, "solve", solve)
+    monkeypatch.setattr(CompiledPlant, "solve", solve)
     for pair in ((1.5, 2.0), (-2.0, -0.5)):
         with pytest.raises(ValueError, match=rf"of '{name}' hold no value .* 0 to 1"):
             fit(pair)

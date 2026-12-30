@@ -819,7 +819,7 @@ def parameter_owners(self) -> dict:
     """
     owners = {name: self.units[name] for name in self._unit_order}
     for name, series in self.influents.items():
-        carries_temperature = series.at(jnp.asarray(0.0)).scalars.get("T") is not None
+        carries_temperature = series.T is not None
         constants = influent_constants(series)
         if carries_temperature or constants:
             owners[name] = InfluentParameters(name, carries_temperature, constants)
