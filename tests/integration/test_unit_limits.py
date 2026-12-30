@@ -301,6 +301,42 @@ def test_a_profile_over_one_fraction_starts_the_other_within_what_it_leaves(simp
         plant_profile_likelihood(plant, data, t, ["split.a", plant.parameter_names()[0]], **options)
 
 
+@pytest.mark.parametrize("transform", ["none", "positive_log", "logit"])
+def test_a_profile_near_the_limit_keeps_the_fraction_it_pins(simple_model, transform):
+    """Past 1 the splitter scales every fraction, the pinned one too, and the curve went
+    flat at 0.13: no upper bound. Held within what is left, each point fits as well as a
+    split with that ``a`` can, which from 0.85 on is with all the rest to ``b``."""
+    plant, data, t, y0 = _split_data(simple_model, (0.75, 0.2), noise=0.05)
+    grid = np.array([0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 1.0])
+    profile = plant_profile_likelihood(
+        plant, data, t, ["split.a", "split.b"], profile_param="split.a", grid=grid, sigma=0.05,
+        t_span=(0.0, 10.0), y0=y0, observables=OBSERVED, transforms={"split.b": transform})
+
+    def loss(a, b):
+        params = plant.parameter_values({"split.a": a, "split.b": b})
+        sol = plant.solve((0.0, 10.0), t_eval=t, params=params, y0=y0)
+        fitted = np.stack([np.asarray(sol.C_named(u, "A")) for u in ("tank_a", "tank_b")], axis=1)
+        return 0.5 * np.sum(((data - fitted) / 0.05) ** 2) + data.size * np.log(0.05)
+
+    np.testing.assert_allclose(profile.loss[4:], [loss(a, 1.0 - a) for a in grid[4:]], rtol=1e-6)
+    assert 0.65 < profile.ci[0] < 0.7 and 0.8 < profile.ci[1] < 0.85
+    for a, fit in zip(grid, profile.fits, strict=True):
+        assert fit.params_named["split.b"] <= 1.0 - a + 1e-11
+
+
+def test_a_profile_leaves_a_gap_where_a_fit_ends_on_a_split_the_plant_cannot_run(simple_model):
+    """Beside a ``b`` of at least 0.3 no ``a`` above 0.7 is allowed; the point at 0.76 ran
+    at 0.72, fitted best, and was the estimate."""
+    plant, data, t, y0 = _split_data(simple_model, (0.75, 0.1))
+    with pytest.warns(RuntimeWarning, match=r"split\.a=0\.76 ended on settings.*recorded as a gap"):
+        profile = plant_profile_likelihood(
+            plant, data, t, ["split.a", "split.b"], profile_param="split.a",
+            grid=np.array([0.6, 0.7, 0.76]), sigma=0.01, t_span=(0.0, 10.0), y0=y0,
+            observables=OBSERVED, optimizer=OptimizerConfig(bounds={"split.b": (0.3, 1.0)}))
+    assert profile.mle == 0.7
+    assert profile.fits[2] is None and np.isnan(profile.loss[2])
+
+
 @pytest.mark.parametrize("least_a", [0.8, 0.0])
 def test_a_fit_that_ends_on_fractions_summing_past_1_says_so(simple_model, least_a):
     """Bounds that leave no pair within 1, or none that fits as well as one past it: the
