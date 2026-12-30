@@ -244,7 +244,8 @@ _FIELDS = {
         "takes rtol, atol, factormax, dtmax and max_steps. colored_jacobian (auto, true or "
         "false) chooses whether the implicit solver's Jacobian is built by graph colouring. "
         "reuse_jacobian (true or false) keeps it over several steps, which makes a long run "
-        "faster and a little less accurate, within the tolerances. Not for a steady state.",
+        "faster; at a loose rtol such as 1e-4 the average error can double. Not for a "
+        "steady state.",
         None,
     ),
     "streams": (
