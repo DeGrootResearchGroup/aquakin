@@ -20,7 +20,6 @@ import warnings
 
 import diffrax
 import jax
-import numpy as np
 import jax.numpy as jnp
 
 from aquakin.core.tracing import is_traced
