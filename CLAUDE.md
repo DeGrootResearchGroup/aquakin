@@ -168,7 +168,8 @@ To reuse compiled programs between local runs, as CI does, point
 `JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS=0`; it grows without bound, so delete
 it now and then.
 
-**Mutation testing** checks that the tests of the expression languages can fail:
+**Mutation testing** checks that the tests of the expression languages, the unit
+conversion and the operating cost can fail:
 `pip install -e ".[test,mutation]"`, then `mutmut run` and
 `python scripts/check_mutants.py` (the modules and their tests are in
 `[tool.mutmut]` in `pyproject.toml`; the rule is in `.claude/rules/tests.md`).

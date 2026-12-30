@@ -258,8 +258,11 @@ pythonVersion = "3.12"
 # mutmut -- mutation testing (the `mutation` extra and CI job). It mutates the
 # modules in `source_paths`, runs the tests in `pytest_add_cli_args_test_selection`
 # against each mutant, and scripts/check_mutants.py holds each module's surviving
-# mutants to its recorded count. The modules are the expression languages: pure
-# Python whose tests run in seconds, where a mutation run is affordable.
+# mutants to its recorded count. The modules are the expression languages, the
+# unit conversion and the operating cost: pure Python whose tests run in seconds,
+# where a mutation run is affordable. `tests/unit/test_unit_spellings.py` is not
+# selected: with it, 67 mutants of the unit conversion time out as if their
+# workers hung, for a reason not found yet (#2131).
 # `also_copy` gives mutmut's copy of the package the modules it does not mutate,
 # and the example projects one of the tests reads.
 [tool.mutmut]
@@ -270,6 +273,8 @@ source_paths = [
     "aquakin/core/time_expr.py",
     "aquakin/plant/measures.py",
     "aquakin/plant/control_law.py",
+    "aquakin/plant/cost.py",
+    "aquakin/utils/unit_convert.py",
 ]
 also_copy = ["aquakin", "conftest.py"]
 # JAX must start after the fork, never before: a process forked from one that
@@ -306,6 +311,9 @@ pytest_add_cli_args_test_selection = [
     "tests/unit/test_control_law.py",
     "tests/unit/test_core_raises.py",
     "tests/unit/test_rate_function_registry.py",
+    "tests/unit/test_unit_conversion.py",
+    "tests/unit/test_temperature_units.py",
+    "tests/unit/test_ghg_cost.py",
 ]
 
 # ---------------------------------------------------------------------------
