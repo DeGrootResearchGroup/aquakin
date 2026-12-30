@@ -25,7 +25,7 @@ import diffrax
 import jax
 import jax.numpy as jnp
 
-from aquakin.core.tracing import is_traced
+from aquakin.core.tracing import is_traced, outside_trace
 from aquakin.integrate._cache import solver_cache_key
 from aquakin.integrate._common import (
     DifferentiationConfig,
@@ -69,6 +69,7 @@ from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_dif
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.boundary_flux import BoundaryFlux, FluxLayout, flux_integrand, flux_layout
 from aquakin.plant.collapse import collapse_diagnoser
+from aquakin.plant.concrete import is_concrete
 from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.flow_setpoint import influent_with_parameters
 from aquakin.plant.influent import (
@@ -858,7 +859,8 @@ def _validate_solve_args(
 def _run_one_time_guards(self, t0, params, y0):
     """One-time, concrete recycle diagnostics + map-constancy caching.
 
-    Skipped under tracing (``params``/``y0`` are JAX tracers). Runs the
+    Skipped where a value is traced (``params``, ``y0``, a unit's setting or a feed);
+    concrete ones are read outside any trace the solve runs in. Runs the
     affinity / sweep-convergence warnings once per plant, and probes whether
     the recycle concentration map ``M`` and flow map ``A`` are
     state-independent (so they can be cached once per solve). Only warns;
@@ -875,8 +877,10 @@ def _run_one_time_guards(self, t0, params, y0):
     (Re-probing at sampled times would close this; deferred as a known
     limitation -- see issue #255.)
     """
-    if not any(is_traced(v) for v in (params, y0)):
-        check_solve_start(self, params)
+    if not is_concrete(self, params, y0):
+        return
+    check_solve_start(self, params)
+    with outside_trace():
         self._recycle._refuse_closed_loops(jnp.asarray(t0), params, self._split_state(y0))
         if "flow affinity" not in self._checked_once:
             self._checked_once.add("flow affinity")
@@ -1092,10 +1096,11 @@ def _solve_forward_fast(
             concrete_settings_key(rtol, atol, None, None, max_steps),
             self._recycle._recycle_map_constant,
         )
-        jitted = self._solve_cache.get("jit", fkey)
-        if jitted is None:
-            jitted = self._build_jitted_forward_fast(rf, rtol=rtol, atol=atol, max_steps=max_steps)
-            self._solve_cache.put("jit", fkey, jitted)
+        jitted = self._solve_cache.built(
+            "jit",
+            fkey,
+            lambda: self._build_jitted_forward_fast(rf, rtol=rtol, atol=atol, max_steps=max_steps),
+        )
         with friendly_solve_errors(what="plant forward_fast solve"):
             ts, ys, result = jitted(y0, params, jnp.asarray(t0), jnp.asarray(t1), te)
             ts, ys = check_solve_result(
@@ -1211,9 +1216,10 @@ def _solve_jax_adjoint(
             report.flux is not None,
         )
     )
-    jitted = self._solve_cache.get("jit", cache_key)
-    if jitted is None:
-        jitted = self._build_jitted_solve(
+    jitted = self._solve_cache.built(
+        "jit",
+        cache_key,
+        lambda: self._build_jitted_solve(
             event=event,
             settings=_DiffraxSettings(
                 rtol=rtol,
@@ -1227,10 +1233,9 @@ def _solve_jax_adjoint(
                 order=order,
             ),
             flux=report.flux,
-        )
-        if cache_key is not None:
-            # An adjoint keyed by identity (see _adjoint_key) is kept alive with it.
-            self._solve_cache.put("jit", cache_key, jitted, adjoint)
+        ),
+        adjoint,  # one keyed by identity (see _adjoint_key) is kept alive with it
+    )
 
     with friendly_solve_errors(what="plant solve"):
         ts, ys, result = jitted(y0, params, None, jnp.asarray(t0), jnp.asarray(t1), t_eval)
@@ -1375,9 +1380,6 @@ def _event_segment_solver(self, settings, events, *, has_t_eval, flux=None):
             self._recycle.cache_flags(),
             flux is not None,
         )
-        cached = self._solve_cache.get("jit", key)
-        if cached is not None:
-            return cached[0]
 
     def rhs_with_maps(ctx):
         # The context is the solve's (maps, params): the params place the
@@ -1388,14 +1390,15 @@ def _event_segment_solver(self, settings, events, *, has_t_eval, flux=None):
             return rhs
         return Quadrature(rhs, flux_integrand(self, maps), flux.size)
 
-    solve_segment = build_segment_solver(
-        rhs_with_maps, settings, root_events_of(events), has_t_eval=has_t_eval
-    )
-    if key is not None:
+    def build():
+        solve = build_segment_solver(
+            rhs_with_maps, settings, root_events_of(events), has_t_eval=has_t_eval
+        )
         # An adjoint keyed by identity (see _adjoint_key) is kept alive with the
         # entry so its id cannot be reused by another object while it exists.
-        self._solve_cache.put("jit", key, (solve_segment, settings.adjoint))
-    return solve_segment
+        return solve, settings.adjoint
+
+    return self._solve_cache.built("jit", key, build)[0]
 
 
 def _build_jitted_solve(self, *, event, settings, flux=None):

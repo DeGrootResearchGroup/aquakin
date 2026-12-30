@@ -50,10 +50,11 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.jacobian_pattern import jacobian_pattern
-from aquakin.core.tracing import is_traced
+from aquakin.core.tracing import is_traced, outside_trace
 from aquakin.integrate._common import NEWTON_TOL_FACTOR, build_implicit_solver, default_atol
 from aquakin.integrate.pattern_miss import PatternedJacobian
 from aquakin.plant.addressing import default_parameters, initial_state
+from aquakin.plant.concrete import is_concrete
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.input_times import input_sample_times, repeating_switches, switch_times
 from aquakin.plant.signal_bus import signals_published, signals_required
@@ -520,22 +521,24 @@ class ColoredJacobianManager:
         """
         plant = self.plant
         if self._root_finder is None:
-            if is_traced(params) or is_traced(y0):
+            if not is_concrete(plant, params, y0):
                 return None  # can't build under trace
-            t0a = jnp.asarray(float(t0))
-            cached, _ = plant._recycle.cached_rhs(t0a, plant._split_state(y0), params)
+            # Concrete inside a caller's ``jax.jit`` too: the result is kept.
+            with outside_trace():
+                t0a = jnp.asarray(float(t0))
+                cached, _ = plant._recycle.cached_rhs(t0a, plant._split_state(y0), params)
 
-            def rhs_y(y):
-                return cached(t0a, y, params)
+                def rhs_y(y):
+                    return cached(t0a, y, params)
 
-            atol_arr = jnp.asarray(atol)
-            self._root_finder = self._colored_from_probe(
-                rhs_y,
-                y0,
-                rtol=NEWTON_TOL_FACTOR * rtol,
-                atol=NEWTON_TOL_FACTOR * atol_arr,
-                context="colored_jacobian=True",
-            )
+                atol_arr = jnp.asarray(atol)
+                self._root_finder = self._colored_from_probe(
+                    rhs_y,
+                    y0,
+                    rtol=NEWTON_TOL_FACTOR * rtol,
+                    atol=NEWTON_TOL_FACTOR * atol_arr,
+                    context="colored_jacobian=True",
+                )
 
         rf, n_colors, ok = self._root_finder
         return rf if ok else None
@@ -554,11 +557,12 @@ class ColoredJacobianManager:
         rf = self.forward_root_finder(t0, y0, params, rtol, atol)
         if rf is None:
             return solver
-        rf = replace(
-            rf,
-            rtol=NEWTON_TOL_FACTOR * rtol,
-            atol=NEWTON_TOL_FACTOR * jnp.asarray(atol),
-        )
+        with jax.ensure_compile_time_eval():  # the solver goes into a program that is kept
+            rf = replace(
+                rf,
+                rtol=NEWTON_TOL_FACTOR * rtol,
+                atol=NEWTON_TOL_FACTOR * jnp.asarray(atol),
+            )
         # Build through the single-source-of-truth helper: it injects the colored
         # root finder into the user-supplied solver, or into the canonical solver
         # of ``order`` -- so the colored path constructs no solver of its own.

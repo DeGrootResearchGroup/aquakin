@@ -470,21 +470,24 @@ def initial_state(self, overrides: dict[str, jnp.ndarray] | None = None) -> jnp.
             f"valid units are {sorted(self.units)}."
         )
     pieces: list[jnp.ndarray] = []
-    for name in self._unit_order:
-        if name in overrides:
-            vec = jnp.asarray(overrides[name])
-            expected = self.units[name].state_size
-            if vec.shape != (expected,):
-                raise ValueError(
-                    f"initial_state override for unit '{name}' has shape "
-                    f"{vec.shape}, expected ({expected},)."
-                )
-            pieces.append(vec)
-        else:
-            pieces.append(self.units[name].initial_state())
-    if self._temperature_block[1]:
-        pieces.append(self.temperature_model.initial_state(self))
-    return jnp.concatenate(pieces)
+    # A concrete start stays concrete inside a caller's ``jax.jit``, so the solve's
+    # checks can read it there too; a traced setting or override still gives a traced one.
+    with jax.ensure_compile_time_eval():
+        for name in self._unit_order:
+            if name in overrides:
+                vec = jnp.asarray(overrides[name])
+                expected = self.units[name].state_size
+                if vec.shape != (expected,):
+                    raise ValueError(
+                        f"initial_state override for unit '{name}' has shape "
+                        f"{vec.shape}, expected ({expected},)."
+                    )
+                pieces.append(vec)
+            else:
+                pieces.append(self.units[name].initial_state())
+        if self._temperature_block[1]:
+            pieces.append(self.temperature_model.initial_state(self))
+        return jnp.concatenate(pieces)
 
 
 def state_names(self) -> dict[str, tuple[str, ...]]:

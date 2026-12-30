@@ -43,7 +43,6 @@ from typing import TYPE_CHECKING, NamedTuple
 import jax
 
 from aquakin.core.model import CompiledModel
-from aquakin.core.tracing import is_traced
 from aquakin.plant import addressing as _addressing
 from aquakin.plant import adjoint_trajectory as _adjoint_trajectory
 from aquakin.plant import calibrate as _calibrate
@@ -58,8 +57,8 @@ from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant import stream_reading as _stream_reading
 from aquakin.plant.clock_defaults import setting_record
+from aquakin.plant.concrete import holds_tracer
 from aquakin.plant.derived import (
-    Same,
     builds_from_settings,
     detach,
     is_cached_property,
@@ -145,10 +144,10 @@ def compile_plant(self: Plant) -> CompiledPlant:
         for name, kept in held[1]._copied_units.items():
             _warn_of_kept_values(name, self.units[name], kept, self._units_as_built.get(name))
         self._units_as_built = {
-            n: as_built(self.units[n]) for n, s in inputs.units if not _holds_tracer(s)
+            n: as_built(self.units[n]) for n, s in inputs.units if not holds_tracer(s)
         }
         # A traced setting must not outlive its trace.
-        self._compiled = None if _holds_tracer(inputs) else held
+        self._compiled = None if holds_tracer(inputs) else held
     compiled = held[1]
     self._parameter_layout = compiled._parameter_layout  # the plant's own reads take it
     compiled.influent_endpoint = self.influent_endpoint
@@ -450,13 +449,6 @@ class CompiledPlant:
     to_spec = _spec.plant_to_spec
 
 
-def _holds_tracer(record) -> bool:
-    """Whether a snapshot was taken of a setting that is traced."""
-    if isinstance(record, Same):
-        return is_traced(record.obj)
-    return isinstance(record, tuple) and any(_holds_tracer(item) for item in record)
-
-
 class _Kept(NamedTuple):
     """What a compiled plant's copy of a unit holds that its settings do not give:
     ``{public attribute: what they give}``, and the attributes that cannot be told
@@ -483,7 +475,7 @@ def _rebuilt_unit(copied: dict[str, _Kept], name: str, unit):
     unit derives from its settings is computed at once, not traced. A unit with
     a traced setting is built within the trace, and not kept after it.
     """
-    if _holds_tracer(unit_snapshot(unit)):
+    if holds_tracer(unit_snapshot(unit)):
         return _build_again(copied, name, unit)
     with jax.ensure_compile_time_eval():
         return _build_again(copied, name, unit)
@@ -617,7 +609,7 @@ def _added_attributes(unit, built) -> dict:
         if k not in vars(built)
         and not _is_library_state(k)
         and not is_cached_property(unit, k)
-        and not (k.startswith("_") and _holds_tracer(snapshot(v)))
+        and not (k.startswith("_") and holds_tracer(snapshot(v)))
     }
 
 

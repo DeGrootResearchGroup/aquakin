@@ -36,7 +36,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.core.tracing import is_traced
+from aquakin.core.tracing import is_traced, outside_trace
 from aquakin.integrate._common import DifferentiationConfig, IntegratorConfig
 from aquakin.integrate._solver import check_solve_result, validate_t_eval
 from aquakin.integrate.forward_sensitivity import parameter_scale
@@ -57,6 +57,7 @@ from aquakin.integrate.seam import (
 )
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.calibrate import _free_ic_slots, _normalize_free_ic
+from aquakin.plant.concrete import is_concrete
 from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import _native_window, check_start_finite, sampled_rhs
 from aquakin.plant.influent import warn_if_outside_records
@@ -724,11 +725,9 @@ def _steady_sensitivity_kernel(plant, chosen: str, op_meta: tuple, elasticity: b
         ``(m, k)`` sensitivity and the steady-state Jacobian ``dF/dy``.
     """
     key = ("steady_state_sensitivity", chosen, op_meta, elasticity, plant._recycle.cache_flags())
-    kernel = plant._solve_cache.get("jit", key)
-    if kernel is None:
-        kernel = jax.jit(_steady_sensitivity_ift(plant, chosen, op_meta, elasticity))
-        plant._solve_cache.put("jit", key, kernel)
-    return kernel
+    return plant._solve_cache.built(
+        "jit", key, lambda: jax.jit(_steady_sensitivity_ift(plant, chosen, op_meta, elasticity))
+    )
 
 
 def _steady_sensitivity_ift(plant, chosen: str, op_meta: tuple, elasticity: bool):
@@ -1156,17 +1155,20 @@ def solve_sensitivity(
         validate_t_eval(t_eval, t0, t1)
     warn_if_outside_records(plant.influents, t0, t1, plant.time_unit)
     warn_far_from_design_flow(plant, t0, t1)
-    t0a = jnp.asarray(t0)
+    with outside_trace():  # read by the checks inside a caller's trace too
+        t0a = jnp.asarray(t0)
 
     # Cached recycle / flow maps (state-invariant for fixed-pump plants): run
     # the same one-time concrete check plant.solve does; the compiled solve then
     # builds the maps once per solve and reuses them per RHS, so the
     # sensitivity right-hand side does not re-resolve the recycle every call.
-    plant._recycle._refuse_closed_loops(t0a, params_full, plant._split_state(y0))
-    if plant._recycle._recycle_map_constant is None:
-        plant._recycle._check_recycle_map_constant(t0a, y0, params_full)
-    if plant._recycle._flow_map_constant is None:
-        plant._recycle._check_flow_map_constant(t0a, y0, params_full)
+    if is_concrete(plant, params_full, y0):
+        with outside_trace():
+            plant._recycle._refuse_closed_loops(t0a, params_full, plant._split_state(y0))
+            if plant._recycle._recycle_map_constant is None:
+                plant._recycle._check_recycle_map_constant(t0a, y0, params_full)
+            if plant._recycle._flow_map_constant is None:
+                plant._recycle._check_flow_map_constant(t0a, y0, params_full)
 
     columns, theta_aug = _SensitivityColumns.build(
         plant, params_full, free_idx, operating, wrt_initial
@@ -1194,9 +1196,10 @@ def solve_sensitivity(
         settings.max_steps,
         settings.sens_error_control,
     )
-    jitted = plant._solve_cache.get("jit", key)
-    if jitted is None:
-        jitted = _build_sensitivity_solve(
+    jitted = plant._solve_cache.built(
+        "jit",
+        key,
+        lambda: _build_sensitivity_solve(
             plant,
             corrector,
             columns,
@@ -1205,8 +1208,8 @@ def solve_sensitivity(
             dtmax=settings.dtmax,
             max_steps=settings.max_steps,
             sens_error_control=settings.sens_error_control,
-        )
-        plant._solve_cache.put("jit", key, jitted)
+        ),
+    )
     with friendly_solve_errors(what="plant sensitivity solve"):
         ys, S, stats, result = jitted(
             y0,

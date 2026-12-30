@@ -346,6 +346,7 @@ aquakin/
 │   │   ├── mineral_check.py         # the plant's call of core/absent_minerals.py
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
 │   │   │                            #   find an edit made since the last solve
+│   │   ├── concrete.py              # is_concrete: whether a plant's checks can read its values as numbers
 │   │   ├── compiled.py              # CompiledPlant: a plant's structure built once and never
 │   │   │                            #   changed (Plant.compile), which every solve runs on
 │   │   ├── solved_plant.py          # the plant a solution is read with; the copy one is built from

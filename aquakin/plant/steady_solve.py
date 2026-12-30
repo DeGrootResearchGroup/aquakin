@@ -18,18 +18,20 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 import diffrax
 import jax
 import jax.numpy as jnp
 
-from aquakin.core.tracing import is_traced
+from aquakin.core.tracing import is_traced, outside_trace
 from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly_solve_errors
 from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
 from aquakin.integrate.seam import _run_diffeqsolve
 from aquakin.integrate.steady import steady_scale_floor
 from aquakin.plant.biogas import per_day_factor
+from aquakin.plant.concrete import is_concrete
 from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.influent import warn_if_outside_records
@@ -756,11 +758,7 @@ def _steady_forward_frozen(
     if isinstance(rhs, _FrozenRhs):
         numbers = (float(x) for x in (max_time, rtol, ss_rtol, ss_atol, tol))
         key = ("forward", rhs, criterion, int(max_steps), *numbers)
-        compiled = self._solve_cache.get("steady_jit", key)
-        if compiled is None:
-            compiled = jax.jit(run)
-            self._solve_cache.put("steady_jit", key, compiled)
-        run = compiled
+        run = self._solve_cache.built("steady_jit", key, partial(jax.jit, run))
     with friendly_solve_errors(what="plant steady-state fallback"):
         steps, status = run(y0, theta, jnp.asarray(atol), jnp.asarray(floor))
         ts, ys = check_solve_result(
@@ -826,19 +824,19 @@ def _colored_steady_jacobian(self, t, params, y0, theta, tol, design):
     keeps the map-recomputing ``rhs`` (primal_rhs is forward-only), so a
     flow-setpoint parameter retains its recycle-map dependence.
     """
-    concrete = not any(is_traced(leaf) for leaf in jax.tree_util.tree_leaves((params, y0)))
-    if design is None and concrete:
-        self._recycle._check_recycle_map_constant(t, y0, params)
-        self._recycle._check_flow_map_constant(t, y0, params)
-        cached, (rmap, _) = self._recycle.cached_rhs(t, self._split_state(y0), params)
-        if rmap is not None:
+    if design is None and is_concrete(self, params, y0):
+        with outside_trace():
+            self._recycle._check_recycle_map_constant(t, y0, params)
+            self._recycle._check_flow_map_constant(t, y0, params)
+            cached, (rmap, _) = self._recycle.cached_rhs(t, self._split_state(y0), params)
+            if rmap is not None:
 
-            def primal_rhs(y, theta):
-                return cached(t, y, theta)
+                def primal_rhs(y, theta):
+                    return cached(t, y, theta)
 
-            jac_fn = self._colored.steady_jacobian_builder(primal_rhs, y0, theta, tol=tol)
-            if jac_fn is not None:
-                return jac_fn, primal_rhs
+                jac_fn = self._colored.steady_jacobian_builder(primal_rhs, y0, theta, tol=tol)
+                if jac_fn is not None:
+                    return jac_fn, primal_rhs
     return None, None  # colored unavailable -> dense forward too
 
 
@@ -887,14 +885,11 @@ def _cached_steady_forward(self, rhs, ptc, influent_time, start):
         bool(ptc["nonneg"]),
         float(influent_time),
     )
-    jitted = self._solve_cache.get("steady_jit", key)
-    if jitted is None:
 
-        def _fwd(y0_, params_, scale_floor_):
-            return ptc_forward(rhs, params_, y0_, scale_floor=scale_floor_, **ptc)
+    def _fwd(y0_, params_, scale_floor_):
+        return ptc_forward(rhs, params_, y0_, scale_floor=scale_floor_, **ptc)
 
-        jitted = jax.jit(_fwd)
-        self._solve_cache.put("steady_jit", key, jitted)
+    jitted = self._solve_cache.built("steady_jit", key, partial(jax.jit, _fwd))
     y0, params, scale_floor = start
     return jitted(y0, params, jnp.asarray(scale_floor))
 
@@ -911,9 +906,10 @@ def _steady_start(self, params, y0, influent_time, design):
     check_start_finite(self, params, y0)
     check_solve_start(self, params)
     warn_far_from_design_flow(self, float(influent_time), None)
-    t = jnp.asarray(float(influent_time))
-    if design is None and not any(is_traced(leaf) for leaf in (params, y0)):
-        self._recycle._refuse_closed_loops(t, params, self._split_state(y0))
+    with outside_trace():
+        t = jnp.asarray(float(influent_time))
+        if design is None and is_concrete(self, params, y0):
+            self._recycle._refuse_closed_loops(t, params, self._split_state(y0))
     return params, y0, t
 
 

@@ -67,6 +67,9 @@ performance: `docs/plant_performance.md`; accuracy measurements:
 
 ## Compiled-solve caches and structure changes
 
+- **A check or probe that reads values runs where `is_concrete(plant, params, y0)` (`plant/concrete.py`), under
+  `outside_trace()` (`core/tracing.py`; not `jax.ensure_compile_time_eval`, which fires a unit's `error_if`), its time and other inputs made there too**: inside a caller's `jax.jit` JAX
+  traces an operation on constants as well (`tests/integration/test_recycle_plant_inside_jit.py`).
 - **All solver-run memoization that bakes in reactor conditions lives in `SolveCache`**
   (`plant._solve_cache`: the jitted forward and `solve_sensitivity` solves, the steady-state IFT
   sensitivity kernel, the PTC steady solves, the continuation and arclength kernels, the
@@ -87,7 +90,7 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   programs** through a bounded process-wide store (`SolveCache.share_as`, set
   by `plant_from_spec` to the plant class and `_built_fingerprint`: the spec
   fingerprint with the models and tables digested *as loaded*). Read and write
-  those two stores with `SolveCache.get` / `put`, never the dicts, or the
+  those two stores with `SolveCache.built` (it builds outside the caller's trace, #1981), never the dicts, or the
   sharing is skipped. Equal identity must mean an identical program, so
   anything a from-spec plant compiles in must be in the spec fingerprint or in
   the settings key. Every change to a plant must go through `invalidate()`
