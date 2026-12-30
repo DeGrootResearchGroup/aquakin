@@ -119,6 +119,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | Drive a plant from a logged control signal | `aquakin.plant.RecordedSignal`, `aquakin.plant.SignalRecord`, `aquakin.plant.read_signal_record`, `aquakin.plant.write_signal_record` |
 | Catch or silence the warning that a feed is far from `plant.design_flow` | `aquakin.plant.DesignFlowWarning` |
 | Catch or silence the warning that a dissolved species is typed above 1 mol/L (mol/m³ where the model has kmol/m³) | `ImplausibleConcentrationWarning` |
+| Catch or silence the warning that a solve returned a concentration far below zero | `NegativeStateWarning` |
 | Catch or silence the warning that `Plant.steady_state` lost an organism the plant keeps | `aquakin.plant.WashedOutWarning` |
 | Catch a solve that runs outside an influent record | `aquakin.plant.InfluentRangeWarning` |
 | Catch or silence the warnings about a digester: run far from the temperature its kinetics hold at, or failed | `DigesterTemperatureWarning`, `MethanogensNotGrowingWarning` |

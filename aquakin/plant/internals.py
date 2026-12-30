@@ -64,6 +64,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/collapse.py": frozenset({"_unit_order"}),
     # The absent-mineral check perturbs every entry of a solid in the plant's RHS.
     "plant/mineral_check.py": frozenset({"_rhs", "_solve_cache", "_state_layout", "_unit_order"}),
+    # The far-below-zero check reads each unit's part of the saved states.
+    "plant/negative_check.py": frozenset({"_state_layout", "_unit_order"}),
     # Audits: the mass balance and the units check walk units in order and
     # read their layouts and parameter slices; the balance's reaction integral
     # rebuilds each unit's RHS inputs and signals at the saved states.

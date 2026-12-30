@@ -206,6 +206,23 @@ decay then works on less chlorine for the rest of the day. The
 - **`log` of something that can reach zero.** Write `log(1 + [X]/K)`, or keep
   the argument positive some other way.
 
+### A result far below zero
+
+A solve that returns a concentration more than 100 of its own tolerances below zero
+gives a `NegativeStateWarning`. Do not use such a result: the solver succeeded, but no
+amount can be negative.
+
+- **Without `clip_negative_states: true`**, the rates may have run away from a state just
+  below zero. Set it, or give a tighter `atol`.
+- **With it**, a process goes on using a species that has run out, because its rate has
+  no term that stops it. Give the rate one, such as `[NH4]/(K + [NH4])`. (`asm1` takes
+  up ammonia without; `asm1_ammonia_limitation` has it.) A start or a feed that gives a
+  total less than its parts does the same to a total such as `XTSS`.
+
+Charge balances (an alkalinity, or a species with `composition: {charge: ...}` alone)
+may be negative, and are not checked. Nor is a solve inside `jax.jit` or `jax.grad`,
+whose states have no values yet: check the solve itself outside it.
+
 ## Declaring each species' phase
 
 Each species can say which phase it is in: `soluble`, `particulate`, or `gas`
