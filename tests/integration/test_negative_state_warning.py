@@ -1,4 +1,4 @@
-"""Every route that returns states warns of one far below zero, and no shipped model
+"""Every route that returns states warns when one ends far below zero, and no shipped model
 or benchmark plant is warned of (#2265)."""
 
 import warnings
@@ -82,7 +82,7 @@ def test_a_runaway_from_a_slightly_negative_state_is_reported(tmp_path, clip, at
         assert end[0] == pytest.approx(2e-6, abs=1e-6)
     else:
         assert end[0] < -1e3
-        assert len(told) == 1 and "A falls to" in str(told[0].message)
+        assert len(told) == 1 and "A ends at" in str(told[0].message)
         assert told[0].filename == __file__
 
 
@@ -120,7 +120,7 @@ ROUTES = {
 
 @pytest.mark.parametrize("route", ROUTES.values(), ids=ROUTES)
 def test_every_reactor_route_warns(greedy, route):
-    with pytest.warns(NegativeStateWarning, match="A falls to"):
+    with pytest.warns(NegativeStateWarning, match="A ends at"):
         route(greedy)
 
 
@@ -145,7 +145,7 @@ PLANT_ROUTES = {
 
 @pytest.mark.parametrize("route", PLANT_ROUTES.values(), ids=PLANT_ROUTES)
 def test_every_plant_route_warns(tank, route):
-    with pytest.warns(NegativeStateWarning, match="A falls to .* in unit 'tank'"):
+    with pytest.warns(NegativeStateWarning, match="A ends at .* in unit 'tank'"):
         route(tank, _C0)
 
 
@@ -170,7 +170,8 @@ def test_no_shipped_model_is_warned_of(name):
 
 @pytest.mark.parametrize("name", ["bsm1", "a2o", pytest.param("bsm2", marks=pytest.mark.slow)])
 def test_no_benchmark_plant_is_warned_of(name):
-    """From its initial state, far from where it settles, at a loose tolerance."""
+    """From its initial state, far from where it settles. BSM2's ammonia dips to
+    -0.3 g/m3 in the first hours on the way, whatever the solver."""
     plant, _, params = golden_numbers._BUILDERS[name]()
     with warnings.catch_warnings():
         warnings.simplefilter("error", NegativeStateWarning)

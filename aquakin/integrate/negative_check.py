@@ -22,7 +22,7 @@ def check_saved_states(
     states,
     where: Callable[[int], str] = lambda k: "",
 ) -> None:
-    """Warn of a concentration far below zero in what ``reactor`` returns.
+    """Warn of a concentration that ends far below zero in what ``reactor`` returns.
 
     Parameters
     ----------

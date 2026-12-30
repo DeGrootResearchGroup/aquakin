@@ -208,7 +208,7 @@ decay then works on less chlorine for the rest of the day. The
 
 ### A result far below zero
 
-A solve that returns a concentration more than 100 of its own tolerances below zero
+A solve that ends with a concentration more than 100 of its own tolerances below zero
 gives a `NegativeStateWarning`. Do not use such a result: the solver succeeded, but no
 amount can be negative.
 
@@ -221,7 +221,9 @@ amount can be negative.
 
 Charge balances (an alkalinity, or a species with `composition: {charge: ...}` alone)
 may be negative, and are not checked. Nor is a solve inside `jax.jit` or `jax.grad`,
-whose states have no values yet: check the solve itself outside it.
+whose states have no values yet: check the solve itself outside it. Only the last saved
+state is judged, so look yourself for a dip in between, as when a plant starts far from
+where it settles.
 
 ## Declaring each species' phase
 

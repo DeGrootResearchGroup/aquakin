@@ -25,7 +25,7 @@ class SolveStart(NamedTuple):
 
 
 def check_plant_states(plant, what: str, states, start: SolveStart) -> None:
-    """Warn of a concentration far below zero in the saved ``states``.
+    """Warn of a concentration that ends far below zero in the saved ``states``.
 
     Parameters
     ----------

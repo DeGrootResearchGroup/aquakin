@@ -1,4 +1,4 @@
-"""The check for a concentration a solve left far below zero (#2265)."""
+"""The check for a solve that ends far below zero (#2265)."""
 
 import warnings
 
@@ -34,9 +34,12 @@ def test_the_limit_is_in_the_solves_own_tolerances(simple_model, tolerances, war
     assert bool(_warned(simple_model, [[500.0, 1.0], [low, 1.0]])) is warns
 
 
-def test_any_saved_time_counts_not_only_the_last(simple_model):
-    message, = _warned(simple_model, [[1.0, 0.0], [-5.0, 0.0], [2.0, 0.0]])
-    assert "A falls to -5" in message and "B" not in message.split(". ")[0]
+def test_a_dip_that_recovers_is_not_reported(simple_model):
+    """The equations can take a species below zero for a while; a state that ran away
+    does not come back."""
+    assert not _warned(simple_model, [[1.0, 0.0], [-5.0, 0.0], [2.0, 0.0]])
+    message, = _warned(simple_model, [[1.0, 0.0], [2.0, 0.0], [-5.0, 0.0]])
+    assert "A ends at -5" in message and "B" not in message.split(". ")[0]
 
 
 def test_a_state_given_far_below_zero_is_not_reported(simple_model):
@@ -54,19 +57,19 @@ def test_a_charge_balance_may_be_negative():
     assert not _warned(asm1, low, np.ones(asm1.n_species))
     low[1, asm1.species_index["SNH"]] = -5.0
     message, = _warned(asm1, low, np.ones(asm1.n_species))
-    assert "SNH falls to -5" in message and "SALK" not in message
+    assert "SNH ends at -5" in message and "SALK" not in message
 
 
 def test_a_column_that_is_no_concentration_is_not_checked(simple_model):
     assert not _warned(simple_model, [[-5.0, 0.0]], species=[None, "B"])
-    assert "A falls to -5" in _warned(simple_model, [[-5.0, 0.0]], species=["A", "B"])[0]
+    assert "A ends at -5" in _warned(simple_model, [[-5.0, 0.0]], species=["A", "B"])[0]
 
 
 def test_of_many_places_the_deepest_is_named_once(simple_model):
     values = np.ones((2, 4, 2))
     values[1, 1, 0], values[1, 3, 0] = -5.0, -7.0
     message, = _warned(simple_model, values, np.ones((4, 2)), where=lambda k: f"cell {k}")
-    assert "A falls to -7" in message and "in cell 3" in message and "cell 1" not in message
+    assert "A ends at -7" in message and "in cell 3" in message and "cell 1" not in message
 
 
 def test_each_place_may_have_its_own_tolerance(simple_model):
@@ -80,6 +83,11 @@ def test_each_place_may_have_its_own_tolerance(simple_model):
 def test_round_off_is_not_far_below_zero_without_an_atol(simple_model):
     """With ``atol = 0`` a state that is all round-off would have next to no tolerance."""
     assert not _warned(simple_model, [[1.0, 0.0], [1.0, -1e-17]], atol=0.0)
+
+
+@pytest.mark.parametrize("shape", [(0, 2), (1, 0, 2)], ids=["no times", "no cells"])
+def test_an_empty_result_is_passed_over(simple_model, shape):
+    assert not _warned(simple_model, np.ones(shape), np.ones(shape[1:]))
 
 
 def test_nothing_is_said_under_a_trace(simple_model):
@@ -109,5 +117,5 @@ def test_a_long_list_is_cut_short():
 
     asm1 = aquakin.load_model("asm1")
     message, = _warned(asm1, -np.ones((1, asm1.n_species)), np.ones(asm1.n_species))
-    assert message.count("falls to") == 3
+    assert message.count("ends at") == 3
     assert f"and {asm1.n_species - 4} more" in message  # all but the three and SALK

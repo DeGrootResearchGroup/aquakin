@@ -4,6 +4,10 @@ A solver keeps each state to its tolerance, so a concentration that is really ze
 come back slightly negative. Far below that, something else happened: the rates ran
 away from a slightly negative state, or the equations go on using a species that has
 run out. The solve succeeds either way, so :func:`warn_far_below_zero` says it.
+
+Only where a solve ends is judged. A state that ran away does not come back, while one
+that the equations take below zero for a while does: BSM2, started from its plain
+initial state, uses more ammonia than one tank has in the first hours, then settles.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ if TYPE_CHECKING:
 
 #: How far below zero, in the solve's own tolerances (``atol + rtol |y|``), a state is
 #: reported. Over every shipped model and the benchmark plants a state that is really
-#: zero went at most 1 below; one that ran away, at least 1e4.
+#: zero ended at most 1 below; one that ran away, at least 9,998.
 FAR_BELOW_ZERO = 100.0
 
 #: The most states a message names.
@@ -34,7 +38,7 @@ _CHARGE_BALANCES = frozenset({"SALK", "SHCO", "S_cat", "S_an"})
 
 
 class NegativeStateWarning(UserWarning):
-    """A solve returned a concentration far below zero."""
+    """A solve ended with a concentration far below zero."""
 
 
 def charge_only_species(model: CompiledModel) -> set[str]:
@@ -51,7 +55,8 @@ class SavedStates(NamedTuple):
     result (a plant's unit), or many alike (a reactor's cells)."""
 
     model: CompiledModel
-    #: The states, shape ``(n_t, n)``, or ``(n_t, places, n)``.
+    #: The states in order, shape ``(n_t, n)``, or ``(n_t, places, n)``: the last one is
+    #: judged, against the largest of each.
     values: Any
     #: The states the solve started from, ``values``' shape without its first axis.
     start: Any
@@ -65,24 +70,24 @@ class SavedStates(NamedTuple):
 
 
 class _Deep(NamedTuple):
-    """One species far below zero, at the place it is lowest in tolerances."""
+    """One species that ended far below zero, at the place it did so by most tolerances."""
 
     depth: float
-    lowest: float
+    end: float
     species: str
     where: str
     model: CompiledModel
 
 
 def _deep_states(group: SavedStates, rtol: float) -> list[_Deep]:
-    """Each species of ``group`` far below zero, where it is deepest."""
+    """Each species of ``group`` that ends far below zero, where it is deepest."""
     values = np.asarray(group.values, dtype=float)
-    values = values.reshape(len(values), -1, values.shape[-1])
-    start = np.asarray(group.start, dtype=float).reshape(values.shape[1:])
     if not values.size:
         return []
-    lowest = values.min(axis=0)
-    if not (lowest < 0.0).any():
+    values = values.reshape(len(values), -1, values.shape[-1])
+    start = np.asarray(group.start, dtype=float).reshape(values.shape[1:])
+    end = values[-1]
+    if not (end < 0.0).any():
         return []
     size = np.maximum(np.abs(values).max(axis=0), np.abs(start))
     # With atol = 0 a state at round-off of the others would have next to no tolerance.
@@ -92,19 +97,19 @@ def _deep_states(group: SavedStates, rtol: float) -> list[_Deep]:
     tolerance = atol + rtol * size + round_off
     # A state that starts far below zero was given so, or is of a kind that may be.
     limit = -FAR_BELOW_ZERO * tolerance
-    depth = np.where((lowest < limit) & (start >= limit), -lowest / tolerance, 0.0)
+    depth = np.where((end < limit) & (start >= limit), -end / tolerance, 0.0)
     signed = charge_only_species(group.model)
     found = []
     for i in np.flatnonzero(depth.any(axis=0)).tolist():
         name = (group.species or group.model.species)[i]
         if name is not None and name not in signed:
             k = int(depth[:, i].argmax())
-            found.append(_Deep(depth[k, i], lowest[k, i], name, group.where(k), group.model))
+            found.append(_Deep(depth[k, i], end[k, i], name, group.where(k), group.model))
     return found
 
 
 def warn_far_below_zero(what: str, groups: Iterable[SavedStates], rtol: float) -> None:
-    """Warn with :class:`NegativeStateWarning` of concentrations far below zero.
+    """Warn with :class:`NegativeStateWarning` of concentrations that end far below zero.
 
     Parameters
     ----------
@@ -139,10 +144,10 @@ def _message(what: str, found: Sequence[_Deep]) -> str:
     named = []
     for d in found[:_NAMED]:
         unit = d.model.species_units.get(d.species, "")
-        amount = f"{d.lowest:.4g}" + (f" {unit}" if unit not in ("", "-") else "")
-        named.append(f"{d.species} falls to {amount}" + (f" in {d.where}" if d.where else ""))
+        amount = f"{d.end:.4g}" + (f" {unit}" if unit not in ("", "-") else "")
+        named.append(f"{d.species} ends at {amount}" + (f" in {d.where}" if d.where else ""))
     more = len(found) - len(named)
-    text = f"The {what} is far below zero, where no amount can be: {'; '.join(named)}"
+    text = f"The {what} ends far below zero, where no amount can be: {'; '.join(named)}"
     text += f"; and {more} more. " if more else ". "
     text += "Do not use this result. "
     unclipped = sorted({d.model.name for d in found if not d.model.clip_negative_states})

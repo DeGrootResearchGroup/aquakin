@@ -87,7 +87,7 @@ aquakin/
 │   │   │                            #   and the Newton solve for the unpaired totals (IFT gradient)
 │   │   ├── absent_minerals.py       # the warning for a mineral a solve had no solid of,
 │   │   │                            #   when a trace of it would grow
-│   │   ├── negative_states.py       # the warning for a concentration a solve left far below zero
+│   │   ├── negative_states.py       # the warning for a solve that ends far below zero
 │   │   ├── mineral_seeds.py         # the solids that precipitate only onto themselves
 │   │   ├── precipitation_plan.py    # the validated precipitation block resolved once (species
 │   │   │                            #   indices, distinct ionic-strength ions) for both engines

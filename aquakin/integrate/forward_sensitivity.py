@@ -745,7 +745,7 @@ class ForwardSensitivityMixin(SolverAttributes):
 
     def _checked_sensitivity(self, y0, result, outputs):
         """``outputs``, ``(ts, y_traj, S_traj)``, of a solve that succeeded; warns of a
-        concentration far below zero."""
+        concentration that ends far below zero."""
         outputs = check_solve_result(result, outputs, max_steps=self.max_steps, what=_SENS_WHAT)
         check_saved_states(self, _SENS_WHAT, y0, outputs[1].reshape(-1, *y0.shape))
         return outputs
