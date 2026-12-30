@@ -243,9 +243,10 @@ def test_a_reverse_fisher_information_solves_to_the_integrators_tolerances(proje
 
 def test_a_calibration_solves_with_the_studys_integrator(project, monkeypatch):
     """Every solve of the fit, and the saved fitted run, take the study's settings."""
+    from aquakin.plant.compiled import CompiledPlant
     from aquakin.study import write_trajectory
 
-    calls = _spy(monkeypatch, Plant, "solve")
+    calls = _spy(monkeypatch, CompiledPlant, "solve")
     folder = project / "studies" / "fit"
     folder.mkdir(parents=True)
     t = np.linspace(0.1, 0.5, 5)

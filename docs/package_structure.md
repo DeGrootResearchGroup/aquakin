@@ -87,6 +87,7 @@ aquakin/
 │   │   │                            #   and the Newton solve for the unpaired totals (IFT gradient)
 │   │   ├── absent_minerals.py       # the warning for a mineral a solve had no solid of,
 │   │   │                            #   when a trace of it would grow
+│   │   ├── negative_states.py       # the warning for a solve that ends far below zero
 │   │   ├── mineral_seeds.py         # the solids that precipitate only onto themselves
 │   │   ├── precipitation_plan.py    # the validated precipitation block resolved once (species
 │   │   │                            #   indices, distinct ionic-strength ions) for both engines
@@ -188,6 +189,7 @@ aquakin/
 │   │   ├── pfr.py                   # PlugFlowReactor, PFRSolution
 │   │   ├── particle.py              # Track, ParticleTrackReactor, integrate_ensemble
 │   │   ├── mineral_check.py         # the reactors' call of core/absent_minerals.py
+│   │   ├── negative_check.py        # the reactors' call of core/negative_states.py
 │   │   ├── cfd.py                   # CFDReactor (Option C runtime coupling)
 │   │   ├── sensitivity.py           # sensitivity(): local autodiff sensitivity
 │   │   ├── fit.py                    # fit(), FitResult: deprecated L-BFGS-B point fitter
@@ -344,11 +346,12 @@ aquakin/
 │   │   ├── switch_constants.py      # the parameters that set when a step() switches, refused by every derivative
 │   │   ├── solution_parameters.py   # the parameter vector a PlantSolution is read at (its own)
 │   │   ├── mineral_check.py         # the plant's call of core/absent_minerals.py
+│   │   ├── negative_check.py        # the plant's call of core/negative_states.py
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
 │   │   │                            #   find an edit made since the last solve
 │   │   ├── compiled.py              # CompiledPlant: a plant's structure built once and never
-│   │   │                            #   changed (Plant.compile); Plant.solve does not use it yet
-│   │   ├── solved_plant.py          # the copy of its plant a solution is read with
+│   │   │                            #   changed (Plant.compile), which every solve runs on
+│   │   ├── solved_plant.py          # the plant a solution is read with; the copy one is built from
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()
 │   │   ├── internals.py             # the private Plant members other modules may use

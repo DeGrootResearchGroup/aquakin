@@ -19,17 +19,22 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.integrate._transforms import to_unconstrained
-from aquakin.plant.flow_setpoint import checked_settings
+from aquakin.plant.flow_setpoint import checked_settings, setting_limits
 from aquakin.plant.units import SharedLimitUnit
 
 #: A loss this much over another, relative to it or to the data's mean square, is as good.
 _AS_GOOD = 1e-9
 
+#: What a free setting is left where those held take all: enough for a bound with two
+#: different ends and for a logarithm, and far below what a unit's own check sees.
+_LEAST_ROOM = 1e-12
+
 if TYPE_CHECKING:
+    from aquakin.plant.compiled import CompiledPlant
     from aquakin.plant.plant import Plant
 
 
-def settings_refused(plant: Plant, params) -> str | None:
+def settings_refused(plant: Plant | CompiledPlant, params) -> str | None:
     """Why a unit refuses the settings in the parameter vector ``params``, if one does."""
     try:
         checked_settings(plant, params)
@@ -38,7 +43,9 @@ def settings_refused(plant: Plant, params) -> str | None:
     return None
 
 
-def within_shared_limits(plant: Plant, fitted: dict[str, float], params) -> dict[str, float]:
+def within_shared_limits(
+    plant: Plant | CompiledPlant, fitted: dict[str, float], params
+) -> dict[str, float]:
     """The fitted values, with those past a limit they share brought within it.
 
     Parameters
@@ -69,7 +76,58 @@ def within_shared_limits(plant: Plant, fitted: dict[str, float], params) -> dict
     return {**fitted, **changed} if changed else fitted
 
 
-def continued_within_shared_limits(plant: Plant, problem, run):
+def held_within_shared_limits(
+    plant: Plant | CompiledPlant, params, free: list[str], bounds: dict | None
+) -> tuple[jnp.ndarray, dict | None]:
+    """Where a fit of ``free`` starts, and its bounds, when the values held must stay as given.
+
+    A search that steps past a shared limit runs the plant with *every* setting that
+    shares it brought back, the held ones too. A profile pins one of them, so its points
+    would then be fits at another value than the grid's. Bounded by what the held ones
+    leave, a fit of one free setting cannot step past the limit. Several free ones
+    together still can.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant.
+    params : array_like
+        The full parameter vector, with the held settings and the starts.
+    free : list of str
+        The parameters being fitted, by their plant names.
+    bounds : dict or None
+        The caller's bounds (``OptimizerConfig.bounds``).
+
+    Returns
+    -------
+    params : jnp.ndarray
+        ``params`` with the free settings within the limits.
+    bounds : dict or None
+        ``bounds``, each free setting's upper end no more than the held ones leave. A
+        bound whose lower end is past that is left as it is: no value of it is allowed.
+    """
+    fitted = {n: float(params[plant.parameter_index(n)]) for n in free}
+    for name, value in within_shared_limits(plant, fitted, params).items():
+        if value != fitted[name]:
+            params = params.at[plant.parameter_index(name)].set(max(value, _LEAST_ROOM))
+    limited = dict(bounds or {})
+    for name in free:
+        most = setting_limits(plant, name, fitted[name])[1]
+        if most is None:
+            continue
+        alone = params
+        for other in free:
+            alone = alone.at[plant.parameter_index(other)].set(most if other == name else 0.0)
+        left = max(within_shared_limits(plant, {name: most}, alone)[name], _LEAST_ROOM)
+        low, high = limited.get(name) or (None, None)
+        if left < (most if high is None else min(high, most)) and (low is None or low < left):
+            limited[name] = (low, left)
+            if params[plant.parameter_index(name)] > left:  # by a rounding
+                params = params.at[plant.parameter_index(name)].set(left)
+    return params, limited or bounds
+
+
+def continued_within_shared_limits(plant: Plant | CompiledPlant, problem, run):
     """The multistart runner ``run``, continued once where it ends past a shared limit.
 
     Parameters

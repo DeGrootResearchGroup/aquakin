@@ -60,6 +60,7 @@ from aquakin.plant.calibrate import _free_ic_slots, _normalize_free_ic
 from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import _native_window, check_start_finite, sampled_rhs
 from aquakin.plant.influent import warn_if_outside_records
+from aquakin.plant.negative_check import SolveStart, check_plant_states
 from aquakin.plant.results import PlantSolution
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
 from aquakin.plant.state_checks import check_solve_start
@@ -652,6 +653,7 @@ def steady_state_sensitivity(
     Exact when the steady Jacobian ``dF/dy`` is full rank (true for the shipped
     models at their operating point; see :func:`solve_steady_state`).
     """
+    plant = plant._solution_plant()  # the plant as it stands, compiled
     params, wrt_list = _params_and_wrt(plant, params, wrt)
     if state is not None:
         # No solve runs to refuse a non-finite start, so refuse it here, as
@@ -1134,6 +1136,7 @@ def solve_sensitivity(
     from aquakin.integrate._common import friendly_solve_errors
 
     corrector = settings.corrector
+    plant = plant._solution_plant()  # the plant as it stands, compiled
     plant._build_state_layout()
     plant._build_parameter_layout()
     params_full, free_list = _params_and_wrt(plant, params, wrt)
@@ -1217,6 +1220,9 @@ def solve_sensitivity(
         ys, S, stats = check_solve_result(
             result, (ys, S, stats), max_steps=settings.max_steps, what="plant sensitivity solve"
         )
+    check_plant_states(
+        plant, "plant sensitivity solve", ys, SolveStart(y0, settings.rtol, tol.atol)
+    )
     S = columns.initial_state_columns(S)
     ts = te if time_factor == 1.0 else te / time_factor
     if return_stats:

@@ -78,6 +78,7 @@ from aquakin.plant.influent import (
 )
 from aquakin.plant.input_times import sampled_rhs
 from aquakin.plant.mineral_check import check_plant_minerals
+from aquakin.plant.negative_check import SolveStart, check_plant_states
 from aquakin.plant.results import (
     PlantSolution,
 )
@@ -587,6 +588,7 @@ def solve(
     # DifferentiationConfig -> the internal gradient / adjoint routing, a pure
     # decode of (mode, method); the combination checks are _validate_solve_args.
     gradient, adjoint, adjoint_max_steps, adjoint_low_memory = self._resolve_diff_config(diff)
+    self = self._solution_plant()  # the plant as it stands, compiled
     params, y0, atol_eff = _solve_start(self, params, y0, atol, rtol)
     t0, t1, t_eval, _time_factor = _native_window(self, t_span, t_eval, time_unit, dtmax)
     if t_eval is not None:
@@ -877,8 +879,8 @@ def _run_one_time_guards(self, t0, params, y0):
     if not any(is_traced(v) for v in (params, y0)):
         check_solve_start(self, params)
         self._recycle._refuse_closed_loops(jnp.asarray(t0), params, self._split_state(y0))
-        if not self._flow_affinity_checked:
-            self._flow_affinity_checked = True
+        if "flow affinity" not in self._checked_once:
+            self._checked_once.add("flow affinity")
             self._recycle._resolve_flows(
                 jnp.asarray(t0),
                 params,
@@ -887,8 +889,8 @@ def _run_one_time_guards(self, t0, params, y0):
             )
         # Companion diagnostic: does the fixed-pass recycle concentration
         # sweep converge at recycle_passes? (warns once, never blocks.)
-        if not self._recycle_convergence_checked:
-            self._recycle_convergence_checked = True
+        if "recycle convergence" not in self._checked_once:
+            self._checked_once.add("recycle convergence")
             self._recycle._check_recycle_convergence(jnp.asarray(t0), self._split_state(y0), params)
         # Is the recycle affine map M state-independent? If so, it can be
         # precomputed once per solve and reused -- a large per-RHS saving.
@@ -903,7 +905,9 @@ def _run_one_time_guards(self, t0, params, y0):
         # so a forward jax_adjoint solve never builds it.)
 
 
-def _finalize_solution(self, ts, ys, *, params, time_factor, time_unit, events_log=None, flux=None):
+def _finalize_solution(
+    self, ts, ys, *, params, start, time_factor, time_unit, events_log=None, flux=None
+):
     """Wrap a solved ``(ts, ys)`` pair into a :class:`PlantSolution`.
 
     Rescales the native solver times back to the caller's requested unit
@@ -911,19 +915,21 @@ def _finalize_solution(self, ts, ys, *, params, time_factor, time_unit, events_l
     solution reports its times in it. Shared by every solve-dispatch path so the
     rescale + construction lives in one place rather than being repeated apiece.
     The solution keeps ``params``, the full vector the solve ran with, so what
-    is read from it later is read at those parameters.
+    is read from it later is read at those parameters. ``start`` is the
+    :class:`~aquakin.plant.negative_check.SolveStart` the states are checked against.
     """
     boundary_flux = None
     if flux is not None:  # the integrated boundary fluxes follow the states
         ys, values = split_quadrature(ys, flux.size)
         boundary_flux = BoundaryFlux(values, flux)
+    check_plant_states(self, "plant solve", ys, start)
     check_plant_minerals(self, "plant solve", ts, ys, params)
     if time_factor != 1.0:
         ts = ts / time_factor  # native -> requested unit
     return PlantSolution(
         t=ts,
         state=ys,
-        plant=self._solution_plant(),
+        plant=self,
         events_log=events_log,
         _requested_time_unit=time_unit,
         params=params,
@@ -1017,8 +1023,9 @@ def _solve_stable_adjoint(
         ys = ys[None, :]
     else:
         ts = jnp.asarray(t_eval)
+    start = SolveStart(y0, rtol, atol)
     return self._finalize_solution(
-        ts, ys, params=params, time_factor=time_factor, time_unit=time_unit
+        ts, ys, params=params, start=start, time_factor=time_factor, time_unit=time_unit
     )
 
 
@@ -1104,8 +1111,9 @@ def _solve_forward_fast(
                 what="plant forward_fast solve",
                 diagnose=collapse_diagnoser(self, params, rtol),
             )
+        start = SolveStart(y0, rtol, atol)
         return self._finalize_solution(
-            ts, ys, params=params, time_factor=time_factor, time_unit=time_unit
+            ts, ys, params=params, start=start, time_factor=time_factor, time_unit=time_unit
         )
     warnings.warn(
         "forward_fast: the colored-Jacobian start-state guard failed; "
@@ -1244,6 +1252,7 @@ def _solve_jax_adjoint(
         ts,
         ys,
         params=params,
+        start=SolveStart(y0, rtol, atol),
         time_factor=report.time_factor,
         time_unit=report.time_unit,
         flux=report.flux,
@@ -1323,6 +1332,7 @@ def _solve_with_events(
         res.ts,
         res.ys,
         params=params,
+        start=SolveStart(y0, rtol, atol),
         time_factor=report.time_factor,
         time_unit=report.time_unit,
         events_log=log,

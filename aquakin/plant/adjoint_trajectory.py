@@ -40,6 +40,7 @@ from aquakin.plant.dynamic_solve import (
     _stable_jacobian_builder,
     _window_events,
 )
+from aquakin.plant.negative_check import SolveStart, check_plant_states
 
 # The keywords of :meth:`Plant.solve` this method takes, with their defaults.
 _SOLVE_OPTIONS = {
@@ -221,6 +222,7 @@ def adjoint_trajectory(
     opts = _check_options(solve_options)
     integrator = opts["integrator"]
     rtol, atol = integrator.tolerances(opts["rtol"], opts["atol"])
+    self = self._solution_plant()  # the plant as it stands, compiled
     params, y0, atol = _solve_start(self, params, y0, atol, rtol)
     t0, t1, t_eval_native, time_factor = _native_window(
         self, t_span, t_eval, opts["time_unit"], None
@@ -252,6 +254,7 @@ def adjoint_trajectory(
             order=int(integrator.order),
             low_memory=bool(opts["diff"].adjoint_low_memory),
         )
+    check_plant_states(self, "plant adjoint trajectory", traj.states, SolveStart(y0, rtol, atol))
     return PlantAdjointTrajectory(
         t=traj.t / time_factor,
         states=traj.states,

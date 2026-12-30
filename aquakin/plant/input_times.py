@@ -112,11 +112,12 @@ def repeating_switches(self, params) -> list[jnp.ndarray]:
 def sampled_rhs(self, rhs: Callable, params) -> Callable:
     """The plant right-hand side ``rhs`` marked with the times it must step onto.
 
-    Every route of a dynamic solve integrates this, so each step ends on every
-    sample of a time-varying record (:func:`input_sample_times`) and on every
-    switch of an expression of time (:func:`switch_times` and
-    :func:`repeating_switches`, read at ``params``). The switch times are a fixed
-    input of the controller, never differentiated, so their gradient is stopped.
+    Every route of a dynamic solve integrates this, so a step ends on every
+    sample of a time-varying record (:func:`input_sample_times`), and each switch
+    of an expression of time (:func:`switch_times` and :func:`repeating_switches`,
+    read at ``params``) is crossed in a step of its own. The switch times are a
+    fixed input of the controller, never differentiated, so their gradient is
+    stopped.
 
     Parameters
     ----------
@@ -132,10 +133,13 @@ def sampled_rhs(self, rhs: Callable, params) -> Callable:
         or ``rhs`` itself when there is nothing to step onto.
     """
     records = input_sample_times(self)
-    parts = [] if records is None else [records]
-    parts += [jax.lax.stop_gradient(t) for t in switch_times(self, params)]
+    jumps = [jax.lax.stop_gradient(t) for t in switch_times(self, params)]
     rows = [jax.lax.stop_gradient(r) for r in repeating_switches(self, params)]
-    if not parts and not rows:
+    if records is None and not jumps and not rows:
         return rhs
-    times = jnp.sort(jnp.concatenate(parts)) if parts else jnp.zeros((0,))
-    return SampledCallable(rhs, times, jnp.concatenate(rows) if rows else None)
+    return SampledCallable(
+        rhs,
+        jnp.zeros((0,)) if records is None else records,
+        jnp.concatenate(rows) if rows else None,
+        jnp.sort(jnp.concatenate(jumps)) if jumps else None,
+    )

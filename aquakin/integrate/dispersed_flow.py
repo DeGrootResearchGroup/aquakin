@@ -79,7 +79,6 @@ from aquakin.integrate._solver import (
     solve_status,
     to_native_time,
     warn_if_dtmax_not_rescaled,
-    with_sample_times,
 )
 from aquakin.integrate.colored_jacobian import (
     REACTOR_COLORED_MIN_STATES,
@@ -103,6 +102,7 @@ from aquakin.integrate.forward_sensitivity import (
     sensitivity_request,
 )
 from aquakin.integrate.mineral_check import check_profile
+from aquakin.integrate.negative_check import check_saved_states
 from aquakin.integrate.reactor_parameters import (
     ReactorParameter,
     ReactorParameters,
@@ -296,13 +296,11 @@ class _Inlet:
         return constants
 
     def landing_on_switches(self, rhs: Callable) -> Callable:
-        """``rhs``, its steps landing on :attr:`switch_times` and on every occurrence
-        of :attr:`repeats`, when there are any."""
-        if self.repeats.shape[0]:
-            return SampledCallable(rhs, self.switch_times, self.repeats)
-        if self.switch_times.shape[0] == 0:
+        """``rhs``, its steps crossing the jumps at :attr:`switch_times` and at every
+        occurrence of :attr:`repeats`, when there are any."""
+        if self.repeats.shape[0] == 0 and self.switch_times.shape[0] == 0:
             return rhs
-        return with_sample_times(rhs, self.switch_times)
+        return SampledCallable(rhs, jnp.zeros((0,)), self.repeats, self.switch_times)
 
 
 def _compile_inlet(model: CompiledModel, expressions, time_scale: float = 1.0) -> _Inlet:
@@ -597,12 +595,18 @@ class _AxialFlowReactor(
         with friendly_solve_errors(what=what):
             ts, ys, result = jitted(y0, params, dispersion, constants, fields, t0, t1, t_eval_arr)
             ts, ys = check_solve_result(result, (ts, ys), max_steps=self.max_steps, what=what)
+        check_saved_states(self, what, y0, ys, self._place_name)
         args = (params, dispersion, constants)
         self._check_minerals(what, ts, ys, args, fields, inlet_fn, expressions, factor)
         sol = self._solution(ts / factor, ys)
         if time_unit is not None:
             sol._requested_time_unit = time_unit
         return sol
+
+    @staticmethod
+    def _place_name(k: int) -> str:
+        """Cell ``k`` as a message names it."""
+        return f"cell {k}"
 
     def _check_minerals(self, what, ts, profiles, args, fields, inlet_fn, *inlet_key) -> None:
         """Warn of a mineral absent from the ``profiles`` that would grow.
@@ -624,7 +628,7 @@ class _AxialFlowReactor(
             profiles,
             (args, fields),
             rhs,
-            [f"cell {i}" for i in range(self.n_cells)],
+            [self._place_name(i) for i in range(self.n_cells)],
             cached,
         )
 

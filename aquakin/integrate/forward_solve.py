@@ -675,23 +675,26 @@ def _staggered_attempt(rhs, jac, theta, tangents, tol: _Tolerances, sens_error_c
 
 
 def _to_boundary(t, t1, step_ts):
-    """The distance from ``t`` to the next time a step must end on.
+    """The distance from ``t`` to the next time a step must end on, and whether a
+    step from ``t`` crosses a jump of the right-hand side's inputs.
 
-    That is ``t1``, or the first of ``step_ts`` (the ascending sample times of
-    the right-hand side's inputs, or ``None``) after ``t`` if it comes sooner. A
-    sample within the save-time slack of ``t`` counts as reached, since a step
-    that lands on it does so only to rounding.
+    That is ``t1``, or the first time after ``t`` that ``step_ts`` (the
+    :func:`~aquakin.integrate._solver.sample_times` of the right-hand side)
+    binds a step to, if it comes sooner. A sample within the save-time slack of
+    ``t`` counts as reached, since a step that lands on it does so only to
+    rounding.
     """
     if step_ts is None:
-        return t1 - t
+        return t1 - t, jnp.asarray(False)
+    crossing = jnp.asarray(False)
     if isinstance(step_ts, StepTimes):
-        slack = _SAVE_TIME_RTOL * jnp.maximum(1.0, jnp.abs(t))
-        t1, step_ts = jnp.minimum(t1, step_ts.next_repeat(t, slack)), step_ts.ts
+        boundary, crossing = step_ts.next_boundary(t)
+        t1, step_ts = jnp.minimum(t1, boundary), step_ts.ts
         if step_ts.shape[0] == 0:
-            return t1 - t
-    i = jnp.searchsorted(step_ts, t + _SAVE_TIME_RTOL * jnp.maximum(1.0, jnp.abs(t)), side="right")
+            return t1 - t, crossing
+    i = jnp.searchsorted(step_ts, t + _save_slack(t), side="right")
     upcoming = jnp.where(i < step_ts.shape[0], step_ts[jnp.minimum(i, step_ts.shape[0] - 1)], t1)
-    return jnp.minimum(upcoming, t1) - t
+    return jnp.minimum(upcoming, t1) - t, crossing
 
 
 def _finish(zs, sidx, stats, last, max_steps, switches):
@@ -719,6 +722,40 @@ def _finish(zs, sidx, stats, last, max_steps, switches):
         R.where(incomplete, R.dt_min_reached, R.successful),
     )
     return jax.tree.map(mark, zs), stats, SolveStatus(result, last, True, switches)
+
+
+def _save_slack(t):
+    """How far from a save time ``t`` counts as at it."""
+    return _SAVE_TIME_RTOL * jnp.maximum(1.0, jnp.abs(t))
+
+
+def _record(zs, i, z):
+    """The saved values ``zs`` with ``z`` in row ``i``, leaf by leaf."""
+    return jax.tree.map(lambda buf, a: buf.at[i].set(a), zs, z)
+
+
+def _saves_in_step(zs, sidx, t_eval, t, t_new, h, accept, ends):
+    """Dense output: on an accepted step, record EVERY save time in ``(t, t_new]``
+    by interpolating within the step (a step may span several saves at a sparse
+    grid, or none at a dense one).
+
+    ``ends`` holds the values at the step's start and end and their slopes.
+    Returns the saved values and the index of the next save time.
+    """
+    n_save = t_eval.shape[0]
+
+    def in_step(c):
+        _, i = c
+        upcoming = t_eval[jnp.minimum(i, n_save - 1)]
+        return accept & (i < n_save) & (upcoming <= t_new + _save_slack(t_new))
+
+    def save(c):
+        saved, i = c
+        theta = (t_eval[i] - t) / h
+        z = jax.tree.map(lambda a0, a1, s0, s1: _hermite(a0, a1, s0, s1, h, theta), *ends)
+        return _record(saved, i, z), i + 1
+
+    return jax.lax.while_loop(in_step, save, (zs, sidx))
 
 
 def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, slope0=None):
@@ -751,12 +788,6 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, 
     def cap(h):
         return h if control.dtmax is None else jnp.minimum(h, control.dtmax)
 
-    def record(zs, i, z):
-        return jax.tree.map(lambda buf, a: buf.at[i].set(a), zs, z)
-
-    def _tol(s):
-        return _SAVE_TIME_RTOL * jnp.maximum(1.0, jnp.abs(s))
-
     # carry: t, z, slope (at (t, z), or None), h_ctrl (unclipped proposal),
     #        save_idx, zs, en_prev (last accepted error, for the PI term), failed
     #        (the last attempt failed), dead, stats, last (the next step proposed,
@@ -772,7 +803,7 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, 
         def record_only():
             # already at this save time (e.g. t_eval[0] == t0): record, advance,
             # do not take a (zero-width) step.
-            saved = record(zs, sidx, z)
+            saved = _record(zs, sidx, z)
             return (t, z, slope, h_ctrl, sidx + 1, saved, en_prev, failed, dead, stats, last)
 
         def do_step():
@@ -783,10 +814,15 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, 
             # plant an extra boundary on every t_eval point (the step-clipping
             # cost at a dense save grid -- issue #386). It is clipped to the
             # inputs' samples, so no step spans a feature between two of them.
-            h = jnp.minimum(h_ctrl, _to_boundary(t, t1, step_ts))
+            # A jump of the inputs is crossed in a step of its own, kept
+            # whatever its error estimate, which leaves the controller as it was.
+            to_boundary, crossing = _to_boundary(t, t1, step_ts)
+            h = jnp.minimum(h_ctrl, to_boundary)
             a = attempt(t, z, h) if slope is None else attempt(t, z, h, slope)
-            accept = a.conv & (a.en <= 1.0)
+            crossed = crossing & a.conv
+            accept = a.conv & (crossed | (a.en <= 1.0))
             fac = control.factor(a.en, en_prev, a.rate, a.conv, failed)
+            fac = jnp.where(crossed, 1.0, fac)
             h_ctrl_new = cap(h_ctrl * fac)
             t_new = jnp.where(accept, t + h, t)
             z_new, slope_new = jax.tree.map(
@@ -795,37 +831,18 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, 
                 (z, slope),
             )
             # The PI memory is updated only on accept.
-            en_prev_new = jnp.where(accept, jnp.maximum(a.en, 1e-30), en_prev)
+            en_prev_new = jnp.where(accept & ~crossed, jnp.maximum(a.en, 1e-30), en_prev)
 
-            # Dense output: on an accepted step, record EVERY save time in
-            # (t, t_new] by interpolating within the step (a step may span several
-            # saves at a sparse grid, or none at a dense one).
-            def rec_cond(rc):
-                zs_, si_ = rc
-                in_range = si_ < n_save
-                tsi = t_eval[jnp.minimum(si_, n_save - 1)]
-                return accept & in_range & (tsi <= t_new + _tol(t_new))
-
-            def rec_body(rc):
-                zs_, si_ = rc
-                theta = (t_eval[si_] - t) / h
-                zsave = jax.tree.map(
-                    lambda a0, a1, s0, s1: _hermite(a0, a1, s0, s1, h, theta),
-                    z,
-                    z_new,
-                    a.f0,
-                    a.f1,
-                )
-                return record(zs_, si_, zsave), si_ + 1
-
-            zs_new, sidx_new = jax.lax.while_loop(rec_cond, rec_body, (zs, sidx))
+            zs_new, sidx_new = _saves_in_step(
+                zs, sidx, t_eval, t, t_new, h, accept, (z, z_new, a.f0, a.f1)
+            )
             # A step below the spacing of t no longer moves it.
             stuck = h_ctrl_new < jnp.maximum(_HALF_EPS * jnp.abs(t_new), _H_TINY * control.day)
             stats_new = SolveStats(
                 stats.attempted + 1,
                 stats.accepted + accept.astype(int),
                 stats.nonconverged + (~a.conv).astype(int),
-                stats.error_rejected + (a.conv & (a.en > 1.0)).astype(int),
+                stats.error_rejected + (a.conv & ~accept).astype(int),
             )
             return (
                 t_new,
@@ -843,7 +860,7 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, 
                 recorded_step(t_new, jnp.minimum(h_ctrl_new, t1 - t_new), a.z, z_new),
             )
 
-        already = (next_save - t) <= _tol(next_save)
+        already = (next_save - t) <= _save_slack(next_save)
         return jax.lax.cond(already, record_only, do_step)
 
     zero = jnp.array(0)
