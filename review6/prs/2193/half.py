@@ -1,0 +1,5 @@
+import warnings; warnings.simplefilter('ignore'); import numpy as np,jax,jax.numpy as jnp,aquakin
+m=aquakin.load_model('asmn_n2o'); p=m.default_parameters(); c={k:jnp.asarray([v]) for k,v in m._condition_defaults.items()}; C=np.asarray(m.default_concentrations()); g=np.random.default_rng(0); R=[C*10**g.uniform(-2,2,C.size)*(g.random(C.size)>.3) for _ in range(6)]; x=R[1].copy(); i=m.species_index["XB_NOB"]; x[i]=0.; 
+print("zeros",[m.species[k] for k in np.flatnonzero(x==0)]); r=lambda z:m.rates(z,p,c,0); J=np.asarray(jax.jacfwd(r)(jnp.asarray(x)))[:,i]
+for h in (1e-3,1e-5): d=(np.asarray(r(jnp.asarray(np.where(np.arange(C.size)==i,h,x))))-np.asarray(r(jnp.asarray(x))))/h; print(h,[(m.reaction_names[k] if hasattr(m,'reaction_names') else k,J[k],d[k]) for k in range(len(J)) if abs(J[k]-d[k])>1e-3*max(abs(J[k]),abs(d[k])) and abs(d[k])>1e-300][:8])
+f=lambda z:m.dCdt(z,p,c,0); j=m.species_index["SS"]; print("dCdt SS by XB_NOB",np.asarray(jax.jacfwd(f)(jnp.asarray(x)))[j,i],[(np.asarray(f(jnp.asarray(np.where(np.arange(C.size)==i,h,x))))[j]-np.asarray(f(jnp.asarray(x)))[j])/h for h in(1e-2,1e-3,1e-4)],"SS",x[j],"rate",np.asarray(f(jnp.asarray(x)))[j])
