@@ -116,6 +116,7 @@ RUN_ELSEWHERE = {
     "pr_labels.sh": ".github/workflows/ci.yml",
     "check_push_run.py": ".github/workflows/ci.yml",
     "check_test_integrity.py": ".github/workflows/ci.yml",
+    "cpu_type.py": ".github/workflows/ci.yml",
     "check_ui_package.py": ".github/workflows/ci.yml",
     "issue_progress.py": ".github/workflows/issues.yml",
     "label_issue_type.py": ".github/workflows/issues.yml",

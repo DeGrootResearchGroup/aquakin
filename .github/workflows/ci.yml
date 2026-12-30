@@ -272,10 +272,10 @@ jobs:
           if grep -qx 'untested-fix-approved' <<< "$labels"; then args+=(--report-only); fi
           python scripts/check_fix_fails_on_base.py "${args[@]}"
 
-  # ---- Mutation testing of the expression languages (pull requests only) ------
+  # ---- Mutation testing of pure-Python modules (pull requests only) -----------
   # mutmut mutates the modules in [tool.mutmut] (pyproject.toml) and runs their
   # tests against each mutant; scripts/check_mutants.py fails when a module has
-  # more surviving mutants than it records. A whole run is about 7 minutes on
+  # more surviving mutants than it records. A whole run is about 30 minutes on
   # 4 cores, so on a pull request the first step picks the modules the PR can
   # have changed (their source or a package module they import, or all of them
   # when it changes the shared test setup, the shipped models, a test the
@@ -288,7 +288,7 @@ jobs:
     name: mutation testing
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
         with:
@@ -322,10 +322,10 @@ jobs:
 
       - name: Mutate them and run their tests
         if: steps.select.outputs.modules != ''
-        # A whole run is about 7 minutes on a 4-core machine and longer on the
-        # hosted runner; a hung one fails here, with its log, rather than at the
+        # A whole run is about 30 minutes on a 4-core machine or the hosted
+        # runner; a hung one fails here, with its log, rather than at the
         # job's limit.
-        timeout-minutes: 40
+        timeout-minutes: 50
         run: |
           globs=()
           for module in ${{ steps.select.outputs.modules }}; do globs+=("$module.*"); done
@@ -454,6 +454,14 @@ jobs:
           swapon --show || true
           nohup vmstat -t -S M 30 > "$RUNNER_TEMP/vmstat.log" 2>&1 &
 
+      - name: Name the runner's processor type
+        # JAX keys every cached program by the processor it was compiled for, and
+        # GitHub gives a job one of several types. With one cache for them all, a
+        # run on a type `main` had not run that shard on lately reused nothing,
+        # and the entries of every type piled up (#2249).
+        id: cpu
+        run: python scripts/cpu_type.py >> "$GITHUB_OUTPUT"
+
       - name: Restore the JAX compilation cache
         # JAX's persistent compilation cache, kept between runs: a test process
         # compiles ~1000 small programs (eager set-up) and a few large ones per
@@ -463,8 +471,8 @@ jobs:
         # recompiles after tests/conftest.py's per-module release, since the
         # workers share it (.claude/notes/test-memory-log.md). A hit loads the
         # same compiled program, so no result can change. Restored on every run
-        # from the newest entry `main` saved for this job and the pinned
-        # dependencies (constraints.txt pins jax); saved only on a push to main
+        # from the newest entry `main` saved for this job, processor type and the
+        # pinned dependencies (constraints.txt pins jax); saved only on a push to main
         # (the last step), so PR runs neither churn nor fill the 10 GB allowance.
         # Each xdist worker works in a copy of its own (`<dir>-gwN`, hard links)
         # and links what it compiled back into this directory when it ends
@@ -473,8 +481,8 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/jax-cache
-          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
-          restore-keys: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ steps.cpu.outputs.type }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
+          restore-keys: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ steps.cpu.outputs.type }}-${{ hashFiles('constraints.txt') }}-
 
       - name: Run unit tests
         # --timeout fires inside a worker if a single test deadlocks, naming the
@@ -500,7 +508,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/jax-cache
-          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ steps.cpu.outputs.type }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
 
       - name: Show the runner's memory during the tests
         if: always()
@@ -566,13 +574,38 @@ jobs:
           swapon --show || true
           nohup vmstat -t -S M 30 > "$RUNNER_TEMP/vmstat.log" 2>&1 &
 
+      - name: Name the runner's processor type
+        # See the same step in `unit`.
+        id: cpu
+        run: python scripts/cpu_type.py >> "$GITHUB_OUTPUT"
+
       - name: Restore the JAX compilation cache
         # See the same step in `unit`.
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/jax-cache
-          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
-          restore-keys: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ steps.cpu.outputs.type }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
+          restore-keys: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ steps.cpu.outputs.type }}-${{ hashFiles('constraints.txt') }}-
+
+      - name: Start the cache afresh when it has grown too large
+        # Every save on main keeps what it restored, so entries no test compiles
+        # any more pile up: a new cache for one processor type is 40 to 130 MB,
+        # and one set of nine that kept growing would fill the 10 GB allowance
+        # (#2249).
+        # Only on main, the one place that saves: a PR run gains from a large
+        # cache and could not save a smaller one.
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        env:
+          LIMIT_MB: "250"
+        run: |
+          cache="$RUNNER_TEMP/jax-cache"
+          mkdir -p "$cache"  # none is restored when GitHub has removed it
+          size=$(du -sm "$cache" | cut -f1)
+          echo "The restored cache holds $size MB (limit $LIMIT_MB)."
+          if [ "$size" -gt "$LIMIT_MB" ]; then
+            echo "Starting afresh: this run compiles everything and saves a new cache."
+            rm -rf "$cache"
+          fi
 
       - name: Run integration tests shard
         # `--durations-path` names a file that does not exist, so the split stays
@@ -608,7 +641,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/jax-cache
-          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ steps.cpu.outputs.type }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
 
       - name: Show the runner's memory during the tests
         if: always()
@@ -663,13 +696,18 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[test]" -c constraints.txt
 
+      - name: Name the runner's processor type
+        # See the same step in `unit`.
+        id: cpu
+        run: python scripts/cpu_type.py >> "$GITHUB_OUTPUT"
+
       - name: Restore the JAX compilation cache
         # See the same step in `unit`.
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/jax-cache
-          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
-          restore-keys: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ steps.cpu.outputs.type }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
+          restore-keys: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ steps.cpu.outputs.type }}-${{ hashFiles('constraints.txt') }}-
 
       - name: Run ui tests
         # See the same flags in `unit`.
@@ -692,7 +730,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/jax-cache
-          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ steps.cpu.outputs.type }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
 
       - name: Keep the coverage for the fast-coverage upload
         # See the same step in `unit`.
@@ -736,13 +774,18 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[test]" -c constraints.txt
 
+      - name: Name the runner's processor type
+        # See the same step in `unit`.
+        id: cpu
+        run: python scripts/cpu_type.py >> "$GITHUB_OUTPUT"
+
       - name: Restore the JAX compilation cache
         # See the same step in `unit`.
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/jax-cache
-          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
-          restore-keys: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ steps.cpu.outputs.type }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
+          restore-keys: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ steps.cpu.outputs.type }}-${{ hashFiles('constraints.txt') }}-
 
       - name: Run the README and user-guide examples
         env:
@@ -762,7 +805,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/jax-cache
-          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
+          key: jax-cache-${{ github.job }}-py${{ matrix.python-version || '3.12' }}-g${{ matrix.group || 0 }}-${{ steps.cpu.outputs.type }}-${{ hashFiles('constraints.txt') }}-${{ github.sha }}
 
   # ---- The editor's widget: committed bundle == a fresh build, and packaged ----
   # `aquakin_ui/widget/serve/` is built from `ui-widget/src` and committed (so

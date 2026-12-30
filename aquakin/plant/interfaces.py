@@ -279,6 +279,37 @@ def _nitrogen_problem(asm_model, adm_model, owner: str) -> str | None:
     return None
 
 
+def _refuse_unused_pkas(interface, names: tuple[str, ...], missing: str) -> None:
+    """Refuse another value than the default for a pKa ``interface`` does not read.
+
+    The two interfaces declare the same pKa settings, and a saved project holds
+    all of them, so the unused ones stay; a changed one would alter no result.
+
+    Parameters
+    ----------
+    interface : ASM1toADM1 or ADM1toASM1
+        The interface, with its settings assigned.
+    names : tuple of str
+        The settings its charge balance does not read.
+    missing : str
+        What the charge balance leaves out, for the message.
+
+    Raises
+    ------
+    ValueError
+        If one of them is not at its default.
+    """
+    for name in names:
+        default = type(interface).__dataclass_fields__[name].default
+        value = getattr(interface, name)
+        if value != default:
+            kind = type(interface).__name__
+            raise ValueError(
+                f"{kind}: {name} has no effect, because its charge balance has no "
+                f"{missing}; got {value}. Leave it out or restore the default, {default}."
+            )
+
+
 def nitrogen_contents(kind: str, source: tuple, target: tuple) -> _NitrogenContents:
     """
     The nitrogen contents an interface reads from its connected models.
@@ -353,6 +384,7 @@ class ASM1toADM1:
     R: float = 0.083145
     T_base: float = 298.15
     pK_w_base: float = 14.0
+    # The charge balance has no volatile fatty acids: only the default is taken.
     pK_a_va_base: float = 4.86
     pK_a_bu_base: float = 4.82
     pK_a_pro_base: float = 4.88
@@ -361,6 +393,11 @@ class ASM1toADM1:
     pK_a_IN_base: float = 9.25
 
     def __post_init__(self) -> None:
+        _refuse_unused_pkas(
+            self,
+            ("pK_a_va_base", "pK_a_bu_base", "pK_a_pro_base", "pK_a_ac_base"),
+            "volatile fatty acids",
+        )
         if self.fdegrade_adm != 0.0:
             raise NotImplementedError(
                 "ASM1toADM1 only implements fdegrade_adm = 0 (the BSM2 value); "
@@ -657,6 +694,7 @@ class ADM1toASM1:
 
     R: float = 0.083145
     T_base: float = 298.15
+    # The charge balance has no water term: only the default is taken.
     pK_w_base: float = 14.0
     pK_a_va_base: float = 4.86
     pK_a_bu_base: float = 4.82
@@ -666,6 +704,7 @@ class ADM1toASM1:
     pK_a_IN_base: float = 9.25
 
     def __post_init__(self) -> None:
+        _refuse_unused_pkas(self, ("pK_w_base",), "water term")
         if self.fdegrade_as != 0.0:
             raise NotImplementedError(
                 "ADM1toASM1 only implements fdegrade_as = 0 (the BSM2 value)."

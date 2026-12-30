@@ -115,8 +115,8 @@ nor concentrating it in a few files makes the whole suite fast.
   so of two labels applied together each run sees both.
 - The **`mutation`** job (job name **`mutation testing`**, 3.12, pull requests
   and pushes to `main`) runs mutmut over the modules in `[tool.mutmut]`
-  (`pyproject.toml`): the expression languages, pure Python whose tests run in
-  seconds. On a pull request its first step (`scripts/check_mutants.py
+  (`pyproject.toml`): the expression languages, the unit conversion factors and
+  the operating cost, pure Python whose tests run in seconds. On a pull request its first step (`scripts/check_mutants.py
   --select`) picks the modules whose source, or a package module they import,
   the PR changed, or all of them when the PR changes the shared test setup
   (`conftest.py`, `tests/conftest.py`, `tests/helpers.py`,
@@ -148,7 +148,9 @@ nor concentrating it in a few files makes the whole suite fast.
   tests (`forkserver_warmup = "collect"`), so no worker imports aquakin
   itself; this needs every aquakin module to compute no JAX array when it is
   imported (`tests/unit/test_check_mutants.py` checks it). A whole run
-  is about 7 minutes on 4 cores. It is required through `fast gate`, which
+  is about 30 minutes on 4 cores (measured 2026-12-29; the job took 18 to 32 on
+  the hosted runner that week, and its mutation step is stopped at 50). It is
+  required through `fast gate`, which
   needs it; a PR that touches none of those files spends seconds on it.
 - The **`docs`** job (job name **`docs (sphinx)`**, 3.12) runs on **every PR and
   every push**: it installs the `docs` and `test` extras (autodoc imports the
@@ -261,14 +263,23 @@ nor concentrating it in a few files makes the whole suite fast.
   `JAX_COMPILATION_CACHE_DIR` under `$RUNNER_TEMP` with no minimum compile
   time, so every program is admitted, the ~1000 small eager ones a plant's
   set-up compiles included. `actions/cache` restores the newest entry `main`
-  saved for the job, shard and `constraints.txt` (which pins jax) and saves a
-  new one only on a push to `main`, so a PR run reads but never writes it. A
+  saved for the job, shard, processor type and `constraints.txt` (which pins
+  jax) and saves a new one only on a push to `main`, so a PR run reads but never writes it. A
   hit loads the same compiled program, so no result can change. Measured on
   the slowest integration shard under `--cov` at two workers: 521 s without
   the cache, 483 s cold (the workers share it, and it absorbs the recompiles
   after each release) and 310 s warm, every compile a hit; the shard's cache
-  is 47 MB. The cache is unbounded within a run: JAX rescans a size-bounded
-  directory on every write, and the runner's copy is discarded. Unbounded,
+  was 47 MB. **A cached program serves only the processor type it was compiled
+  for**: JAX puts the processor's model and instructions in its key, and GitHub
+  gives a job one of several types. So each type has a cache of its own
+  (`scripts/cpu_type.py`, which
+  asks JAX for the number it puts in the key). With one cache for all, two shards that restored the
+  right one for their tests reused nothing and doubled it (37 to 75 MB and 66 to
+  134 MB), and one had grown to 2 GB (#2249). A run on a type
+  `main` has not run that shard on is cold. A save keeps what was restored, so
+  entries no test uses any more pile up; an integration shard on `main` therefore
+  starts afresh once its restored cache is over 250 MB. The cache is unbounded within a
+  run: JAX rescans a size-bounded directory on every write, and the runner's copy is discarded. Unbounded,
   JAX writes an entry in place and reads it without a lock, so **each xdist
   worker has a directory of its own** (`tests/jax_cache.py`, called from the
   root `conftest.py`): seeded with hard links to the restored directory, and
