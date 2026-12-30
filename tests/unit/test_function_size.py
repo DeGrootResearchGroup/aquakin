@@ -78,7 +78,7 @@ RECORDED_PARAMS = {
     "aquakin/integrate/steady.py::arclength_continuation_solve._land_on_target": 9,
     "aquakin/integrate/steady.py::continuation_solve": 11,
     "aquakin/integrate/steady.py::make_arclength_kernels.corrector": 9,
-    "aquakin/integrate/steady.py::ptc_forward": 16,
+    "aquakin/integrate/steady.py::ptc_forward": 11,
     "aquakin/plant/bsm/bsm1.py::build_bsm1": 11,
     "aquakin/plant/bsm/bsm2.py::build_bsm2": 15,
     "aquakin/plant/bsm/evaluation.py::evaluate_bsm1": 9,

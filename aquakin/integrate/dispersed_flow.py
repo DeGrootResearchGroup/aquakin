@@ -102,6 +102,7 @@ from aquakin.integrate.forward_sensitivity import (
     sensitivity_request,
 )
 from aquakin.integrate.mineral_check import check_profile
+from aquakin.integrate.negative_check import check_saved_states
 from aquakin.integrate.reactor_parameters import (
     ReactorParameter,
     ReactorParameters,
@@ -594,12 +595,18 @@ class _AxialFlowReactor(
         with friendly_solve_errors(what=what):
             ts, ys, result = jitted(y0, params, dispersion, constants, fields, t0, t1, t_eval_arr)
             ts, ys = check_solve_result(result, (ts, ys), max_steps=self.max_steps, what=what)
+        check_saved_states(self, what, y0, ys, self._place_name)
         args = (params, dispersion, constants)
         self._check_minerals(what, ts, ys, args, fields, inlet_fn, expressions, factor)
         sol = self._solution(ts / factor, ys)
         if time_unit is not None:
             sol._requested_time_unit = time_unit
         return sol
+
+    @staticmethod
+    def _place_name(k: int) -> str:
+        """Cell ``k`` as a message names it."""
+        return f"cell {k}"
 
     def _check_minerals(self, what, ts, profiles, args, fields, inlet_fn, *inlet_key) -> None:
         """Warn of a mineral absent from the ``profiles`` that would grow.
@@ -621,7 +628,7 @@ class _AxialFlowReactor(
             profiles,
             (args, fields),
             rhs,
-            [f"cell {i}" for i in range(self.n_cells)],
+            [self._place_name(i) for i in range(self.n_cells)],
             cached,
         )
 

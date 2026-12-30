@@ -86,6 +86,7 @@ from aquakin.integrate._solver import (
     with_controller_state,
     with_switches_passed,
 )
+from aquakin.integrate.negative_check import check_saved_states
 from aquakin.integrate.reactor_parameters import parameter_model
 from aquakin.integrate.trace_release import program_added
 
@@ -702,9 +703,7 @@ class ForwardSensitivityMixin(SolverAttributes):
                 shared_factor=request.corrector(y0_flat.shape[0]),
                 integrator=self.integrator,
             )
-            return check_solve_result(
-                result, (ts, y_traj, S_traj), max_steps=self.max_steps, what=_SENS_WHAT
-            )
+            return self._checked_sensitivity(y0, result, (ts, y_traj, S_traj))
         # The build compiles in ``rtol`` and the integrator, both settable after
         # construction, so the key holds the reactor's solver settings and the
         # integrator by value; a traced ``atol`` gives no key and builds afresh.
@@ -744,7 +743,14 @@ class ForwardSensitivityMixin(SolverAttributes):
             *outputs, result = jitted(y0_flat, params, cond, atol_y, *span_args)
         else:
             *outputs, result = jitted(y0_flat, params, cond, atol_y, *span_args, t_eval_arr)
-        return check_solve_result(result, tuple(outputs), max_steps=self.max_steps, what=_SENS_WHAT)
+        return self._checked_sensitivity(y0, result, tuple(outputs))
+
+    def _checked_sensitivity(self, y0, result, outputs):
+        """``outputs``, ``(ts, y_traj, S_traj)``, of a solve that succeeded; warns of a
+        concentration that ends far below zero."""
+        outputs = check_solve_result(result, outputs, max_steps=self.max_steps, what=_SENS_WHAT)
+        check_saved_states(self, _SENS_WHAT, y0, outputs[1].reshape(-1, *y0.shape))
+        return outputs
 
 
 @dataclass

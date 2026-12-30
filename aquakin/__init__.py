@@ -56,6 +56,7 @@ from aquakin.core.parameter_set import ParameterSet
 from aquakin.core.nodes import ASTNode, RateFunction
 from aquakin.core.parser import parse_rate_expression
 from aquakin.core.absent_minerals import AbsentMineralWarning
+from aquakin.core.negative_states import NegativeStateWarning
 from aquakin.core.plausibility import ImplausibleConcentrationWarning
 from aquakin.core.methanogens import DigesterTemperatureWarning, MethanogensNotGrowingWarning
 from aquakin.core.populations import StoreLimitWarning
@@ -341,6 +342,7 @@ __all__ = [
     "ModelComparison",
     "ModelFileWarning",
     "MonteCarloResult",
+    "NegativeStateWarning",
     "NoDigesterError",
     "NoModelError",
     "OperatingConditions",
