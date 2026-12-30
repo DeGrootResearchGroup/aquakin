@@ -40,6 +40,7 @@ interval interpolation as the reactor profile.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
@@ -108,6 +109,7 @@ from aquakin.plant.calibrate import (
 )
 from aquakin.plant.sensitivity import output_sensitivity
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
+from aquakin.plant.shared_limits import held_within_shared_limits, settings_refused
 from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.switch_constants import refuse_switch_parameters, switch_parameters
 from aquakin.plant.units import stream_model
@@ -1185,8 +1187,9 @@ def plant_profile_likelihood(
     -------
     ProfileResult
         ``fits`` holds each grid point's :class:`~aquakin.CalibrationResult`.
-        A grid point whose inner fit failed to solve is a gap (``nan`` loss,
-        ``None`` fit) with a ``UserWarning``; any other error propagates.
+        A grid point whose inner fit failed to solve, or ended on settings the
+        plant cannot run at, is a gap (``nan`` loss, ``None`` fit) with a warning;
+        any other error propagates.
 
     Raises
     ------
@@ -1226,21 +1229,36 @@ def plant_profile_likelihood(
         inner = points.start(value)
         init_p = base_params if warm is None else warm.params
         ic_start = None if warm is None or not free_ic else warm.C0_fitted
-        return calibrate_plant(
+        point = _point_optimizer(optimizer, warm, cold_starts)
+        start, bounds = held_within_shared_limits(
+            plant, init_p.at[p_idx].set(value), inner_free, point.bounds
+        )
+        fit = calibrate_plant(
             plant,
             observations,
             t_obs,
             inner_free,
-            params=init_p.at[p_idx].set(value),
+            params=start,
             loss=loss,
             sigma=sigma,
             free_ic=free_ic,
-            optimizer=_point_optimizer(optimizer, warm, cold_starts),
+            optimizer=replace(point, bounds=bounds),
             laplace=False,
             progress=inner,
             _sweep_point=_SweepPoint(cache, ic_start),
             **calibrate_kwargs,
         )
+        refused = settings_refused(plant, fit.params)
+        if refused is None:
+            return fit
+        # The plant ran it at other settings, the profiled one among them.
+        warnings.warn(
+            f"profile inner fit at {profile_param}={float(value):g} ended on settings the plant "
+            f"cannot run at ({refused}); recorded as a gap.",
+            RuntimeWarning,
+            stacklevel=3,
+        )
+        return None
 
     def _fit_all(best, _value):
         # Every quantity free, the profiled one included, from the best point.
