@@ -404,3 +404,27 @@ def test_a_translator_on_a_digester_gets_the_pH_its_constants_hold_at(adm1, asm1
     digester = plant.units["d0"]
     expected = digester.pH_at(adm1.default_concentrations(), adm1.default_parameters(), T_op or 328.15)
     assert given[-1] == pytest.approx(float(expected), rel=1e-12)
+
+
+def test_the_pH_a_subclass_states_is_the_one_the_interfaces_get(adm1, asm1):
+    """A digester class of the user's own that overrides only ``operating_pH``; one that
+    overrides ``pH_at`` too is asked at the interface's ``T_op``."""
+
+    class Measured(ADM1DigesterUnit):
+        def operating_pH(self, state, params):
+            return jnp.asarray(6.5)
+
+    class Both(Measured):
+        def pH_at(self, state, params, T):
+            return jnp.asarray(6.5 + (T - 308.15))
+
+    interface = ADM1toASM1(adm1, asm1)
+    liquid = adm1.default_concentrations()
+    expected = interface.translate(liquid, digester_pH=6.5)[asm1.species_index["SALK"]]
+    for kind in (Measured, Both):
+        plant = Plant("own", time_unit="d")
+        plant.add_unit(kind("d0", adm1, volume=3400.0))
+        plant.add_unit(MixerUnit("reject", ["in"], asm1))
+        plant.add_influent("f", adm1.influent({"X_ch": 5.0}, Q=Q, T=FEED_T), to="d0")
+        plant.connect("d0", "reject.in", translator=interface)
+        assert _reject(plant, {})[0] == pytest.approx(float(expected), rel=1e-12)

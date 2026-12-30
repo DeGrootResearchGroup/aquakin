@@ -226,7 +226,16 @@ class ADM1DigesterUnit(
         The ASM<->ADM interfaces read it at their own ``T_op``, because BSM2
         evaluates their charge balance at the digester's pH, and that balance
         holds only with constants at the temperature the pH was taken at.
+
+        A subclass that overrides :meth:`operating_pH` alone has stated the pH to
+        use, and gets it at every ``T``.
         """
+        cls = type(self)
+        if (
+            cls.operating_pH is not ADM1DigesterUnit.operating_pH
+            and cls.pH_at is ADM1DigesterUnit.pH_at
+        ):
+            return self.operating_pH(state, params)
         at_T = {**self._condition_arrays, "T": jnp.reshape(self._model_T(T), (1,))}
         return self._liquid_pH(state, params, at_T)
 
