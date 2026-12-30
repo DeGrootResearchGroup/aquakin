@@ -4,16 +4,21 @@ Each factor is written out from the definition of the units (60 s to the
 minute, 1e5 Pa to the bar), not from the module's table.
 """
 
+from fractions import Fraction
+
 import pytest
 
 from aquakin.utils.unit_convert import (
+    _scaled_row,
     check_time_unit,
     cod_per_unit,
     concentration_scale,
     conversion_factor,
     conversion_factor_from,
     names_element_mass,
+    per_cubic_metre,
     states_currency,
+    to_base_units,
     units_match,
 )
 from aquakin.utils.unit_parse import parse_units
@@ -112,3 +117,66 @@ def test_units_match_to_a_relative_tolerance():
         assert units_match(a, b, rtol=1.0) is True and units_match(b, a, rtol=1.0) is True
     assert units_match("mg/L", "g_COD/m3") is True
     assert units_match("g/m3", "mol/m3") is False and units_match("", "g/m3") is None
+
+
+def test_a_unit_in_base_symbols_carries_its_whole_factor():
+    """Not only the ratio of two: one kg/m3 is 1000 g/m3."""
+    assert to_base_units(parse_units("kg/m3")) == (parse_units("g/m3"), 1000.0)
+    assert to_base_units(parse_units("g/m3")) == (parse_units("g/m3"), 1.0)
+
+
+def test_a_prefixed_unit_composes_with_the_unit_it_scales():
+    """A millimetre is 1/1000 of a base unit; a millilitre is 1/1000 of a litre,
+    itself 1/1000 of a cubic metre."""
+    milli = Fraction(1, 1000)
+    assert _scaled_row("m", milli) == ("m", 1, milli)
+    assert _scaled_row("L", milli) == ("m", 3, milli * milli)
+
+
+def test_the_number_in_front_of_a_unit_multiplies_it():
+    assert conversion_factor("10 g/m3", "g/m3") == 10.0
+    assert conversion_factor("g/m3", "10 g/m3") == 0.1
+
+
+def test_a_carbon_mass_is_the_mass_of_one_element():
+    assert names_element_mass("g_C/m3")
+
+
+def test_two_quantities_are_named_with_their_dimensions():
+    with pytest.raises(ValueError) as error:
+        conversion_factor("g/m3", "mol/m3")
+    assert str(error.value) == (
+        "cannot convert 'g/m3' to 'mol/m3': they measure different quantities (g/m^3 vs mol/m^3)."
+    )
+
+
+def test_equal_units_match_with_no_tolerance_at_all():
+    assert units_match("kg/m3", "g/L", rtol=0.0) is True
+
+
+@pytest.mark.parametrize(
+    ("unit", "factor", "written"),
+    [
+        ("gCOD/L", 1000.0, "gCOD/m³"),
+        ("kgN/m3", 1000.0, "gN/m³"),
+        ("mg/L", 1.0, "g/m³"),  # it names nothing it counts
+        ("mol/L", 1000.0, "mol/m³"),
+        ("mg L-1", 1.0, "g/m³"),  # written with no slash
+        ("mg_COD/m³", 1.0, "mg_COD/m³"),  # per m³ already: left as it is
+        ("1/d", 1.0, "1/d"),  # no mass or amount per volume
+        ("?", 1.0, "?"),
+    ],
+)
+def test_a_concentration_written_per_cubic_metre(unit, factor, written):
+    assert per_cubic_metre(unit) == (factor, written)
+
+
+@pytest.mark.parametrize(
+    ("unit", "advice"), [("days", " Write 'd'."), ("fortnights", ""), ("m", "")]
+)
+def test_a_time_unit_that_is_refused_says_what_to_write_when_it_can(unit, advice):
+    with pytest.raises(ValueError) as error:
+        check_time_unit(unit)
+    assert str(error.value) == (
+        f"time_unit must be a unit of time such as 'd', 'h', 'min' or 's'; got {unit!r}.{advice}"
+    )

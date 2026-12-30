@@ -20,6 +20,7 @@ from aquakin.plant.derived import settings
 from aquakin.plant.flow_setpoint import setting_limits
 from aquakin.plant.sbr import SBRUnit
 from aquakin.plant.settling import InterfaceSettling, LayeredSettling
+from aquakin.plant.shared_limits import within_shared_limits
 from tests.integration.test_operating_parameters import (  # noqa: F401  (build: the fixture)
     CASES,
     build,
@@ -194,20 +195,80 @@ def test_fractions_that_share_a_whole_are_fitted_together(simple_model, bounds):
         plant.parameter_values({"split.a": 0.7, "split.b": 0.6})
 
 
-def test_a_fit_that_ends_on_fractions_summing_past_1_says_so(simple_model):
-    """The optimizer bounds each fraction, not their sum: a start next to the edge of
-    what the sum allows ends past it, where the splitter scales the fractions down."""
+@pytest.mark.parametrize("method", ["lbfgsb", "gauss_newton"])
+@pytest.mark.parametrize("truth", [(0.75, 0.1), (0.1, 0.8), (0.6, 0.3), (0.9, 0.1)])
+def test_a_split_is_fitted_from_one_start_though_the_search_steps_past_1(simple_model, truth, method):
+    """The optimizer bounds each fraction, not their sum, and past 1 the splitter scales
+    them down: a flat valley, where L-BFGS-B stopped (#2197). It goes on from the
+    fractions the splitter ran at."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=".*cannot run at")
+        fitted = _split_fit(simple_model, ["split.a", "split.b"], truth, method=method)
+    assert fitted == pytest.approx(truth, abs=1e-4)
+
+
+@pytest.mark.parametrize("a", [0.75, 0.8])
+def test_a_split_the_data_cannot_tell_apart_ends_on_one_the_plant_can_run_at(simple_model, a):
+    """Only the tank fed by ``a`` is measured, so any ``b`` that leaves ``a`` its
+    fraction fits, those past 1 too. From 0.8 the search that goes on steps past 1 again,
+    by a hair, and the point it went on from is as good."""
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(RatioSplitter("split", simple_model, {"a": 0.3, "b": 0.3, "c": 0.4}))
+    plant.add_unit(CSTRUnit("tank", simple_model, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.connect("split.a", "tank.in")
+    plant.add_influent("feed", simple_model.influent({"A": 1.0}, Q=50.0), to="split.in")
+    t, y0 = np.linspace(1.0, 10.0, 6), jnp.zeros(plant.initial_state().shape)
+    truth = plant.parameter_values({"split.a": a, "split.b": 0.1})
+    data = plant.solve((0.0, 10.0), t_eval=t, y0=y0, params=truth).C_named("tank", "A")
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=".*cannot run at")
+        fit = plant.calibrate(np.asarray(data)[:, None], t, ["split.a", "split.b"], t_span=(0.0, 10.0),
+                              y0=y0, observables=[("tank.out", "A")])
+    assert fit.params_named["split.a"] == pytest.approx(a, abs=1e-4)
+    plant.parameter_values(fit.params_named)  # taken by the plant
+
+
+def test_fractions_past_1_are_brought_within_what_those_held_leave(simple_model):
+    """With both fitted, to the fractions the splitter runs at past 1; with one held, that
+    one keeps its value. Fractions within 1, and a model's parameters, stay as they are."""
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(RatioSplitter("split", simple_model, {"a": 0.3, "b": 0.3, "c": 0.4}))
+    plant.add_unit(CSTRUnit("tank", simple_model, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.connect("split.a", "tank.in")
+
+    def within(fitted, **held):
+        params = plant.parameter_values({})
+        for name, value in {**fitted, **held}.items():
+            params = params.at[plant.parameter_index(name.replace("__", "."))].set(value)
+        return within_shared_limits(plant, fitted, params)
+
+    past = {"split.a": 0.9, "split.b": 0.6}
+    ran = plant.units["split"]._ratios(jnp.asarray([*simple_model.default_parameters(), 0.9, 0.6]))
+    back = within(past)
+    assert back == pytest.approx({f"split.{p}": float(ran[p]) for p in "ab"}, rel=1e-11)
+    assert sum(back.values()) < 1.0
+    assert within({"split.a": 0.9}, split__b=0.4) == pytest.approx({"split.a": 0.6})
+    for fitted in ({"split.a": 0.5, "split.b": 0.5}, {plant.parameter_names()[0]: 50.0}):
+        assert within(fitted) is fitted
+
+
+@pytest.mark.parametrize("least_a", [0.8, 0.0])
+def test_a_fit_that_ends_on_fractions_summing_past_1_says_so(simple_model, least_a):
+    """Bounds that leave no pair within 1, or none that fits as well as one past it: the
+    fit cannot be brought back."""
     with pytest.warns(RuntimeWarning, match=r"cannot run at: RatioSplitter 'split'.*past 1"):
         a, b = _split_fit(simple_model, ["split.a", "split.b"], (0.75, 0.1),
-                          bounds={"split.a": (0.0, 1.0), "split.b": (0.05, 1.0)})
+                          bounds={"split.a": (least_a, 1.0), "split.b": (0.3, 1.0)})
     assert a + b > 1.0
 
 
-@pytest.mark.parametrize("held, truth, refused", [(0.1, 0.8, False), (0.5, 6 / 11, True)])
-def test_a_fits_settings_are_judged_with_the_values_it_held(simple_model, held, truth, refused):
+@pytest.mark.parametrize("held, truth, refused, least", [
+    (0.1, 0.8, False, 0.0), (0.5, 6 / 11, True, 6 / 11), (0.5, 6 / 11, True, 0.0)])
+def test_a_fits_settings_are_judged_with_the_values_it_held(simple_model, held, truth, refused, least):
     """``split.b`` is given in ``params=``, not fitted: its value there counts, not the
-    0.3 the splitter was built with. In the second case the search ends on 0.6, which
-    with 0.5 is past 1 and with 0.3 would not be."""
+    0.3 the splitter was built with. In the others the search ends on 0.6, which
+    with 0.5 is past 1 and with 0.3 would not be. The 0.5 that is allowed fits worse, so
+    the fit warns and does not give it."""
     plant = Plant("p", time_unit="s")
     plant.add_unit(RatioSplitter("split", simple_model, {"a": 0.3, "b": 0.3, "c": 0.4}))
     plant.add_unit(CSTRUnit("tank", simple_model, 100.0, ["in"], conditions={"T": 293.15}))
@@ -216,7 +277,7 @@ def test_a_fits_settings_are_judged_with_the_values_it_held(simple_model, held, 
     t, y0 = np.linspace(1.0, 10.0, 4), jnp.zeros(plant.initial_state().shape)
     data = plant.solve((0.0, 10.0), t_eval=t, y0=y0, params=plant.parameter_values(
         {"split.a": truth, "split.b": 0.0})).C_named("tank", "A")
-    bounds = {"split.a": (truth, 1.0)} if refused else None
+    bounds = {"split.a": (least, 1.0)}
     with warnings.catch_warnings(record=True) as said:
         warnings.simplefilter("always")
         fit = plant.calibrate(

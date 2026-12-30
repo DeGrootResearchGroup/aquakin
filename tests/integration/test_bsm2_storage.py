@@ -107,6 +107,41 @@ def _lone_tank(simple_model, **settings):
     return plant
 
 
+@pytest.mark.parametrize("volume, flow, start", [(1000.0, 100.0, 5.0), (100.0, 1e4, 300.0)],
+                         ids=["large tank", "fast and late"])
+def test_an_empty_tank_fills_from_its_first_inflow(simple_model, volume, flow, start):
+    """Its concentrations change at Q/V, unbounded as V leaves 0, which stopped the
+    solve at the first inflow (#2101). It holds the water and the mass that came in,
+    whatever concentrations the empty tank was given."""
+    plant = aquakin.plant.Plant("p", time_unit="d")
+    plant.add_unit(SetpointSplitter("pump", simple_model, {"on": f"{flow}*step(t-{start})"},
+                                    remainder_port="rest"))
+    plant.add_unit(StorageTank("store", simple_model, volume=volume, initial_fraction=0.0))
+    plant.add_influent("feed", constant_feed(simple_model, Q=2.0 * flow, C=(3.0, 2.0)), to="pump")
+    plant.connect("pump.on", "store.in")
+    filled = 0.3 * volume / flow
+    sol = plant.solve((0.0, start + filled), t_eval=jnp.asarray([0.0, start + filled]))
+    *held, level = np.asarray(sol.unit_state("store"))[-1]
+    assert level == pytest.approx(0.3 * volume, rel=1e-6)
+    np.testing.assert_allclose(np.asarray(held) * level, np.asarray([3.0, 2.0]) * flow * filled, rtol=2e-6)
+
+
+def test_an_empty_tank_keeps_its_initial_concentrations_until_water_comes_in(simple_model):
+    """The feed mixes with at least a millionth of the tank, F: the rest of the way to
+    the feed's concentration is exp(-V/F) up to V = F, then F/(eV)."""
+    plant = aquakin.plant.Plant("p", time_unit="s")
+    plant.add_unit(StorageTank("store", simple_model, volume=1000.0, initial_fraction=0.0,
+                               initial_concentrations=jnp.asarray([6.0, 0.0])))
+    plant.add_influent("feed", constant_feed(simple_model, Q=100.0, C=(10.0, 0.0)), to="store")
+    held = np.asarray([0.0, 5e-4, 9.1e-4, 0.127, 10.0])
+    sol = plant.solve((0.0, 0.1), t_eval=jnp.asarray(held / 100.0))
+    state = np.asarray(sol.unit_state("store"))
+    np.testing.assert_allclose(state[:, -1], held, rtol=1e-6, atol=1e-12)
+    floor = 1e-3
+    left = np.where(held < floor, np.exp(-held / floor), floor / (np.e * np.maximum(held, floor)))
+    np.testing.assert_allclose(10.0 - state[:, 0], 4.0 * left, atol=2e-5)
+
+
 # The empty level of a 50 m³ tank (10 %) and the level it holds at, one 1 % band
 # below it, once released faster than it is fed.
 EMPTY, HOLD = 5.0, 4.5
