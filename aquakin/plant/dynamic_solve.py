@@ -65,6 +65,7 @@ from aquakin.integrate.events import (
     segment_signature,
 )
 from aquakin.integrate.quadrature import Quadrature, split_quadrature
+from aquakin.integrate.reused_jacobian import warn_unclipped
 from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_diffeqsolve
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.boundary_flux import BoundaryFlux, FluxLayout, flux_integrand, flux_layout
@@ -606,6 +607,8 @@ def solve(
         y0=y0,
         balance=balance,
     )
+    if integrator.reuse_jacobian:
+        warn_unclipped(self._ordered_models())
 
     # Run before the events branch too, so an events-only plant (an SBR/control
     # study) still gets these diagnostics and the cached recycle map.

@@ -34,6 +34,7 @@ from aquakin.integrate._config import (
     stable_adjoint_step_budget,
 )
 from aquakin.integrate._solver import configured_solver
+from aquakin.integrate.reused_jacobian import warn_unclipped
 from aquakin.plant.dynamic_solve import (
     _native_window,
     _solve_start,
@@ -230,6 +231,8 @@ def adjoint_trajectory(
             "adjoint_trajectory does not support a plant with located events "
             "(an SBR cycle): the discrete adjoint runs one unsegmented solve."
         )
+    if integrator.reuse_jacobian:
+        warn_unclipped(self._ordered_models())
     self._run_one_time_guards(t0, params, y0)
     cotangent = _output_cotangent(self, output, y0)
     jac_builder = _stable_jacobian_builder(self, y0, t0, rtol, atol, integrator.colored_jacobian)

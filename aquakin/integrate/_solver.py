@@ -45,7 +45,7 @@ from aquakin.integrate._config import (
 )
 from aquakin.integrate.collapse import CollapseDiagnosis
 from aquakin.integrate.exact_zeros import ExactZeros
-from aquakin.integrate.reused_jacobian import ReusedJacobianKvaerno3
+from aquakin.integrate.reused_jacobian import ReusedJacobianKvaerno3, warn_unclipped
 
 #: What :func:`check_solve_result` passes through unchanged.
 _T = TypeVar("_T")
@@ -1015,6 +1015,8 @@ def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSetti
     """
     integrator, diff = settings.integrator, settings.diff
     check_tolerances(float(settings.rtol), settings.atol)
+    if integrator.reuse_jacobian:
+        warn_unclipped([model])
     reactor.model = model
     reactor.rtol = float(settings.rtol)
     reactor._integrator_given = integrator
