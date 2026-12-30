@@ -42,7 +42,19 @@ a tight solve, in units of the solve's own tolerance:
 | error (root mean square), default → reuse | 0.101 → 0.137 | 0.114 → 0.129 | 0.193 → 0.231 |
 | largest error, default → reuse | 0.96 → 1.48 | 2.42 → 2.08 | 4.39 → 6.96 |
 
-- At `rtol=1e-6` the errors of the two are within 7 % on BSM1 and BSM2.
+- With the default `atol`, and so for the default tolerances in the last column, the time
+  with reuse as a share of the default solve's, in two independent measurements of 3 to
+  14 days (one core; the first measurement of A²O on two):
+
+  | | `rtol=1e-4` | `rtol=1e-6` |
+  |---|---|---|
+  | BSM1 | 0.63, 0.83 | 0.89, 0.73 |
+  | BSM2 | 0.53, 0.67 | 0.73, 0.71 |
+  | A²O | 0.47, 0.49 | 0.53, 0.49 |
+
+  At `rtol=1e-6` the root mean square error was within about 15 % of the default's. At
+  1e-4 it grew by up to about 40 % on BSM1 and BSM2, and on A²O from 0.26 to 0.59
+  tolerances from its warm start and by a quarter from another start.
 - On Robertson's problem to 1e9 s, each stage stopping a little short adds up over the
   steps: up to 15 tolerances at `rtol=1e-8` against 0.6. A stage tolerance 100 times
   tighter only halves the error. Without `clip_negative_states` a loose `atol` lets

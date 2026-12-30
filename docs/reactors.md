@@ -549,11 +549,11 @@ aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
   tolerances. It reaches a reactor's `solve` and `solve_sensitivity`. It cannot
   be combined with `solver`, and a plant solve with `forward_fast=True`
   refuses it.
-- `reuse_jacobian`: keeps the Jacobian over many steps instead of forming it at every
-  one. **Use it** for a long run or many repeated solves of a plant: once compiled, a
-  solve took 40 to 70 % of the default's time on BSM1, BSM2 and WWTP Holten. **Leave it
-  off** where accuracy matters more: the average error was up to a third larger there,
-  and more on small, very stiff systems. `IntegratorConfig` lists what refuses it.
+- `reuse_jacobian`: keeps the Jacobian over many steps instead of forming it at every one.
+  **Use it** for a long run or many repeated solves of a plant: once compiled, it saved 10
+  to 50 % of the time at the default `rtol=1e-6` on BSM1, BSM2 and A²O, for about the same
+  error. **Leave it off** where accuracy matters at a loose tolerance (at `rtol=1e-4` the average
+  error can double) or for a small, very stiff system. `IntegratorConfig` lists what refuses it.
 
 `rtol` and `atol` are separate fields of `SolverSettings` and separate arguments of `plant.solve`.
 For faster plant solves, including `forward_fast`, see

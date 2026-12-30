@@ -100,12 +100,13 @@ class IntegratorConfig:
     reuse_jacobian : bool
         Keep the state Jacobian over many steps, forming it again only when a
         stage's iteration slows or fails, instead of at every step. ``False``
-        (default) forms it at every step. ``True`` is up to 2.5 times faster,
-        once compiled, on a long run or a repeated solve of a plant, where
-        forming the Jacobian is most of the cost. The results lie somewhat
-        further from the exact solution: the average error was up to a third
-        larger on the benchmark plants, and on a small, very stiff system at
-        ``rtol=1e-8`` it reached 15 tolerances where the default's was below 1.
+        (default) forms it at every step. ``True`` saves time, once compiled,
+        on a long run or a repeated solve of a plant, where forming the
+        Jacobian is much of the cost: 10 to 50 % on BSM1, BSM2 and A2O at the
+        default ``rtol=1e-6``, with about the default's error, and 15 to 60 %
+        at ``rtol=1e-4``, where the average error can double. On a small, very
+        stiff system at ``rtol=1e-8`` the error reached 15 tolerances where
+        the default's was below 1.
         A model without ``clip_negative_states`` whose rates run away once a
         state turns negative does so at more tolerances than by default; the
         solve then gives a :class:`~aquakin.NegativeStateWarning`.
