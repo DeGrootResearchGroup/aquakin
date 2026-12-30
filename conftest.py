@@ -53,6 +53,7 @@ GUIDE_PAGES = [
     "docs/custom_flowsheets.md",
     "docs/plant_control.md",
     "docs/zoned_tanks.md",
+    "docs/many_plant_solves.md",
     "docs/influents.md",
     "docs/plant_files.md",
     "docs/reactor_studies.md",
