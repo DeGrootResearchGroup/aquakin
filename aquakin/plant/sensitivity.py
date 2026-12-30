@@ -653,6 +653,7 @@ def steady_state_sensitivity(
     Exact when the steady Jacobian ``dF/dy`` is full rank (true for the shipped
     models at their operating point; see :func:`solve_steady_state`).
     """
+    plant = plant._solution_plant()  # the plant as it stands, compiled
     params, wrt_list = _params_and_wrt(plant, params, wrt)
     if state is not None:
         # No solve runs to refuse a non-finite start, so refuse it here, as
@@ -1135,6 +1136,7 @@ def solve_sensitivity(
     from aquakin.integrate._common import friendly_solve_errors
 
     corrector = settings.corrector
+    plant = plant._solution_plant()  # the plant as it stands, compiled
     plant._build_state_layout()
     plant._build_parameter_layout()
     params_full, free_list = _params_and_wrt(plant, params, wrt)

@@ -1,10 +1,12 @@
-"""The plant a solution is read with: a copy of the plant as it was solved.
+"""The plant a solution is read with: the compiled plant it was solved on.
 
 A solution's streams, its evaluation and its mass balance are recomputed from
 the saved states by the plant's units. The plant a user holds can be edited
-after the solve, so a :class:`~aquakin.plant.results.PlantSolution` holds a copy
-of the plant it was solved on (:func:`solved_copy`), which no edit reaches, and
-every reader takes that copy for the plant it is given (:func:`solved_plant`).
+after the solve, so a :class:`~aquakin.plant.results.PlantSolution` holds the
+:class:`~aquakin.plant.compiled.CompiledPlant` that solved it, which no edit
+reaches, and every reader takes that one for the plant it is given
+(:func:`solved_plant`). :func:`copy_plant` is the copy a compiled plant is built
+from.
 
 The copy shares what cannot change (the models, the layouts, read-only arrays)
 and copies the rest: the units with their settings, the influents, the
@@ -31,33 +33,6 @@ if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
 
 
-def solved_copy(plant: Plant) -> Plant:
-    """The copy of ``plant``, as it stands, that its solutions hold.
-
-    One copy serves every solve until the plant is edited, when
-    :meth:`~aquakin.plant.solve_cache.SolveCache.invalidate` drops it.
-
-    Parameters
-    ----------
-    plant : Plant
-        The plant, just solved, so its layouts and clock are settled.
-
-    Returns
-    -------
-    Plant
-
-    Raises
-    ------
-    WiringError
-        If a unit cannot be copied (:func:`deep_copy_unit`).
-    """
-    cache = plant._solve_cache
-    held = cache.solved_copy
-    if held is None:
-        held = cache.solved_copy = copy_plant(plant, _unit_copy)
-    return held
-
-
 def solved_plant(plant, solution):
     """The plant to read ``solution`` with, for a caller that gave ``plant``.
 
@@ -70,9 +45,8 @@ def solved_plant(plant, solution):
 
     Returns
     -------
-    Plant
-        The copy the solution holds, when it was solved on ``plant``; ``plant``
-        itself when the solution holds that very plant (one built by hand).
+    CompiledPlant
+        The one the solution holds, compiled from ``plant`` or ``plant`` itself.
 
     Raises
     ------
@@ -87,7 +61,7 @@ def solved_plant(plant, solution):
         raise ValueError(
             f"this solution was solved on another plant ('{held.name}') than the one it is "
             f"read through ('{plant.name}'): read it through the plant that solved it, or "
-            f"through its own copy, solution.plant"
+            f"through its own, solution.plant"
         )
     held.influent_endpoint = plant.influent_endpoint
     held.effluent_endpoint = plant.effluent_endpoint
@@ -131,13 +105,11 @@ def copy_plant(plant: Plant, copy_unit: Callable) -> Plant:
     out._derived_settings = dict(plant._derived_settings)
     out._unit_groups = {n: placed.on_its_own() for n, placed in plant._unit_groups.items()}
     out._parameter_defaults = dict(plant._parameter_defaults)
-    # Its own programs and patterns, and the verdicts the solve reached, which
-    # say whether a reconstruction may reuse the recycle maps.
+    # Its own programs, patterns and verdicts.
     out._solve_cache = SolveCache()
     out._solve_cache.accepted = dict(plant._solve_cache.accepted)
     out._colored = ColoredJacobianManager(out)
     out._recycle = RecycleResolver(out)
-    out._recycle.take_verdicts(plant._recycle)
     out.__dict__.pop("_params_unit_cache", None)
     record_settings(out)
     for name in out._influents_put:

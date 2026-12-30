@@ -101,6 +101,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # The BSM evaluation reads the activated-sludge model's composition for its
     # effluent averages.
     "plant/bsm/evaluation.py": frozenset({"_params_for_unit"}),
+    # A fit is sampled on the compiled plant it was made on.
+    "plant/posterior.py": frozenset({"_copied_from"}),
     # Calibration and identifiability address units and endpoints by name.
     "plant/calibrate.py": frozenset(
         {
@@ -110,6 +112,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_named_positions",
             "_ordered_models",
             "_parse_endpoint",
+            "_solution_plant",
             "_state_layout",
             "_unit_or_raise",
         }
@@ -181,6 +184,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_parse_operating",
             "_recycle",
             "_rhs",
+            "_solution_plant",
             "_solve_cache",
             "_split_state",
         }
@@ -198,7 +202,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_colored",
             "_declared_time_unit",
             "_finalize_topology",
-            "_flow_affinity_checked",
+            "_checked_once",
             "_influents_added",
             "_influents_put",
             "_insertion_order",
@@ -206,13 +210,12 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_parameter_defaults",
             "_params_unit_cache",
             "_recycle",
-            "_recycle_convergence_checked",
             "_solve_cache",
             "_structure_settled",
             "_time_unit_key",
         }
     ),
-    # A solution's copy of its plant: every part a later edit could reach.
+    # The copy a compiled plant is built from: every part a later edit could reach.
     "plant/solved_plant.py": frozenset(
         {
             "_clock_inputs",
@@ -283,8 +286,10 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_build_jitted_solve",
             "_build_parameter_layout",
             "_build_state_layout",
+            "_checked_once",
             "_coerce_params",
             "_collect_inputs",
+            "_colored",
             "_compute_signals",
             "_declared_time_unit",
             "_default_atol",
@@ -308,6 +313,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_parse_endpoint",
             "_parse_operating",
             "_plant_param_index",
+            "_recycle",
             "_recycle_conns",
             "_recycle_keys",
             "_recycle_seeds",
@@ -317,6 +323,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_run_one_time_guards",
             "_signal_order",
             "_slice_unit_params",
+            "_solve_cache",
             "_solve_forward_fast",
             "_solve_jax_adjoint",
             "_solve_stable_adjoint",

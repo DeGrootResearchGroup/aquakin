@@ -588,6 +588,7 @@ def solve(
     # DifferentiationConfig -> the internal gradient / adjoint routing, a pure
     # decode of (mode, method); the combination checks are _validate_solve_args.
     gradient, adjoint, adjoint_max_steps, adjoint_low_memory = self._resolve_diff_config(diff)
+    self = self._solution_plant()  # the plant as it stands, compiled
     params, y0, atol_eff = _solve_start(self, params, y0, atol, rtol)
     t0, t1, t_eval, _time_factor = _native_window(self, t_span, t_eval, time_unit, dtmax)
     if t_eval is not None:
@@ -879,8 +880,8 @@ def _run_one_time_guards(self, t0, params, y0):
     if not any(is_traced(v) for v in (params, y0)):
         check_solve_start(self, params)
         self._recycle._refuse_closed_loops(jnp.asarray(t0), params, self._split_state(y0))
-        if not self._flow_affinity_checked:
-            self._flow_affinity_checked = True
+        if "flow affinity" not in self._checked_once:
+            self._checked_once.add("flow affinity")
             self._recycle._resolve_flows(
                 jnp.asarray(t0),
                 params,
@@ -889,8 +890,8 @@ def _run_one_time_guards(self, t0, params, y0):
             )
         # Companion diagnostic: does the fixed-pass recycle concentration
         # sweep converge at recycle_passes? (warns once, never blocks.)
-        if not self._recycle_convergence_checked:
-            self._recycle_convergence_checked = True
+        if "recycle convergence" not in self._checked_once:
+            self._checked_once.add("recycle convergence")
             self._recycle._check_recycle_convergence(jnp.asarray(t0), self._split_state(y0), params)
         # Is the recycle affine map M state-independent? If so, it can be
         # precomputed once per solve and reused -- a large per-RHS saving.
@@ -929,7 +930,7 @@ def _finalize_solution(
     return PlantSolution(
         t=ts,
         state=ys,
-        plant=self._solution_plant(),
+        plant=self,
         events_log=events_log,
         _requested_time_unit=time_unit,
         params=params,

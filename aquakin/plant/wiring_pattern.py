@@ -24,6 +24,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.jacobian_pattern import jacobian_pattern
+from aquakin.plant.addressing import default_parameters, initial_state
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.plant.unit_sweep import collect_sweep, state_derivatives
@@ -52,8 +53,8 @@ def wiring_pattern(plant: Plant | CompiledPlant) -> np.ndarray:
         (:class:`~aquakin.plant.coupling.CouplingAware`), and is in the pattern
         when it declares none.
     """
-    params = plant._coerce_params(plant.default_parameters())  # builds the layout
-    y = plant.initial_state()
+    params = plant._coerce_params(default_parameters(plant))  # builds the layout
+    y = initial_state(plant)
     recycles, models, influents = _stream_shapes(plant, y, params)
 
     def sweep(given, influents, params, t):
