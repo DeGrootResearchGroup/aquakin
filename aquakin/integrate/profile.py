@@ -62,7 +62,9 @@ class SweepConfig:
     warm_start : bool, optional
         If ``True`` (default), run a cold multistart only at the ``anchor`` grid
         point and warm-start each subsequent point from its neighbour's fit, so
-        consecutive points stay in one local minimum (a continuation sweep). If
+        consecutive points stay in one local minimum (a continuation sweep): a
+        second one that becomes the lower further out is missed, and the interval
+        is then too narrow, unless ``OptimizerConfig(starts=...)`` reaches it. If
         ``False``, run an independent multistart at every grid point.
     polish : bool, optional
         If ``True`` (default), after the sweep re-fit any grid point whose loss
@@ -354,10 +356,13 @@ def profile_likelihood(
         :class:`~aquakin.PriorConfig`, ``optimizer`` an
         :class:`~aquakin.OptimizerConfig`; the profiled parameter/species is
         removed from ``free_ic`` for the inner fits). ``optimizer.n_starts``
-        (or an explicit ``optimizer.starts`` list, with the profiled parameter
-        dropped from dict starts) applies to the cold anchor (and to every
-        point when ``warm_start=False``); warm-started points use a single
-        start. The inner
+        applies to the cold anchor only (and to every point when
+        ``warm_start=False``); an explicit ``optimizer.starts`` list, with the
+        profiled parameter dropped from dict starts, is tried at every point,
+        beside the start from its neighbour. For a fit with a second minimum give
+        a start for each, or use ``SweepConfig(warm_start=False)`` with starts
+        scattered widely, such as ``OptimizerConfig(n_starts=8, jitter=1.5)``;
+        the default sweep can miss it without a warning. The inner
         fits force ``laplace=False`` (the profile, not the Laplace posterior, is
         the identifiability estimate here).
     progress : callable, optional
