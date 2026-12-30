@@ -195,7 +195,7 @@ class CarbonFootprint:
             **counted,
             "Energy (kgCO2e/d)": self.energy_co2e,
             "CH4 fugitive (kgCO2e/d)": self.ch4_fugitive_co2e,
-            "Biogas credit (kgCO2e/d)": -self.biogas_credit_co2e,
+            "Biogas credit (kgCO2e/d)": 0.0 - self.biogas_credit_co2e,  # 0, not -0
         }
 
     def report(self) -> str:
@@ -204,7 +204,7 @@ class CarbonFootprint:
             ("Direct N2O", self.direct_n2o, "kg N/d", self.direct_n2o_co2e),
             ("Energy (grid)", self.energy_kwh, "kWh/d", self.energy_co2e),
             ("CH4 fugitive", self.ch4_fugitive, "kg CH4/d", self.ch4_fugitive_co2e),
-            ("Biogas credit", self.biogas_recovered_kwh, "kWh/d", -self.biogas_credit_co2e),
+            ("Biogas credit", self.biogas_recovered_kwh, "kWh/d", 0.0 - self.biogas_credit_co2e),
         ]
         width = max(len(lbl) for lbl, *_ in terms)
         lines = [

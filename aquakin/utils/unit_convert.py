@@ -380,8 +380,21 @@ def per_cubic_metre(unit: str) -> tuple[float, str]:
     base, factor = scale
     if base == "mol/m3":
         return factor, "mol/m³"
+    return factor, f"g{_mass_counted(unit)}/m³"
+
+
+def _mass_counted(unit: str) -> str:
+    """What a mass concentration's unit counts: as written before the slash
+    (``_COD`` in ``mg_COD/L``), else by its name (``COD`` in ``gCOD L^-1``, or
+    behind a number), else nothing."""
     counted = _MASS_COUNTED.match(unit)
-    return factor, f"g{counted.group(1) if counted else ''}/m³"
+    if counted:
+        return counted.group(1)
+    dim = parse_units(unit)
+    assert dim is not None  # the caller has read it as a concentration
+    # ``SS`` reads as sulfur squared, so a name is repeated by its power.
+    counts = sorted((name, power) for name, power in dim.tokens if name in _CURRENCY_TOKENS)
+    return "".join(name * int(power) for name, power in counts)
 
 
 def check_time_unit(time_unit: str, what: str = "time_unit") -> None:

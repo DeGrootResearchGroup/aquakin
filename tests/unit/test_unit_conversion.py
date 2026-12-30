@@ -162,6 +162,13 @@ def test_equal_units_match_with_no_tolerance_at_all():
         ("mg/L", 1.0, "g/m³"),  # it names nothing it counts
         ("mol/L", 1000.0, "mol/m³"),
         ("mg L-1", 1.0, "g/m³"),  # written with no slash
+        ("gCOD L^-1", 1000.0, "gCOD/m³"),
+        ("g_N L-1", 1000.0, "gN/m³"),
+        ("L-1 g COD", 1000.0, "gCOD/m³"),
+        ("mg SS L-1", 1.0, "gSS/m³"),
+        ("10 gCOD/m3", 10.0, "gCOD/m³"),
+        ("g COD N L-1", 1000.0, "gCODN/m³"),  # names two, and keeps both
+        ("mg_COD/L", 1.0, "g_COD/m³"),  # with a slash, as it was written
         ("mg_COD/m³", 1.0, "mg_COD/m³"),  # per m³ already: left as it is
         ("1/d", 1.0, "1/d"),  # no mass or amount per volume
         ("?", 1.0, "?"),
