@@ -8,6 +8,7 @@ information it carries about ``k1`` can be checked exactly. ``k3`` moves only
 ``D`` and ``E``, which are never observed: the data cannot see it.
 """
 
+import warnings
 from types import SimpleNamespace
 
 import jax
@@ -445,6 +446,38 @@ def test_profile_wires_each_grid_point_into_plant_calibrate(plant, monkeypatch):
     lo, hi = prof.ci
     assert lo == pytest.approx(0.3 - np.sqrt(1.92 / 100.0), rel=1e-12)
     assert hi == pytest.approx(0.3 + np.sqrt(1.92 / 100.0), rel=1e-12)
+
+
+def test_a_plant_profile_with_two_ranges_names_the_one_its_interval_leaves_out(plant, monkeypatch):
+    """The plant's profile gives the reactor's warning (#2267), once."""
+    import aquakin.plant.identifiability as ident
+
+    grid = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]
+    rise = dict(zip(grid, [1.0, 0.1, 6.0, 5.0, 1.0, 0.0, 4.0], strict=True))
+    idx = plant.parameter_index(K1)
+
+    def fake_calibrate(plant_, observations, t_obs, free, **kw):
+        k1 = round(float(kw["params"][idx]), 6)
+        return SimpleNamespace(loss=rise[k1], params=kw["params"], C0_fitted=None, converged=True)
+
+    monkeypatch.setattr(ident, "calibrate_plant", fake_calibrate)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        prof = plant_profile_likelihood(
+            plant,
+            jnp.zeros((T_OBS.shape[0], 1)),
+            T_OBS,
+            [K1, K2],
+            grid=grid,
+            profile_param=K1,
+            delta=1.92,
+            observables=[("tank", ["A"])],
+            sweep=aquakin.SweepConfig(polish=False),
+        )
+    ours = [w for w in caught if "also fit" in str(w.message)]
+    assert len(ours) == 1 and "grid values 0.1 to 0.2 too" in str(ours[0].message)
+    assert ours[0].filename == __file__
+    assert 0.4 < prof.ci[0] < 0.5 and 0.6 < prof.ci[1] < 0.7
 
 
 def test_profile_without_free_ic_passes_no_pool_start(plant, monkeypatch):
