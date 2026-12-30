@@ -1038,8 +1038,8 @@ def _warn_beyond_interval(profiled: str, grid, delta_loss, delta: float, ci, fit
         warnings.warn(
             f"The interval of {profiled}, {ci}, may be too narrow: it ends at fits that did not "
             f"finish, at the grid values {values}, and the profile is below the threshold again "
-            "beyond them. An unfinished fit is too high. Run the profile again with a higher "
-            "OptimizerConfig(max_iter=...).",
+            "beyond them. An unfinished fit is usually too high. Run the profile again with a "
+            "higher OptimizerConfig(max_iter=...), or with method='gauss_newton'.",
             RuntimeWarning,
             skip_file_prefixes=USER_CALL_SKIP,
         )
