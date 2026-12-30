@@ -60,10 +60,9 @@ needs the reactor to carry its own inputs (the axial reactors' `inlet=`).
 
 ### Solver
 
-**Diffrax** is the JAX-native ODE library used throughout. Default stiff solver:
-`Kvaerno3` (`IntegratorConfig(order=3)`; `order=5` selects `Kvaerno5`). Adjoint
-sensitivity (`diffrax.RecursiveCheckpointAdjoint`) is the default for parameter
-estimation — memory-efficient for the long integration times of reactors.
+Default stiff solver: diffrax's `Kvaerno3` (`order=5` selects `Kvaerno5`), differentiated by
+`diffrax.RecursiveCheckpointAdjoint`. **A route that returns saved states hands them to
+`negative_check.py`** (reactor or plant), which warns when one ends far below zero (#2265).
 
 **The stage root finder is `StageChord` (`integrate/_solver.py`), which accepts a stage on
 its remaining error `d·r/|1−r| < κ`** (`VeryChord` reads round-off near rest as divergence,

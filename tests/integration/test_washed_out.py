@@ -14,7 +14,15 @@ import pytest
 
 import aquakin.plant.steady_solve as steady_solve
 from aquakin.integrate._solver import StepBudgetError
-from aquakin.plant import ADM1DigesterUnit, CSTRUnit, InfluentSeries, Plant, WashedOutWarning
+from aquakin.plant import (
+    ADM1DigesterUnit,
+    Aeration,
+    CSTRUnit,
+    InfluentSeries,
+    Plant,
+    WashedOutWarning,
+)
+from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.bsm import build_bsm2
 from aquakin.plant.results import SteadyStateResult
 from aquakin.plant.washed_out import warn_washed_out, washed_out
@@ -97,6 +105,35 @@ def test_a_true_washout_is_silent_on_an_hour_clock(asm1):
     assert found.converged and found.method == "ptc"
     assert [o.biomass for o in washed_out(plant, start, found.state)] == ["XB_A"]
     assert warned == []
+
+
+@pytest.mark.parametrize("time_unit, max_time", [("d", 1000.0), ("h", 24_000.0)])
+def test_an_organism_grows_back_from_the_washed_out_state(asm1, time_unit, max_time):
+    """The nitrifiers of an aerated tank wash out down to a trace when they grow slowly.
+    Every rate is then so small that the next search, with their usual growth rate, starts
+    within its tolerance, and so does the forward run; both must go on to the steady state
+    the plant settles in, not stop at the one it leaves."""
+    plant = Plant("p", time_unit=time_unit)
+    plant.add_unit(CSTRUnit(
+        name="tank", model=asm1, volume=1000.0, input_port_names=["inlet"], conditions={"T": 293.15},
+        aeration=Aeration(kla=100.0 * per_day_factor(plant) ** -1, do_sat=8.0)))
+    feed = InfluentSeries.constant(asm1, SS=60.0, SNH=30.0, XB_H=10.0, SALK=7.0, Q=100.0)
+    plant.add_influent("feed", feed, to="tank.inlet")
+    usual = plant.default_parameters()
+    slow = usual.at[plant.parameter_index("asm1.muA")].set(0.1)
+
+    def nitrifiers(result):
+        return plant.named_state(result.state)["tank"]["XB_A"]
+
+    healthy = plant.steady_state(usual)
+    lost = plant.steady_state(slow, y0=healthy.state)
+    assert lost.converged and 0.0 < nitrifiers(lost) < 1e-4
+    start = lost.state.at[asm1.species_index["XB_A"]].set(1e-12)  # after some more time
+    refused = plant.steady_state(usual, y0=start, fallback=False)
+    assert not refused.converged and refused.residual <= 1e-6  # a steady state, but unstable
+    back = plant.steady_state(usual, y0=start, fallback_kwargs={"max_time": max_time})
+    assert back.converged and nitrifiers(back) > 1.0
+    np.testing.assert_allclose(back.state, healthy.state, rtol=1e-4, atol=1e-4)
 
 
 @pytest.mark.parametrize("given", [

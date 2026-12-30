@@ -16,6 +16,7 @@ plant's methods, as in :mod:`aquakin.plant.dynamic_solve`.
 
 from __future__ import annotations
 
+import math
 import warnings
 from dataclasses import dataclass, field
 from functools import partial
@@ -25,11 +26,12 @@ import diffrax
 import jax
 import jax.numpy as jnp
 
+from aquakin.core.tolerance import default_atol
 from aquakin.core.tracing import is_traced, outside_trace
 from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly_solve_errors
 from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
 from aquakin.integrate.seam import _run_diffeqsolve
-from aquakin.integrate.steady import steady_scale_floor
+from aquakin.integrate.steady import root_growth_rate, steady_scale_floor
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.concrete import is_concrete
 from aquakin.plant.design_flow import warn_far_from_design_flow
@@ -337,21 +339,16 @@ def _steady_scale_floor(self, y0: jnp.ndarray, scale_floor):
     (:func:`aquakin.core.tolerance.default_atol`), taken per unit so that each
     unit's floor is in that unit's own units (a digester's kg/m3 beside an
     aeration tank's g/m3). A state outside every unit (a plant-level
-    temperature block) keeps the system-wide floor. The floor sets the PTC
-    step damping, its step-size ramp and the convergence test alike, so a
-    state that starts at zero is neither stepped undamped nor held to a
-    residual far below what its unit can resolve. Shared by
+    temperature block) keeps the system-wide floor. The floor sets the size
+    a state's step error and its rate are measured against, so a state that
+    starts at zero is held to neither far below what its unit can resolve.
+    Shared by
     :meth:`steady_state` and :meth:`run_to_steady_state` so the two use the
     same criterion.
 
-    A flat scalar floor over-damps the small-magnitude states (gas fractions
-    ~1e-3, dissolved hydrogen ~1e-7), throttling their residual and so the
-    SER ramp, which roughly doubles the iteration count; the per-state floor
-    gives every state a magnitude-consistent scale -- ~half the iterations on
-    BSM2 (80 -> 38), neutral on BSM1, same root. A pure-``|y|`` relative scale
-    destabilizes the iteration, and a fixed absolute floor is in no
-    particular units: at 1e-6 a GAO pool that starts empty stepped undamped
-    and sent PTC off course on the A2O.
+    A fixed absolute floor is in no particular units: it is far too large for a
+    gas fraction or dissolved hydrogen, and far too small for a pool that starts
+    empty beside thousands of g/m3.
 
     Parameters
     ----------
@@ -504,7 +501,9 @@ def _steady_arclength_fallback(
     does not exist there). Returns a converged result (``method="arclength"``,
     ``operating_point_exists=True``), a past-fold result (``method="past_fold"``,
     ``operating_point_exists=False`` -- a screen should *exclude* it), or
-    ``None`` if inconclusive (the caller falls through to the forward backstop).
+    ``None`` if inconclusive (the caller falls through to the forward backstop), as
+    where the branch leads to an unstable state at the target: from a washed-out known
+    point it leads to the washed-out state, which the plant leaves there.
     Kernels are cached per settings and per value of the scales they close
     over (the known-solution-derived ``scale`` and ``scale_floor``), so a sweep
     from one known point compiles once and a different known point compiles
@@ -544,6 +543,8 @@ def _steady_arclength_fallback(
         **(arclength_kwargs or {}),
     )
     if res.status == "converged":
+        if _growth_at(self, rhs, params, res.state, yk, scale_floor) > tol:
+            return None
         return SteadyStateResult(
             state=res.state,
             converged=True,
@@ -666,14 +667,66 @@ def _forward_fallback(self, rhs, params, y0, design, tol, scale_floor, fallback_
     the effective ``tol``, so a run stopped by an overriding ``criterion="norm"``
     above that tolerance is not reported as converged. The result carries
     ``method="ptc->forward"``.
+
+    A run that stops at an unstable state, or ends at one after time enough to leave it (its
+    error tolerance lost the trace that grows), is taken past it (:func:`_run_past_unstable`).
     """
     kwargs = {"criterion": "scaled_residual", "tol": tol, "scale_floor": scale_floor}
     kwargs.update(fallback_kwargs or {})
     theta = params if design is None else (params, design)
     fb = self._steady_forward_frozen(rhs, theta, y0, **kwargs)
+    growth = _growth_at(self, rhs, theta, fb.state, y0, scale_floor)
+    if growth > kwargs["tol"] and (fb.converged or growth * fb.time >= _FULL_GROWTH):
+        fb = _run_past_unstable(self, rhs, theta, y0, growth, kwargs)
     fb.converged = bool(fb.converged and fb.residual <= kwargs["tol"])
     fb.method = "ptc->forward"
     return fb
+
+
+#: Growth times time after which a mode at the rounding error of a state has its size
+#: (``-log(eps)`` for float64).
+_FULL_GROWTH = 36.0
+
+
+def _growth_at(self, rhs, theta, state, start, scale_floor) -> float:
+    """:func:`~aquakin.integrate.steady.root_growth_rate` of ``rhs`` at a run's end ``state``.
+
+    A trace that the run's error tolerance took to zero or just below it, where a rate no
+    longer depends on it, is judged at a positive value: ``start`` held it.
+    """
+
+    def growth(y, theta_, start_, floor_):
+        lost = (jnp.abs(y) <= floor_) & (y <= 0.0) & (start_ > 0.0)
+        y = jnp.where(lost, jnp.minimum(start_, floor_), y)
+        J = jax.jacfwd(lambda v: rhs(v, theta_))(y)
+        return root_growth_rate(J, y, floor_, start=start_)
+
+    if isinstance(rhs, _FrozenRhs):
+        growth = self._solve_cache.built("steady_jit", ("growth", rhs), partial(jax.jit, growth))
+    return float(growth(state, theta, jnp.asarray(start), jnp.asarray(scale_floor)))
+
+
+def _run_past_unstable(self, rhs, theta, y0, growth, kwargs) -> SteadyStateResult:
+    """The forward run from ``y0`` to a steady state beyond an unstable one.
+
+    Near an unstable steady state every rate is small, so the run's stopping test is
+    met although the plant leaves it: from a plant whose nitrifiers washed out down to
+    a trace, they grow back over months once the conditions allow it. The plant is first
+    run for the time in which a trace at rounding error grows to full size at the rate
+    ``growth`` (at most ``max_time``) without a stopping test, holding traces to their
+    own size, since long steps would lose them; then on to its steady state.
+    """
+    max_time = float(kwargs.get("max_time", 1000.0))
+    atol = default_atol(y0, atol_factor=1e-3, floor_frac=float(jnp.finfo(y0.dtype).eps))
+    # A scaled residual is never negative, so this run does not stop early.
+    # The time is rounded up to a power of 2: a run is compiled for its length.
+    away = 2.0 ** math.ceil(math.log2(_FULL_GROWTH / growth))
+    held = {"max_time": min(away, max_time), "atol": atol}
+    leave = kwargs | held | {"tol": -1.0, "criterion": "scaled_residual"}
+    left = self._steady_forward_frozen(rhs, theta, y0, **leave)
+    result = self._steady_forward_frozen(rhs, theta, left.state, **kwargs)
+    result.time += left.time
+    return result
 
 
 def _steady_forward_frozen(
@@ -941,11 +994,11 @@ def steady_state(
     Finds the root of the plant right-hand side ``F(y) = dy/dt = 0`` directly,
     rather than integrating forward until the dynamics die out
     (:meth:`run_to_steady_state`). Pseudo-transient continuation takes
-    damped-Newton steps ``(V/dt - J) dy = F`` with the exact AD Jacobian
-    ``J`` and a per-state pseudo-time ``V/dt`` that ramps from a stable
-    time-stepping move (far from the root) to a full Newton step (near it),
-    so it is robust on stiff plants (long-SRT digesters) where a plain
-    Newton root-find stalls. Typically reaches steady state ~10x faster than
+    steps ``(I/dt - J) dy = F`` with the exact AD Jacobian ``J``: far from the
+    root they follow the plant in time, coarsely, and near it they become full
+    Newton steps, so it is robust on stiff plants (long-SRT digesters) where a
+    plain Newton root-find stalls, and of several steady states it finds the one
+    the plant reaches from ``y0``. Typically reaches steady state ~10x faster than
     the forward solve and to a tighter residual; see
     :mod:`aquakin.plant.steady`.
 
@@ -970,20 +1023,19 @@ def steady_state(
         residual. The steady state is only well defined for a constant load;
         for a time-varying influent this samples it at ``influent_time``.
     dt0, dt_max, growth_cap : float
-        Pseudo-transient controls: initial / maximum pseudo-timestep and the
-        per-step SER growth cap (see :func:`aquakin.plant.steady.ptc_forward`).
+        The first time step to try, the largest, and the largest factor by which
+        it grows from one step to the next; the steps in between follow from their
+        error (see :func:`aquakin.plant.steady.ptc_forward`).
     max_iter : int
         PTC iteration cap.
     tol : float
         Convergence tolerance on the scaled residual.
     scale_floor : float or array, optional
-        Floor on ``|y|`` in the per-state pseudo-time / residual scaling (so
-        near-zero states do not distort the damping or the convergence
-        criterion). Default ``None`` builds a **per-state** floor
+        Floor on ``|y|`` where a rate or a step's error is taken relative to a
+        state's size (so near-zero states do not distort the step length or the
+        convergence criterion). Default ``None`` builds a **per-state** floor
         ``max(|y0_i|, 1e-6 * max_{j in unit(i)} |y0_j|)``: each state scaled
-        by its own warm-start magnitude, which roughly halves the iteration
-        count on a stiff multi-model plant (a flat scalar floor over-damps
-        small-magnitude states), and a state that starts near zero floored at
+        by its own warm-start magnitude, and a state that starts near zero floored at
         a millionth of its unit's largest warm-start value, in that unit's own
         units. Pass a scalar or per-state array to override.
     nonneg : bool
@@ -1108,7 +1160,7 @@ def steady_state(
     params, y0, t = _steady_start(self, params, y0, influent_time, design)
     warn_if_outside_records(self.influents, float(influent_time), None, self.time_unit)
 
-    # Per-state pseudo-time / residual scaling (see ``_steady_scale_floor``).
+    # Per-state scaling of rates and errors (see ``_steady_scale_floor``).
     scale_floor = self._steady_scale_floor(y0, scale_floor)
 
     rhs, theta = _steady_rhs(self, float(influent_time), params, design)

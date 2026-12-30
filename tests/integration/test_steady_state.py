@@ -1039,103 +1039,59 @@ def test_bsm2_steady_state_matches_forward():
     assert np.max(np.abs(b[big] - a[big]) / np.abs(a[big])) < 1e-6
 
 
-def test_ptc_line_search_bounds_finite_blowup():
-    # A step whose residual blows up by a large but *finite* factor (a Newton
-    # overshoot from a flat region) must be bounded, not only a non-finite one.
-    # Cubic dy/dt = p - y^3 (root y*=1): from y0=0.01 the Jacobian -3y^2 is ~0, so a
-    # large dt0 makes the full step overshoot to y~3e3 where the residual is ~1e7x
-    # the start. With the default divergence_factor the backtracking line search
-    # shrinks the step until its residual is within divergence_factor times the best
-    # residual so far, so the iterate stays bounded (here y~26); with
-    # divergence_factor=inf (no bound) the full overshoot is taken. Deterministic:
-    # it checks the step-bounding logic, not a convergence count.
+def test_ptc_retries_a_step_that_overshoots():
+    # Cubic dy/dt = p - y^3 (root y*=1): from y0=0.01 the Jacobian -3y^2 is ~0, so a full
+    # step at a large dt overshoots to y~3e3, where the rate is ~1e10 times the start's.
+    # Its error is far above the tolerance, so the state is held and dt cut, by at most ten.
     def rhs(y, p):
         return p - y ** 3
-    y0 = jnp.array([0.01])
-    p = jnp.array([1.0])
+
+    y0, p = jnp.array([0.01]), jnp.array([1.0])
     kw = dict(dt0=1e6, scale_floor=1.0, nonneg=False)
-    bounded, *_ = ptc_forward(rhs, p, y0, max_iter=1, divergence_factor=1000.0, **kw)
-    jumped, *_ = ptc_forward(rhs, p, y0, max_iter=1, divergence_factor=jnp.inf, **kw)
-    assert jnp.isfinite(bounded[0])
-    assert abs(float(bounded[0])) < 100.0      # overshoot backtracked to within bound
-    assert float(jumped[0]) > 1e3              # full overshoot taken without the bound
-    # The bounding does not break convergence: the guarded solve still finds y*=1.
-    res = solve_steady_state(rhs, p, y0, dt0=1e6, scale_floor=1.0, nonneg=False,
-                             tol=1e-10)
+    held, _, k, _ = ptc_forward(rhs, p, y0, max_iter=1, **kw)
+    assert int(k) == 1 and float(held[0]) == 0.01
+    res = solve_steady_state(rhs, p, y0, tol=1e-10, **kw)
     assert bool(res.converged)
-    np.testing.assert_allclose(np.asarray(res.state), [1.0], atol=1e-6)
+    np.testing.assert_allclose(np.asarray(res.state), [1.0], atol=1e-8)
 
 
-def test_ptc_positivity_limit_is_per_state():
-    # A near-zero state driven hard negative must not throttle the rest of the
-    # step (issue #627). Here state 0 sits at 1e-6 with a constant sink, state 1
-    # is one Newton step from its root 2. A common fraction-to-boundary step
-    # length (0.95 * 1e-6 / |dy_0|) would leave state 1 essentially unmoved; the
-    # per-state limit cuts only state 0, to 5% of its value, and state 1 takes
-    # its full step.
+def test_ptc_limits_one_states_fall_without_holding_the_others():
+    # A state driven hard below zero must not throttle the rest of the step (issue #627).
+    # State 0 sits at 1e-6 with a constant sink, state 1 relaxes to its root 2. State 0
+    # loses at most 95 % of its value per step, and state 1 gets there all the same.
     def rhs(y, p):
         return jnp.array([-1.0 + 0.0 * y[0], 2.0 - y[1]])
 
-    y, _, k, _ = ptc_forward(rhs, None, jnp.array([1e-6, 1.0]), dt0=1e8, max_iter=1,
-                             scale_floor=1.0)
-    assert int(k) == 1
-    np.testing.assert_allclose(float(y[0]), 0.05e-6, rtol=1e-6)
+    y, _, k, converged = ptc_forward(rhs, None, jnp.array([1e-6, 1.0]), max_iter=40, scale_floor=1.0)
+    assert int(k) == 40 and not bool(converged)  # state 0's rate never vanishes
+    assert 0.0 <= float(y[0]) < 1e-20
     np.testing.assert_allclose(float(y[1]), 2.0, rtol=1e-6)
 
 
-def test_ptc_growth_floor_escapes_slow_plateau():
-    # dy/dt = 1 - y from y=0 with a tiny dt0: every step is a clean full step but
-    # the residual falls only by the fraction dt/(1+dt), so pure SER
-    # (growth_floor=1) grows dt just as slowly and is still far from the root
-    # at the cap. The healthy-step growth floor doubles dt per clean step.
-    def rhs(y, p):
-        return 1.0 - y
-
-    kw = dict(dt0=1e-3, scale_floor=1.0, tol=1e-10)
-    *_, k_ser, conv_ser = ptc_forward(rhs, None, jnp.array([0.0]), growth_floor=1.0, **kw)
-    y, _, k, conv = ptc_forward(rhs, None, jnp.array([0.0]), **kw)
-    assert not bool(conv_ser) and int(k_ser) == 400
-    assert bool(conv) and int(k) < 30
+@pytest.mark.parametrize("dt0", [1e-8, 1e-3, 1.0, 1e8])
+def test_ptc_reaches_the_root_whatever_the_first_step(dt0):
+    # dy/dt = 1 - y from y=0. A first step that is too short grows by up to ten times per
+    # step, and one that is too long is retried, so neither costs many iterations.
+    y, _, k, converged = ptc_forward(lambda y, p: 1.0 - y, None, jnp.array([0.0]),
+                                     dt0=dt0, scale_floor=1.0, tol=1e-10)
+    assert bool(converged) and int(k) < 40
     np.testing.assert_allclose(float(y[0]), 1.0, atol=1e-8)
 
 
-@pytest.mark.parametrize("ser_norm", ["mean", "max"])
-def test_ptc_ser_norm_choices_converge(ser_norm):
+@pytest.mark.parametrize("dt0", [1e-6, 1.0, 1e6])
+@pytest.mark.parametrize("y0, root", [(0.29, 0.0), (0.31, 1.0)])
+def test_ptc_ends_in_the_steady_state_the_dynamics_reach(dt0, y0, root):
+    # dy/dt = 10 y (1 - y) (y - 0.3) has the stable roots 0 and 1, and 0.3 divides the
+    # starts that reach each. A fast state follows it, and a large one is far from its
+    # own root, so a time step in proportion to each state's size would not keep in step.
     def rhs(y, p):
-        return 1.0 - y
+        a, b, c = y
+        return jnp.array([10.0 * a * (1.0 - a) * (a - 0.3), 1e4 * (a - b), 0.1 * (50.0 - c)])
 
-    y, _, _, conv = ptc_forward(rhs, None, jnp.array([0.0]), dt0=1e-3, scale_floor=1.0,
-                                tol=1e-10, ser_norm=ser_norm)
-    assert bool(conv)
-    np.testing.assert_allclose(float(y[0]), 1.0, atol=1e-8)
+    y, _, _, converged = ptc_forward(rhs, None, jnp.array([y0, 0.0, 1e4]), dt0=dt0)
+    assert bool(converged)
+    np.testing.assert_allclose(np.asarray(y), [root, root, 50.0], atol=1e-6)
 
-
-def test_ptc_rejects_unknown_ser_norm():
-    with pytest.raises(ValueError, match="ser_norm"):
-        ptc_forward(lambda y, p: -y, None, jnp.array([1.0]), ser_norm="l2")
-
-
-def test_ptc_stall_restart_returns_to_best_iterate():
-    # With the line-search bound off, the first step of the cubic (see
-    # test_ptc_line_search_bounds_finite_blowup) overshoots to y~3e3, a worse
-    # residual. With stall_patience=1 that non-improving step triggers a restart
-    # from the best iterate (the start) at a tenth of dt, and the solve then
-    # converges in fewer iterations than riding out the overshoot.
-    def rhs(y, p):
-        return 1.0 - y ** 3
-
-    kw = dict(dt0=1e6, scale_floor=1.0, nonneg=False, divergence_factor=jnp.inf)
-    held, *_ = ptc_forward(rhs, None, jnp.array([0.01]), max_iter=1, stall_patience=1, **kw)
-    jumped, *_ = ptc_forward(rhs, None, jnp.array([0.01]), max_iter=1, stall_patience=0, **kw)
-    assert float(held[0]) == pytest.approx(0.01)
-    assert float(jumped[0]) > 1e3
-    y, _, k_restart, conv = ptc_forward(rhs, None, jnp.array([0.01]), stall_patience=1,
-                                        tol=1e-10, **kw)
-    *_, k_ride, conv_ride = ptc_forward(rhs, None, jnp.array([0.01]), stall_patience=0,
-                                        tol=1e-10, **kw)
-    assert bool(conv) and bool(conv_ride)
-    assert int(k_restart) < int(k_ride)
-    np.testing.assert_allclose(float(y[0]), 1.0, atol=1e-8)
 
 
 @pytest.mark.slow

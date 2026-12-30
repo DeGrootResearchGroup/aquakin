@@ -54,6 +54,7 @@ from aquakin.integrate.forward_sensitivity import (
     sensitivity_request,
 )
 from aquakin.integrate.mineral_check import check_local
+from aquakin.integrate.negative_check import check_saved_states
 
 
 @dataclass
@@ -253,14 +254,15 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
         active_conditions = self._active_conditions(conditions)
         condition_arrays = active_conditions.fields
 
-        def check_minerals(ts, ys):
+        def check_result(ts, ys):
+            check_saved_states(self, "batch reactor solve", C0, ys)
             check_local("batch reactor solve", self.model, ts, ys, params, [0.0], condition_arrays)
 
         if events is not None:
             sol = self._solve_with_events(
                 C0, params, condition_arrays, t0, t1, t_eval, events, _time_factor
             )
-            check_minerals(sol.t * _time_factor, sol.C)
+            check_result(sol.t * _time_factor, sol.C)
             if time_unit is not None:
                 sol._requested_time_unit = time_unit
             return sol
@@ -303,7 +305,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
                     [process_sensitivity("", self.model, y, params, condition_arrays)], self.rtol
                 ),
             )
-        check_minerals(ts, ys)
+        check_result(ts, ys)
         if _time_factor != 1.0:
             ts = ts / _time_factor  # native -> requested unit
         sol = BatchSolution(t=ts, C=ys, model=self.model)

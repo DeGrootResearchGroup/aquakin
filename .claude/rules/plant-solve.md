@@ -122,11 +122,11 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   `release_held_states` first frees a held state (zero row and zero rate).
 - **`converged` also needs a stable root** (`root_growth_rate <= tol`), taken on
   `J` before `release_held_states`: PTC can land on washout inside the basin.
-  It drops only a state absent at the start **and** the root (`start=y0`): PTC
-  itself cuts a washing-out population to ~0. Never apply it to a forward run:
+  It drops only a state absent at the start **and** the root (`start=y0`). Never apply it to a forward run:
   a non-smooth unit (Takács `takacs` flux) shows growth at a root it reaches.
-- **Keep `_PTC_GROWTH_GUARD`**: `s_i / dt` has the state's unit and `J_ii` not,
-  so without it a small or kg/m3 biomass has its growth reversed.
+- **PTC follows the plant's path** (#2198): one time step for all states, its length from
+  its error (`_euler_step`). Never scale the step by a state's size: that path can end in
+  another stable steady state. Keep `_PTC_GROWTH_GUARD`, or a long step reverses a growth.
 - **Clamp per state**: `nonneg` takes a mask (`nonneg_mask`); a unit declares a
   signed state `signed=True` in its layout, read by `_clamped_states`.
 - **A floor comes from the state's own scale** (`steady_scale_floor`, the kernels'
