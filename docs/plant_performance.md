@@ -53,14 +53,15 @@ a tight solve, in units of the solve's own tolerance:
 - The two small plants are slower on four cores than on one, with either solver:
   XLA splits work too small to gain from it. Hold the process to one core
   (`taskset -c 0`) before comparing two solvers; one OpenBLAS thread does not.
-- On the 48 metal-phosphate batches of #1687, reuse got through all in 22 s; the
-  default got through 47 in 54 s.
-- Every gradient route agrees with central differences: on BSM2 (0.5 days) within
-  3e-5; on Holten (0.1 days) the stable adjoint is within 6e-4 at `rtol=1e-4` and
-  5e-5 at 1e-6, as close as the default's (4e-4 at 1e-4).
-- On Holten a gradient is limited by memory, with reuse or without. The stable
-  adjoint peaks at 10.8 GB (default 11.6 GB) and the forward mode at 10.7 GB
-  (default 13.1 GB); reverse mode through the solve did not fit in 14 GB either way.
+- On the 48 metal-phosphate batches of #1687, reuse got through all in 19 s; the
+  default got through 47 in 50 s.
+- Every gradient route measured agrees with central differences, about as closely as the
+  default's. BSM2 (0.5 days), stable adjoint and forward mode: within 4e-5 at
+  `rtol=1e-4` and 3e-6 at 1e-6. Holten (0.1 days), stable adjoint: within 7e-4 and 2e-4
+  (default 1e-3 and 5e-5); forward mode within 6e-4 at `rtol=1e-4`, not measured at 1e-6.
+- On Holten a gradient is limited by memory, with reuse or without: the stable adjoint
+  peaks near 11 GB either way, and the forward mode took 11.7 GB with reuse. Reverse mode
+  through the solve did not fit in 14 GB either way.
   The step's stages are differentiated in one `scan`: written out one after
   another, their three dense Jacobians took the forward mode past 14 GB too.
 
