@@ -2,8 +2,8 @@
 
 Head 223fe7d3: the fix and its 18 tests on main a8aa24ce. No PR is open.
 - Tested: the full fast plant set and unit tier, 11,691 passed, patch coverage 100 % of 106 lines, on the commit before the last merge of main (497a29bc, on e4cf1e0d).
-- Not finished: tests after that merge (it met #2262 in `plant/steady_solve.py`: imports, and `_growth_at` now uses `SolveCache.built`).
-- Left: run the unit tier and the steady-state, sensitivity, cache and recycle tests on the head; open the PR from the text below with `full-ci`; send AF and AC the number and head.
+- Tested on the head (it met #2262 in `plant/steady_solve.py`: imports, and `_growth_at` now uses `SolveCache.built`): the unit tier and the steady-state, sensitivity, cache, compile, mineral and recycle tests, 6,876 passed. That subset covers 96 % of the changed lines; the full set above covered them all.
+- Left: open the PR from `handoff-1981` with the text below and `full-ci`; send AF and AC the number and head; bring main in first if it conflicts. Slow, validation, heavy and browser suites were not run.
 - #2269 changes `SolveCache.get` and an import in `plant/solve_cache.py`: keep both sides. `built` must call `get` once on every path.
 
 # Draft PR text
@@ -29,11 +29,11 @@ A plant with a recycle can be solved inside `jax.jit` when its parameters and st
 ## Testing
 
 - New, `test_recycle_plant_inside_jit.py`: seven kinds of solve on a small recycle plant, with and without `y0`, each inside `jax.jit` and then outside on the same plant, against another plant solved outside only; the loop with no outlet; a gradient afterwards, against finite differences. 16 of the 18 fail without the fix.
-- @@TESTS@@
+- The unit tier and every integration test that names a plant, on `main` at #2251: 11,691 passed. On the head, with `main` at #2268: the unit tier and the steady-state, sensitivity, cache, compile, mineral and recycle tests, 6,876 passed.
 - Not run locally: the `slow`, `validation`, heavy and browser suites (the `full-ci` label runs the first three).
 
 ## Patch coverage
 
-@@COV@@
+100 % of 106 changed lines in the full local set; the last merge of `main` changed one more line, which its tests cover.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
