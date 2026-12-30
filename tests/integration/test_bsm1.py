@@ -11,6 +11,7 @@ files for ~1% comparison.
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 import aquakin
@@ -374,34 +375,29 @@ def test_run_to_steady_state_default_reaches_the_bsm1_steady_state(bsm1_plant):
     assert float(snh) == pytest.approx(1.733, abs=5e-4)
 
 
-def test_a_washout_root_from_a_low_biomass_start_is_not_converged(bsm1_plant):
-    """From 1% of the warm start, PTC cuts the nitrifiers to about 1e-19 and
-    lands on the washout root, tank-5 ammonia about 40 against the published
-    1.733 g N/m3. The nitrifiers were present at the start and grow at that
-    root, so it is not a converged steady state (it was reported converged)."""
-    ss = bsm1_plant.steady_state(y0=0.01 * bsm1_warm_start(bsm1_plant), fallback=False)
+def test_a_low_biomass_start_reaches_the_bsm1_steady_state(bsm1_plant):
+    """From 1% of the warm start the search itself regrows the nitrifiers to the steady
+    state of the warm start, effluent SNH the published 1.733 g N/m3 (it cut them to about
+    1e-19, on a root with 40 g N/m3 of ammonia)."""
+    y0 = bsm1_warm_start(bsm1_plant)
+    ss = bsm1_plant.steady_state(y0=0.01 * y0, fallback=False)
+    root = bsm1_plant.steady_state(y0=y0)
+    assert bool(ss.converged) and bool(root.converged) and ss.method == "ptc"
+    np.testing.assert_allclose(ss.state, root.state, rtol=1e-6, atol=1e-6)
     tank5 = bsm1_plant.named_state(ss.state)["tank5"]
-    assert tank5["XB_A"] < 1e-12
-    assert tank5["SNH"] > 30.0
-    assert ss.method == "ptc"
-    assert not bool(ss.converged)
+    assert tank5["XB_A"] > 100.0 and tank5["SNH"] == pytest.approx(1.733, abs=5e-4)
 
 
 @pytest.mark.slow
-def test_a_low_biomass_start_reaches_the_bsm1_steady_state_by_the_fallback(bsm1_plant):
-    """Refused by PTC, the same start goes on to the forward integration,
-    which regrows the nitrifiers to the steady state ``steady_state()`` finds
-    from the warm start (effluent SNH the published 1.733 g N/m3). The 1e-4
-    relative bound is the distance a scaled residual of 1e-6 allows for the
-    tanks' ~9 d time constant, with room, as for ``run_to_steady_state``."""
-    y0 = bsm1_warm_start(bsm1_plant)
-    ss = bsm1_plant.steady_state(y0=0.01 * y0)
-    root = bsm1_plant.steady_state(y0=y0)
-    assert bool(ss.converged) and bool(root.converged)
-    assert ss.method == "ptc->forward"
-    a, b = jnp.abs(root.state), jnp.abs(ss.state - root.state)
+def test_a_low_biomass_start_grows_back_to_the_bsm1_steady_state_in_time(bsm1_plant):
+    """The same start run forward for 1000 d ends in the state the search finds, which is
+    what makes that state the answer. The 1e-4 relative bound leaves room for the
+    integration's own tolerance."""
+    y0 = 0.01 * bsm1_warm_start(bsm1_plant)
+    ss = bsm1_plant.steady_state(y0=y0)
+    in_time = bsm1_plant.solve((0.0, 1000.0), t_eval=jnp.array([1000.0]), y0=y0).state[-1]
+    a, b = jnp.abs(in_time), jnp.abs(ss.state - in_time)
     assert float(jnp.max(b / jnp.maximum(a, 1e-6 * jnp.max(a)))) < 1e-4
-    assert bsm1_plant.named_state(ss.state)["tank5"]["SNH"] == pytest.approx(1.733, abs=5e-4)
 
 
 @pytest.mark.slow
