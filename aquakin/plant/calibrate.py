@@ -97,6 +97,7 @@ from aquakin.plant.switch_constants import refuse_switch_parameters
 from aquakin.plant.units import DeclaredStateUnit, stream_model
 
 if TYPE_CHECKING:  # pragma: no cover
+    from aquakin.plant.compiled import CompiledPlant
     from aquakin.plant.plant import Plant
 
 
@@ -195,7 +196,7 @@ class _PlantForwardModel:
     ``plant.solve``'s discrete adjoint, to the parameters.
     """
 
-    plant: Plant
+    plant: Plant | CompiledPlant
     observables: tuple  # ((endpoint, _Measurement), ...)
     y0: jnp.ndarray | None
     integrator: IntegratorConfig
@@ -250,7 +251,7 @@ class _PlantParamNamespace:
     the per-model transforms / priors so a rate constant is fit in log space and a
     model-declared prior flows through, exactly as for a reactor's model)."""
 
-    plant: Plant
+    plant: Plant | CompiledPlant
 
     def __post_init__(self):
         self.param_index = {
@@ -298,7 +299,9 @@ class _PlantParamNamespace:
 # --- Problem resolution ------------------------------------------------
 
 
-def unit_factors(plant: Plant, observable_specs, units, what: str = "observation_units"):
+def unit_factors(
+    plant: Plant | CompiledPlant, observable_specs, units, what: str = "observation_units"
+):
     """Per-column factors from the units ``units`` declares to the plant's.
 
     Parameters
@@ -341,7 +344,7 @@ def unit_factors(plant: Plant, observable_specs, units, what: str = "observation
     return _observation_unit_factors(columns, units, what)
 
 
-def _resolve_endpoint_species(plant: Plant, target: str):
+def _resolve_endpoint_species(plant: Plant | CompiledPlant, target: str):
     """Resolve a stream ``target`` (semantic name or ``"unit.port"``) to
     ``(endpoint, stream_model)`` -- the string ``plant.stream`` accepts and the
     model whose species label the reconstructed concentration columns."""
@@ -411,7 +414,7 @@ class _Measurement:
         return weights_at(self.W, self.idx, self.theta0, self.dW, p)
 
 
-def _resolve_observable_columns(plant: Plant, observables) -> tuple[tuple, int]:
+def _resolve_observable_columns(plant: Plant | CompiledPlant, observables) -> tuple[tuple, int]:
     """Resolve each :class:`PlantObservable` to ``(endpoint, measurement)``.
 
     The measurement (:class:`_Measurement`) is the linear map from the stream
@@ -462,7 +465,7 @@ def _read_from_state(measure, held: tuple) -> tuple:
     return tuple((c, i) for c, i in held if W[c].any() or dW[:, c].any())
 
 
-def _held_in_headspace(plant: Plant, target: str, endpoint: str, model) -> tuple:
+def _held_in_headspace(plant: Plant | CompiledPlant, target: str, endpoint: str, model) -> tuple:
     """``(species column, flat state index)`` of each species an observable
     naming the unit ``target`` reads from the unit's state.
 
@@ -545,7 +548,7 @@ def measured(C, Q, T, measurement: _Measurement, p, state=None):
     return out
 
 
-def _free_parameter_start(plant: Plant, ns, free_params, transforms, params):
+def _free_parameter_start(plant: Plant | CompiledPlant, ns, free_params, transforms, params):
     """The free parameters' transforms, the full starting vector and their indices.
 
     Returns
@@ -618,7 +621,9 @@ def _within_unit_limits(name: str, pair, limits, value: float) -> tuple:
     return low, high
 
 
-def _hold_to_unit_limits(plant: Plant, ns, free_params, optimizer_bounds, p0_full) -> dict | None:
+def _hold_to_unit_limits(
+    plant: Plant | CompiledPlant, ns, free_params, optimizer_bounds, p0_full
+) -> dict | None:
     """Keep a fit where its units can run, and return the bounds it is given.
 
     A free setting with no bound gets its unit's limits as declared bounds, as a
@@ -644,7 +649,7 @@ def _hold_to_unit_limits(plant: Plant, ns, free_params, optimizer_bounds, p0_ful
     return held
 
 
-def _warn_of_settings_refused(plant: Plant, params: jnp.ndarray) -> None:
+def _warn_of_settings_refused(plant: Plant | CompiledPlant, params: jnp.ndarray) -> None:
     """Warn when a unit refuses the settings in the fit's final vector ``params``.
 
     A limit on several settings together is not a bound the optimizer can keep. A
@@ -687,7 +692,7 @@ def _split_datasets(observations, t_obs):
     return multi, obs_list, tobs_list
 
 
-def _free_ic_slots(plant: Plant, free_ic_specs) -> tuple[list[str], list[int]]:
+def _free_ic_slots(plant: Plant | CompiledPlant, free_ic_specs) -> tuple[list[str], list[int]]:
     """Each free-IC ``(unit, species)`` slot's label and flat index in ``y0``.
 
     A concentration unit's sub-state leads with its species vector, so the slot
@@ -825,7 +830,9 @@ def _per_dataset_inputs(y0, t_span, sigma, multi: bool, n_datasets: int):
     return y0_list, span_list, sigma_list
 
 
-def _plant_ic_coords(plant: Plant, ic_labels, ic_flat_idx, ic_bounds, ic_fixed_total, y0):
+def _plant_ic_coords(
+    plant: Plant | CompiledPlant, ic_labels, ic_flat_idx, ic_bounds, ic_fixed_total, y0
+):
     """The free-IC bounds, starting values and ``fixed_total`` split.
 
     These share the reactor setup (:func:`_resolve_ic_coords`); a
@@ -929,7 +936,7 @@ def _plant_datasets(per_dataset, C0_list, n_observed: int, loss):
 
 
 def _resolve_plant_problem(
-    plant: Plant,
+    plant: Plant | CompiledPlant,
     observations,
     t_obs,
     free_params,
@@ -1059,7 +1066,7 @@ def _resolve_plant_problem(
 
 @names_moved_use_priors("Plant.calibrate")
 def calibrate_plant(
-    plant: Plant,
+    plant: Plant | CompiledPlant,
     observations,
     t_obs,
     free_params: list,
@@ -1247,6 +1254,7 @@ def calibrate_plant(
     )
     ic_species, ic_bounds, ic_prior_log_std = _free_ic_fields(free_ic)
 
+    plant = plant._solution_plant()  # the plant as it stands, compiled
     observable_specs = _normalize_observables(observables, target, observed_channels)
     if observation_units:
         observations, sigma = _convert_observations(

@@ -143,13 +143,14 @@ def test_steady_state_sensitivity_reuses_its_compiled_kernel(cstr_plant, monkeyp
     np.testing.assert_allclose(first[0], expected, rtol=1e-8)
 
     traced = []
-    derivative = p.derivative
+    compiled = p.compile()  # what the kernel is built on
+    derivative = compiled.derivative
 
     def counting_derivative(*args, **kwargs):
         traced.append(1)
         return derivative(*args, **kwargs)
 
-    monkeypatch.setattr(p, "derivative", counting_derivative)
+    monkeypatch.setattr(compiled, "derivative", counting_derivative)
     again = np.asarray(p.steady_state_sensitivity(
         base, state=y_star, output_fn=lambda y: jnp.array([y[0]]), wrt=wrt,
         operating=op, mode="forward"))
