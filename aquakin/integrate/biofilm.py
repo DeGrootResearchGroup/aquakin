@@ -94,6 +94,7 @@ from aquakin.integrate.forward_sensitivity import (
 from aquakin.integrate.mineral_check import check_profile
 from aquakin.integrate.negative_check import check_saved_states
 from aquakin.integrate.steady import solve_steady_state, steady_scale_floor
+from aquakin.integrate.trace_release import program_added
 
 
 @dataclass
@@ -983,6 +984,7 @@ class BiofilmReactor(
     def _build_jitted_solve(self):
         """Build the jit-compiled solve, ``(y0, params, condition_arrays, t0, t1[,
         t_eval])``: the time span is an argument, so one compile serves every span."""
+        program_added()
         make_rhs = self._make_rhs
         rtol, atol, adjoint, dtmax = self.rtol, self.atol, self.adjoint, self.dtmax
         max_steps = self.max_steps

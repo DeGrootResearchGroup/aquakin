@@ -6,10 +6,13 @@ Not part of the public API; ``aquakin.integrate._common`` re-exports every name.
 from __future__ import annotations
 
 import dataclasses
+import threading
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+
+from aquakin.integrate.trace_release import program_added
 
 # --- Cross-instance compiled-solver cache ------------------------------------
 #
@@ -36,7 +39,14 @@ import numpy as np
 # compiled result, so a hit always returns a solver compiled for the exact same
 # computation (no false hits); argument shapes/dtypes (C0, params, conditions,
 # t_eval) are handled by JAX's own per-function cache and need not be keyed here.
+#
+# It keeps the SOLVER_LIMIT most recently used programs. Each holds some 30 MB and
+# 600 memory maps for ASM1, of which Linux allows a process 65530, so a loop over
+# a setting the key holds (a tolerance, a reactor's length) would otherwise end in
+# a compile that fails. A dropped program is compiled again if it is needed.
 _SOLVER_CACHE: dict = {}
+SOLVER_LIMIT = 32
+_SOLVER_CACHE_LOCK = threading.Lock()  # the editor solves on threads
 
 
 def atol_cache_key(atol):
@@ -242,10 +252,16 @@ def cached_jitted_solver(key, build, *keep_alive):
     """
     if key is None:
         return build()
-    entry = _SOLVER_CACHE.get(key)
-    if entry is None:
-        with jax.ensure_compile_time_eval():
-            fn = build()
+    with _SOLVER_CACHE_LOCK:
+        entry = _SOLVER_CACHE.pop(key, None)
+        if entry is not None:
+            _SOLVER_CACHE[key] = entry  # at the end again: the most recently used
+            return entry[0]
+    program_added()
+    with jax.ensure_compile_time_eval():
+        fn = build()
+    with _SOLVER_CACHE_LOCK:
         _SOLVER_CACHE[key] = (fn, *keep_alive)
-        return fn
-    return entry[0]
+        while len(_SOLVER_CACHE) > SOLVER_LIMIT:
+            del _SOLVER_CACHE[next(iter(_SOLVER_CACHE))]
+    return fn
