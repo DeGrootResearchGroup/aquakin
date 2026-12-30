@@ -2032,7 +2032,7 @@ digester's own state-derived (charge-balance speciation) pH each RHS — as in t
 benchmark, where the interface pH is the digester's. The plumbing: each interface
 declares `needs_dest_pH` (`asm2adm`, whose destination is the digester) or
 `needs_src_pH` (`adm2asm`, whose source is the digester), and
-`Plant._collect_inputs` reads that unit's `operating_pH(state, params)` and passes
+`Plant._collect_inputs` reads that unit's pH at the interface's `T_op` (`pH_at`) and passes
 it as `translate(..., digester_pH=...)`. The `pH_adm` parameter (default 7.0) is
 only the fallback for a standalone `translate` call with no plant to supply it.
 This is the **only pH-dependent part of the maps** (the inorganic-carbon and

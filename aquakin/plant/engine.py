@@ -34,6 +34,7 @@ from aquakin.plant.unit_sweep import state_derivatives, unit_sweep
 from aquakin.plant.units import (
     DestinationPHTranslator,
     FixedTemperatureTranslator,
+    PHAtTemperature,
     PHOperating,
     SignalProducer,
     SourcePHTranslator,
@@ -533,14 +534,18 @@ def _collect_inputs(
                 and conn.translator.needs_dest_pH
             ):
                 # ASM->ADM: the digester is the destination.
-                digester_pH = self._unit_operating_pH(unit_name, states, params_full)
+                digester_pH = self._unit_operating_pH(
+                    unit_name, states, params_full, conn.translator
+                )
             elif (
                 isinstance(conn.translator, SourcePHTranslator)
                 and conn.translator.needs_src_pH
                 and conn.from_unit is not None
             ):
                 # ADM->ASM: the digester is the source, or a unit its effluent passes.
-                digester_pH = self._unit_operating_pH(conn.from_unit, states, params_full)
+                digester_pH = self._unit_operating_pH(
+                    conn.from_unit, states, params_full, conn.translator
+                )
                 if digester_pH is None:
                     T = src.scalars.get("T")
                     if isinstance(conn.translator, FixedTemperatureTranslator):
@@ -560,8 +565,12 @@ def _collect_inputs(
     return inputs
 
 
-def _unit_operating_pH(self, unit_name, states, params_full):
-    """The state-derived pH of ``unit_name`` for a pH-coupled translator.
+def _unit_operating_pH(self, unit_name, states, params_full, translator):
+    """The state-derived pH of ``unit_name`` for the pH-coupled ``translator``.
+
+    A :class:`~aquakin.plant.units.FixedTemperatureTranslator` gets the pH the
+    unit's liquid would have at the translator's ``T_op``, where its constants
+    hold, from a unit that can give it (:class:`~aquakin.plant.units.PHAtTemperature`).
 
     Returns ``None`` (interface uses its fixed fallback) if the unit exposes
     no ``operating_pH`` -- so the feedback is opt-in per unit.
@@ -569,7 +578,10 @@ def _unit_operating_pH(self, unit_name, states, params_full):
     unit = self.units[unit_name]
     if not isinstance(unit, PHOperating):
         return None
-    return unit.operating_pH(states[unit_name], self._params_for_unit(unit_name, params_full))
+    params = self._params_for_unit(unit_name, params_full)
+    if isinstance(translator, FixedTemperatureTranslator) and isinstance(unit, PHAtTemperature):
+        return unit.pH_at(states[unit_name], params, translator.T_op)
+    return unit.operating_pH(states[unit_name], params)
 
 
 def _stream_pH(self, model, C, T, params_full):
