@@ -29,19 +29,26 @@ and 23.5–24.6 ms on Holten, so the one that is left is 26–29 % of the BSM2 s
 54–62 % of the Holten one: a free build would now save at most 1.4× and 2.7×.
 
 **`reuse_jacobian=True` keeps the one that is left over many steps (#1865).** It is
-off by default. Measured on an idle machine at `rtol=1e-4`, `atol=1e-3` with one
-OpenBLAS thread, the median of eight compiled solves in each of two processes; the
-errors are against a tight solve, in units of the solve's own tolerance:
+off by default. Measured at `rtol=1e-4`, `atol=1e-3` with one OpenBLAS thread, the
+range of three to eight compiled solves in one process or two; the errors are against
+a tight solve, in units of the solve's own tolerance:
 
-| | BSM1 tanks (65 states, 7 days) | BSM2 (188 states, 3 days) | WWTP Holten (518 states, 1 day) |
+| | BSM1 tanks (65 states) | BSM2 (188 states) | WWTP Holten (518 states) |
 |---|---|---|---|
-| one core, default | 0.73–0.84 s | 3.15–3.34 s | 11.8–11.9 s |
-| one core, with reuse | 0.38–0.44 s | 2.04–2.12 s | 4.40–4.54 s |
-| four cores, default | 1.38–1.46 s | 4.50–4.70 s | 7.20–7.67 s |
-| four cores, with reuse | 0.56–0.64 s | 3.49–3.73 s | 3.59–3.68 s |
-| error (root mean square), default → reuse | 0.106 → 0.128 | 0.101 → 0.130 | 0.199 → 0.229 |
-| largest error, default → reuse | 0.95 → 0.95 | 1.41 → 2.08 | 4.61 → 6.52 |
+| one core, default | 0.63–0.86 s | 2.97–3.65 s | 8.35–10.3 s |
+| one core, with reuse | 0.33–0.50 s | 2.05–2.06 s | 3.39–4.00 s |
+| four cores, default | 1.47–1.65 s | 4.50–4.71 s | 7.71–7.86 s |
+| four cores, with reuse | 0.58–0.64 s | 3.51–3.81 s | 3.20–3.31 s |
+| error (root mean square), default → reuse | 0.101 → 0.137 | 0.114 → 0.129 | 0.193 → 0.231 |
+| largest error, default → reuse | 0.96 → 1.48 | 2.42 → 2.08 | 4.39 → 6.96 |
 
+- At `rtol=1e-6` the errors of the two are within 7 % on BSM1 and BSM2.
+- On Robertson's problem to 1e9 s, each stage stopping a little short adds up over the
+  steps: up to 15 tolerances at `rtol=1e-8` against 0.6. A stage tolerance 100 times
+  tighter only halves the error. Without `clip_negative_states` a loose `atol` lets
+  the state go negative, and the exact equations then run away: in 25 of 56 settings
+  with reuse, 21 with `persistent_newton`, 7 by default and none with `order=5`. With
+  the clip, which every shipped model has, none does.
 - A first solve takes as long as before.
 - The two small plants are slower on four cores than on one, with either solver:
   XLA splits work too small to gain from it. Hold the process to one core

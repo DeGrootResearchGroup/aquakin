@@ -549,22 +549,11 @@ aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
   tolerances. It reaches a reactor's `solve` and `solve_sensitivity`. It cannot
   be combined with `solver`, and a plant solve with `forward_fast=True`
   refuses it.
-- `reuse_jacobian`: keeps the Jacobian over many steps instead of forming it at
-  every one, and forms it again when a step's iteration slows or fails.
-  - **Use it** for a long forward run of a plant, or for many repeated solves
-    (a fit, a sweep of scenarios). What it saves depends on the
-    plant: once compiled, a solve took 36 to 78 % of the
-    default's time in 15 plant benchmarks, on one core. A
-    first solve, which is mostly compiling, takes as long as before.
-  - **Leave it off** where accuracy matters more than time: the results differ
-    from the default's within the tolerances, but were up to two thirds further from a
-    tight solve in those benchmarks. Leave it off under `jax.vmap` too, which
-    forms the Jacobian at every step whatever the setting.
-  - It works in a reactor's `solve` and in `plant.solve`, with `events=` and
-    with every gradient taken of them. It needs `order=3`, and cannot be combined
-    with `solver` or `persistent_newton`. A reactor's `solve_sensitivity`,
-    `forward_fast=True` and `DifferentiationConfig(adjoint_low_memory=True)`
-    refuse it.
+- `reuse_jacobian`: keeps the Jacobian over many steps instead of forming it at every
+  one. **Use it** for a long run or many repeated solves of a plant: once compiled, a
+  solve took 40 to 70 % of the default's time on BSM1, BSM2 and WWTP Holten. **Leave it
+  off** where accuracy matters more: the average error was up to a third larger there,
+  and more on small, very stiff systems. `IntegratorConfig` lists what refuses it.
 
 `rtol` and `atol` are separate fields of `SolverSettings` and separate arguments of `plant.solve`.
 For faster plant solves, including `forward_fast`, see

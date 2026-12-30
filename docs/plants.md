@@ -383,7 +383,7 @@ The ordinary solve takes the settings of
 [Choosing the integrator](reactors.md#choosing-the-integrator). The sparse
 Jacobian (`colored_jacobian`; `plant.colored_jacobian_decision()` reports whether
 a plant uses it) pays on plants of many states, and `reuse_jacobian=True` shortens
-a long run by a fifth to three fifths for slightly less accuracy. How a gradient flows through a plant solve is set by `diff=`, described in
+a long run by a fifth to three fifths for somewhat less accuracy. How a gradient flows through a plant solve is set by `diff=`, described in
 [Differentiation options](sensitivity_and_calibration.md#differentiation-options).
 
 ## Reading a plant solution
