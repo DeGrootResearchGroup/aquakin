@@ -68,6 +68,7 @@ from jax.typing import ArrayLike
 from aquakin.core.tolerance import default_atol
 from aquakin.integrate.colored_jacobian import StructuredJacobian
 from aquakin.integrate.exact_zeros import couplings, keep_exact_zeros
+from aquakin.integrate.trace_release import program_added
 
 
 @dataclass
@@ -778,6 +779,7 @@ def solve_steady_state(
     PTCResult
         ``state`` carries the IFT gradient w.r.t. ``params``.
     """
+    program_added()  # nothing here is cached: outside ``jax.jit`` every call compiles
     y_star, residual, iterations, converged = ptc_forward(
         rhs if primal_rhs is None else primal_rhs, params, y0, jac_fn=jac_fn, **ptc_kwargs
     )

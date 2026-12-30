@@ -51,17 +51,32 @@ def program_added() -> None:
     if low:
         gc.collect()  # the released traces are cyclic, and hold compiled code
         if _maps_run_low():
-            jax.clear_caches()
+            _cleared(jax.clear_caches)
 
 
 def release_traces() -> None:
     """Drop the traces JAX and Equinox keep, but no compiled program in use."""
     global _added
-    _added = 0
     eqx.clear_caches()
     clear_traces = _jax_trace_clearer()
-    if clear_traces is not None:
-        clear_traces()
+    if clear_traces is None or _cleared(clear_traces):
+        _added = 0
+
+
+def _cleared(clear: Callable[[], None]) -> bool:
+    """Call ``clear``, and say whether it ran.
+
+    JAX lists its caches before it clears any, and fails if another thread adds
+    one meanwhile (the editor solves on threads). Nothing is cleared then, and
+    the count stands, so the next program tries again.
+    """
+    try:
+        clear()
+    except RuntimeError as err:
+        if "changed size during iteration" not in str(err):
+            raise
+        return False
+    return True
 
 
 def _jax_trace_clearer() -> Callable[[], None] | None:

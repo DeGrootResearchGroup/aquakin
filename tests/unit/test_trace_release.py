@@ -6,6 +6,7 @@ import jax.numpy as jnp
 import pytest
 
 from aquakin.integrate import trace_release
+from aquakin.integrate.steady import solve_steady_state
 
 
 @pytest.fixture
@@ -92,3 +93,40 @@ def test_a_release_works_without_that_function(monkeypatch):
 
     assert trace_release._jax_trace_clearer() is None
     trace_release.release_traces()
+
+
+def _failing(message):
+    def clear():
+        raise RuntimeError(message)
+
+    return clear
+
+
+def test_a_release_another_thread_disturbs_is_tried_again_at_the_next_program(monkeypatch):
+    """JAX walks its caches as it clears them, and Python stops the walk when a
+    thread that solves meanwhile adds one."""
+    monkeypatch.setattr(trace_release, "_added", 5)
+    monkeypatch.setattr(jax._src.util, "clear_all_caches", _failing("dictionary changed size during iteration"))
+    trace_release.release_traces()
+    assert trace_release._added == 5
+
+    monkeypatch.setattr(jax._src.util, "clear_all_caches", lambda: None)
+    trace_release.release_traces()
+    assert trace_release._added == 0
+
+
+def test_another_error_of_a_release_is_not_hidden(monkeypatch):
+    monkeypatch.setattr(jax._src.util, "clear_all_caches", _failing("something else"))
+    with pytest.raises(RuntimeError, match="something else"):
+        trace_release.release_traces()
+
+
+def test_a_steady_state_counts_as_a_program(monkeypatch):
+    """No cache sees this solve (a gradient of a plant's steady state, a biofilm
+    or plug-flow reactor's own)."""
+    monkeypatch.setattr(trace_release, "_added", 0)
+
+    found = solve_steady_state(lambda y, p: p - y, jnp.asarray([2.0]), jnp.asarray([1.0]))
+
+    assert trace_release._added == 1
+    assert float(found.state[0]) == pytest.approx(2.0, rel=1e-6)

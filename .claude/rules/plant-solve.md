@@ -109,7 +109,7 @@ performance: `docs/plant_performance.md`; accuracy measurements:
 
 - **Dropping a program does not free it**: JAX's tracing caches keep it, and its
   plant (#2263). `integrate/trace_release.py` clears them now and then, counting
-  `SolveCache.get` misses and `_discrete_adjoint_solve` calls; a new route that
+  `SolveCache.get` misses, `_discrete_adjoint_solve` and `solve_steady_state`; a new route that
   builds programs outside both calls `program_added()`. Tests turn it off.
 
 ## What a converged steady state is
