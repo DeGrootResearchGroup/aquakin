@@ -87,6 +87,7 @@ from aquakin.integrate._solver import (
     with_switches_passed,
 )
 from aquakin.integrate.reactor_parameters import parameter_model
+from aquakin.integrate.trace_release import program_added
 
 # The label a failed reactor sensitivity solve is reported under.
 _SENS_WHAT = "forward-sensitivity solve"
@@ -724,6 +725,7 @@ class ForwardSensitivityMixin(SolverAttributes):
         )
         jitted = None if cache_key is None else self._sens_jit_cache.get(cache_key)
         if jitted is None:
+            program_added()
             jitted = build_jitted_sensitivity_solve(
                 make_f_flat,
                 free_idx,

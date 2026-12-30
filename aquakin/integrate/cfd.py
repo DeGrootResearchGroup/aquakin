@@ -53,6 +53,7 @@ from aquakin.integrate._solver import (
     solve_status,
     state_scaled_atol,
 )
+from aquakin.integrate.trace_release import program_added
 
 
 class CFDReactor(SolverAttributes):
@@ -259,6 +260,7 @@ class CFDReactor(SolverAttributes):
         cache_key = (n_cells, reactor_settings_key(self))
         inner = self._jit_cache.get(cache_key)
         if inner is None:
+            program_added()
             inner = self._build_step()
             self._jit_cache[cache_key] = inner
 

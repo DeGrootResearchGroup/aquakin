@@ -315,6 +315,33 @@ def test_biofilm_solve_bypasses_its_cache_under_tracing(simple_model):
     assert abs(float(g_cached[0])) > 1e-3
 
 
+def _solve_biofilm(model, C0):
+    aquakin.BiofilmReactor(
+        model, aquakin.SpatialConditions.uniform(T=293.15), n_layers=2, thickness=8e-4,
+        area_per_volume=50.0, diffusivity=1e-4, boundary_layer=1e-4,
+    ).solve(jnp.tile(C0, (3, 1)), (0.0, 1.0))  # fmt: skip
+
+
+def _step_cells(model, C0):
+    aquakin.CFDReactor(model).step(np.tile(C0, (2, 1)), {"T": np.full(2, 293.15)}, dt=1.0)
+
+
+def _solve_sensitivity(model, C0):
+    p = model.default_parameters()
+    _batch(model).solve_sensitivity(C0, (0.0, 1.0), params=p, sens_params=["A_to_B.k"])
+
+
+@pytest.mark.parametrize("use", [_solve_biofilm, _step_cells, _solve_sensitivity])
+def test_a_program_a_reactor_keeps_itself_counts_too(simple_model, monkeypatch, use):
+    """These keep their programs on the reactor, not in the shared cache, and a
+    sweep over new reactors grows by them all the same."""
+    monkeypatch.setattr(trace_release, "_added", 0)
+
+    use(simple_model, simple_model.default_concentrations())
+
+    assert trace_release._added == 1
+
+
 # ----- Per-instance plant solve cache -------------------------------------
 
 
