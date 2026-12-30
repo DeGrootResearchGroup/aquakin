@@ -252,7 +252,7 @@ def root_growth_rate(
     on the diagonal); every coupling it has to the others is proportional to
     it, so the eigenvalues that remain are those of the states present. The
     pseudo-transient step never takes a positive state exactly to zero (it
-    cuts it by at most ``_PTC_FTB_TAU``), so a population that washed out of
+    cuts it by at most ``_PTC_LARGEST_FALL``), so a population that washed out of
     a plant is left at a value such as ``1e-37`` rather than ``0``: from there
     it would take hundreds of days to grow back, longer than any run.
 
@@ -366,6 +366,16 @@ class _PTCProblem:
     growth_cap: float
 
 
+def _moved_state(y: jnp.ndarray, dy: jnp.ndarray, mask: jnp.ndarray | None) -> jnp.ndarray:
+    """``y + dy``, clamped where ``mask`` says so, a positive clamped state falling by at
+    most ``_PTC_LARGEST_FALL`` of its value: a population at exactly zero never returns."""
+    if mask is None:
+        return y + dy
+    falls = mask & (y > 0.0)
+    dy = jnp.where(falls, jnp.maximum(dy, -_PTC_LARGEST_FALL * y), dy)
+    return clamp_nonneg(y + dy, mask)
+
+
 def _euler_step(carry, problem: _PTCProblem):
     """One backward Euler step in time, its length set by its error.
 
@@ -406,10 +416,7 @@ def _euler_step(carry, problem: _PTCProblem):
     J = problem.jac(y)
     A = jnp.diag(jnp.maximum(1.0 / dt, _PTC_GROWTH_GUARD * jnp.diagonal(J))) - J
     dy = problem.solve(A, Fy)
-    if problem.nonneg is not None:
-        falls = problem.nonneg & (y > 0.0)
-        dy = jnp.where(falls, jnp.maximum(dy, -_PTC_LARGEST_FALL * y), dy)
-    y_trial = clamp_nonneg(y + dy, problem.nonneg)
+    y_trial = _moved_state(y, dy, problem.nonneg)
     F_trial = problem.F(y_trial)
     size = jnp.maximum(jnp.maximum(jnp.abs(y), jnp.abs(y_trial)), problem.scale_floor)
     local = problem.solve(A, 0.5 * (F_trial - Fy)) / size
@@ -534,10 +541,13 @@ def _ptc_solve(rhs, params, y0, options: dict, *, refine: bool):
     With ``refine``, a converged state is taken ``_PTC_REFINE`` Newton steps further,
     each kept only if it lowers the residual: the last time step leaves the slowest state
     short of the root by about ``tol``, and with the Jacobian already formed for the test
-    of convergence the root itself costs two evaluations of ``rhs``. The state is judged
-    before that: exactly on a root where a rate switches (two settler layers at the same
-    flux) the Jacobian takes one side of the switch, and can show a growth that the
-    dynamics on either side do not have.
+    of convergence the root itself costs two evaluations of ``rhs``.
+
+    A root is stable if the state is so before that refinement or after it. Where a rate
+    switches close to the root (settler layers that hold the same solids), the Jacobian
+    takes one side of the switch, and can show a growth that the dynamics do not have:
+    exactly on the root in some plants, just short of it in others. A root the dynamics
+    do leave (a chemostat's washout) shows its growth at both.
     """
     tol, scale_floor, jac_fn = options["tol"], options["scale_floor"], options["jac_fn"]
     if scale_floor is None:
@@ -569,17 +579,29 @@ def _ptc_solve(rhs, params, y0, options: dict, *, refine: bool):
         cond, step, (y0, F0, jnp.asarray(options["dt0"], dtype=y0.dtype), r0, jnp.asarray(0))
     )
     J = jac(y)
-    growth = root_growth_rate(J, y, scale_floor, start=y0)
+
+    def stable(J, y):
+        return root_growth_rate(J, y, scale_floor, start=y0) <= tol
+
+    settled = stable(J, y)
     if not isinstance(jac_fn, StructuredJacobian):
         J, _ = release_held_states(J, Fy)
     newton = relative_newton_step(Fy, J, solve, y, scale_floor)
-    converged = (r <= tol) & (newton <= ROOT_STEP_MAX) & (growth <= tol)
-    for _ in range(_PTC_REFINE if refine else 0):
-        y_next = clamp_nonneg(y - solve(J, Fy), mask)
+    root = (r <= tol) & (newton <= ROOT_STEP_MAX)
+    if not refine:
+        return y, r, k, root & settled
+    fine, F_fine, r_fine = y, Fy, r
+    for _ in range(_PTC_REFINE):
+        y_next = _moved_state(fine, -solve(J, F_fine), mask)
         F_next = F(y_next)
         r_next = scaled_resnorm(F_next, y_next, scale_floor)
-        better = converged & (r_next < r)
-        y, Fy, r = (jnp.where(better, a, b) for a, b in ((y_next, y), (F_next, Fy), (r_next, r)))
+        better = root & (r_next < r_fine)
+        fine, F_fine, r_fine = (
+            jnp.where(better, a, b) for a, b in ((y_next, fine), (F_next, F_fine), (r_next, r_fine))
+        )
+    settled = jax.lax.cond(settled | ~root, lambda: settled, lambda: stable(jac(fine), fine))
+    converged = root & settled
+    y, r = jnp.where(converged, fine, y), jnp.where(converged, r_fine, r)
     return y, r, k, converged
 
 

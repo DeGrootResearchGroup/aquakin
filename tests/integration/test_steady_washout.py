@@ -225,6 +225,43 @@ def test_a_small_seed_beside_a_slow_state_is_followed_to_the_operating_point():
     np.testing.assert_allclose(np.asarray(y), in_time, rtol=1e-6)
 
 
+def test_a_washed_out_population_is_left_above_zero():
+    """Fed too fast (``D`` above ``mu(S0)``), the chemostat washes out. The biomass returned
+    is far below the substrate but not exactly zero, from where it could not grow back in
+    a search started from this state with a lower ``D``."""
+
+    def rhs(y, D):
+        S, X = y
+        mu = 2.0 * S / (10.0 + S)
+        return jnp.array([D * (S0 - S) - mu * X / 0.5, (mu - D) * X])
+
+    y, _, _, converged = ptc_forward(rhs, 4.0, jnp.array([10.0, 40.0]))
+    assert bool(converged)
+    assert 0.0 < float(y[1]) < 1e-3
+    back, _, _, converged = ptc_forward(rhs, 1.0, y)
+    assert bool(converged)
+    # S* = Ks D / (mumax - D) = 10 and X* = Y (S0 - S*) = 45.
+    np.testing.assert_allclose(np.asarray(back), [10.0, 45.0], rtol=1e-6)
+
+
+@pytest.mark.parametrize("ends_at, converged", [(1e-6, True), (0.0, False)])
+def test_a_root_beside_a_switch_is_judged_on_both_sides_of_it(ends_at, converged):
+    """``z`` stays at 1 while ``s`` dies out, and a displacement of ``z`` grows while ``s``
+    is above ``ends_at``. The search stops where ``s`` is still about 1e-4. Where the growth
+    ends just before the root, the root is stable, though the Jacobian at the stop shows it
+    (it was reported not converged). Where the growth goes on at the root, the root is
+    unstable."""
+
+    def rhs(y, _):
+        s, z = y
+        return jnp.array([-0.01 * s, (z - 1.0) * jnp.where(s >= ends_at, 1.0, -1.0)])
+
+    y, residual, _, found = ptc_forward(rhs, None, jnp.array([1.0, 1.0]))
+    assert float(residual) <= 1e-6
+    np.testing.assert_allclose(np.asarray(y), [0.0, 1.0], atol=1e-3)
+    assert bool(found) is converged
+
+
 def test_a_population_the_start_held_is_kept_in_the_stability_of_a_root_without_it():
     """At washout with the biomass below the rounding error of its floor, a population
     absent from the start too is left out of the stability test, and the largest eigenvalue
