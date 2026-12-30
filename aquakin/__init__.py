@@ -138,7 +138,6 @@ from aquakin.integrate.forward_sensitivity import (
     SensitivityConfig,
     forward_sensitivity,
 )
-from aquakin.integrate.reused_jacobian import UnclippedReuseWarning
 from aquakin.integrate.pfr import PFRSolution, PlugFlowReactor
 from aquakin.integrate.sensitivity import SensitivityResult, sensitivity
 from aquakin.integrate.fit import FitResult, fit
@@ -389,7 +388,6 @@ __all__ = [
     "Track",
     "TrackSolution",
     "UVUnit",
-    "UnclippedReuseWarning",
     "Unit",
     "UnitScalingTranslator",
     "UnitWarning",

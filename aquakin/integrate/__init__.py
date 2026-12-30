@@ -57,7 +57,6 @@ from aquakin.integrate.particle import (
     integrate_ensemble,
 )
 from aquakin.integrate.pfr import PFRSolution, PlugFlowReactor
-from aquakin.integrate.reused_jacobian import UnclippedReuseWarning
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.profile import ProfileResult, SweepConfig, profile_likelihood
 from aquakin.integrate.screen_inputs import InputDistribution
@@ -164,7 +163,6 @@ __all__ = [
     "TanksInSeries",
     "Track",
     "TrackSolution",
-    "UnclippedReuseWarning",
     "aic",
     "aicc",
     "bic",

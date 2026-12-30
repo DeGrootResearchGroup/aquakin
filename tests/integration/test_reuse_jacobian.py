@@ -6,7 +6,6 @@ gradients must be the solution's. What cannot take the setting refuses it.
 """
 
 import dataclasses
-import warnings
 
 import diffrax
 import jax
@@ -290,35 +289,6 @@ def test_a_reactors_solve_sensitivity_refuses_it(simple_model, uniform_condition
         reactor.solve_sensitivity(
             Y0, SPAN, params=simple_model.default_parameters(), sens_params=["A_to_B.k"]
         )
-
-
-def _clipped(model):
-    return dataclasses.replace(model, clip_negative_states=True)
-
-
-def test_a_reactor_warns_of_a_model_that_lets_states_go_negative(simple_model, uniform_conditions):
-    """It is told when the reactor is built, once the option is on, and not for a
-    model that clips."""
-    with pytest.warns(aquakin.UnclippedReuseWarning, match="clip_negative_states.*'simple_decay'") as told:
-        _reactor(simple_model, uniform_conditions)
-    assert told[0].filename == __file__
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", aquakin.UnclippedReuseWarning)
-        _reactor(simple_model, uniform_conditions, integrator=IntegratorConfig())
-        _reactor(_clipped(simple_model), uniform_conditions)
-
-
-@pytest.mark.parametrize("run", [
-    lambda plant, **kw: plant.solve(SPAN, y0=Y0, **kw),
-    lambda plant, **kw: plant.adjoint_trajectory(("tank", "A"), SPAN, [0.0], y0=Y0, **kw),
-], ids=["solve", "adjoint_trajectory"])
-def test_a_plant_warns_of_a_model_that_lets_states_go_negative(make_cstr_plant, run):
-    plant = make_cstr_plant()
-    with pytest.warns(aquakin.UnclippedReuseWarning, match="clip_negative_states.*'simple_decay'"):
-        run(plant, integrator=REUSE)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", aquakin.UnclippedReuseWarning)
-        run(plant, integrator=IntegratorConfig())
 
 
 def test_a_failed_solve_does_not_advise_the_pair(simple_model, uniform_conditions):

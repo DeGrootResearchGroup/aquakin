@@ -24,8 +24,7 @@ diffrax differentiates its stages; the kept ``J`` carries no tangent.
 
 import functools
 import operator
-import warnings
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from typing import Any, NamedTuple, cast
 
 import diffrax
@@ -38,7 +37,6 @@ import numpy as np
 import optimistix as optx
 
 from aquakin.integrate.exact_zeros import ExactZeros
-from aquakin.utils.user_frames import USER_CALL_SKIP
 
 #: Most iterations of one stage. Each costs one right-hand side and one
 #: back-substitution, far less than a Jacobian.
@@ -48,35 +46,6 @@ MAX_ITERATIONS = 7
 SLOW_CONTRACTION = 0.1
 #: Most steps taken with one ``J``.
 MAX_AGE = 50
-
-
-class UnclippedReuseWarning(UserWarning):
-    """``reuse_jacobian=True`` runs a model without ``clip_negative_states``."""
-
-
-def warn_unclipped(models: Iterable) -> None:
-    """Warn of ``models`` whose rates see a negative state as it is.
-
-    Rates can run away once a state is slightly negative: a second-order
-    consumption ``k*[B]**2`` with a source ``[B]`` cannot balance, say. The solver
-    then follows the equations it was given to finite but wrong values. Every
-    solver can; on Robertson's problem it happened at 25 of 56 pairs of tolerances
-    with a kept Jacobian and at 7 by default.
-    """
-    names = [repr(model.name) for model in models if not model.clip_negative_states]
-    if not names:
-        return
-    warnings.warn(
-        f"reuse_jacobian=True with a model that does not set clip_negative_states "
-        f"({', '.join(names)}): if a state turns slightly negative and the rates run away "
-        "from there, the solve returns finite but wrong values and no error, at more "
-        "tolerances than the default solver does. Add `clip_negative_states: true` to the "
-        "model file, or check that the results hold with order=5 or a tighter atol and "
-        "silence aquakin.UnclippedReuseWarning.",
-        UnclippedReuseWarning,
-        stacklevel=2,
-        skip_file_prefixes=USER_CALL_SKIP,
-    )
 
 
 class KeptJacobian(NamedTuple):
