@@ -550,8 +550,8 @@ aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
   be combined with `solver`, and a plant solve with `forward_fast=True`
   refuses it.
 - `reuse_jacobian`: keeps the Jacobian over many steps instead of forming it at every one.
-  **Use it** for a long run or many repeated solves of a plant: once compiled, it saved 10
-  to 50 % of the time at the default `rtol=1e-6` on BSM1, BSM2 and A²O, for about the same
+  **Use it** for a long run or many repeated solves of a plant: once compiled, it saved 30
+  to 40 % of the time at the default `rtol=1e-6` on BSM1, BSM2 and A²O, for about the same
   error. **Leave it off** where accuracy matters at a loose tolerance (at `rtol=1e-4` the average
   error can double) or for a small, very stiff system. `IntegratorConfig` lists what refuses it.
 

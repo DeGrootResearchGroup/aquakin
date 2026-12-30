@@ -102,9 +102,9 @@ class IntegratorConfig:
         stage's iteration slows or fails, instead of at every step. ``False``
         (default) forms it at every step. ``True`` saves time, once compiled,
         on a long run or a repeated solve of a plant, where forming the
-        Jacobian is much of the cost: 10 to 50 % on BSM1, BSM2 and A2O at the
-        default ``rtol=1e-6``, with about the default's error, and 15 to 60 %
-        at ``rtol=1e-4``, where the average error can double. On a small, very
+        Jacobian is much of the cost: about 30 to 40 % on BSM1, BSM2 and A2O
+        at the default ``rtol=1e-6``, with about the default's error. At
+        ``rtol=1e-4`` the average error can double. On a small, very
         stiff system at ``rtol=1e-8`` the error reached 15 tolerances where
         the default's was below 1.
         A model without ``clip_negative_states`` whose rates run away once a

@@ -29,7 +29,16 @@ and 23.5–24.6 ms on Holten, so the one that is left is 26–29 % of the BSM2 s
 54–62 % of the Holten one: a free build would now save at most 1.4× and 2.7×.
 
 **`reuse_jacobian=True` keeps the one that is left over many steps (#1865).** It is
-off by default. Measured at `rtol=1e-4`, `atol=1e-3` with one OpenBLAS thread, the
+off by default. At the default tolerances, on one core, the median of five compiled solves:
+
+| | default | with reuse | share |
+|---|---|---|---|
+| BSM1 (7 days, dry weather) | 8.38 s | 5.63 s | 0.67 |
+| BSM2 (3 days, dry weather) | 8.26 s | 5.92 s | 0.72 |
+| A²O (5 days) | 2.14 s | 1.27 s | 0.59 |
+
+**The times below were measured before plants were solved on the compiled plant (#2251)**,
+so they no longer hold as such. At `rtol=1e-4`, `atol=1e-3` with one OpenBLAS thread, the
 range of three to eight compiled solves in one process or two; the errors are against
 a tight solve, in units of the solve's own tolerance:
 
