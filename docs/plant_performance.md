@@ -48,7 +48,8 @@ a tight solve, in units of the solve's own tolerance:
   tighter only halves the error. Without `clip_negative_states` a loose `atol` lets
   the state go negative, and the exact equations then run away: in 25 of 56 settings
   with reuse, 21 with `persistent_newton`, 7 by default and none with `order=5`. With
-  the clip, which every shipped model has, none does.
+  the clip, which every shipped model has, none does. A run that ran away gives a
+  `NegativeStateWarning`.
 - A first solve takes as long as before.
 - The two small plants are slower on four cores than on one, with either solver:
   XLA splits work too small to gain from it. Hold the process to one core
@@ -2056,7 +2057,7 @@ digester's own state-derived (charge-balance speciation) pH each RHS — as in t
 benchmark, where the interface pH is the digester's. The plumbing: each interface
 declares `needs_dest_pH` (`asm2adm`, whose destination is the digester) or
 `needs_src_pH` (`adm2asm`, whose source is the digester), and
-`Plant._collect_inputs` reads that unit's `operating_pH(state, params)` and passes
+`Plant._collect_inputs` reads that unit's pH at the interface's `T_op` (`pH_at`) and passes
 it as `translate(..., digester_pH=...)`. The `pH_adm` parameter (default 7.0) is
 only the fallback for a standalone `translate` call with no plant to supply it.
 This is the **only pH-dependent part of the maps** (the inorganic-carbon and

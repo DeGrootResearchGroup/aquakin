@@ -106,8 +106,9 @@ class IntegratorConfig:
         further from the exact solution: the average error was up to a third
         larger on the benchmark plants, and on a small, very stiff system at
         ``rtol=1e-8`` it reached 15 tolerances where the default's was below 1.
-        A model of your own without ``clip_negative_states`` that runs away once
-        a state turns negative does so at more settings than with the default.
+        A model without ``clip_negative_states`` whose rates run away once a
+        state turns negative does so at more tolerances than by default; the
+        solve then gives a :class:`~aquakin.NegativeStateWarning`.
         Leave it off for a solve under ``jax.vmap``, which forms the Jacobian at
         every step anyway, and where accuracy matters more than time. It is a
         form of the third-order method, so it needs ``order=3`` and cannot be

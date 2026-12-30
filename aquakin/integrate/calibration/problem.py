@@ -900,11 +900,6 @@ def _resolve_problem(
     )
 
 
-def _noise_estimate(problem: _CalibrationProblem, fm, theta):
-    """``sqrt(SSE_j / N_j)`` per output at ``theta`` (concentrated likelihood)."""
-    return _noise_at(problem, fm, jnp.asarray(theta), problem.p0_full, problem.C0_base)
-
-
 def _noise_at(problem: _CalibrationProblem, fm, theta, p0_full, C0s):
     """``sqrt(SSE_j / N_j)`` per output at ``theta``, from the full parameter
     vector ``p0_full`` and the datasets' initial states ``C0s``: the noise

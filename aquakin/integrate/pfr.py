@@ -42,6 +42,7 @@ from aquakin.integrate.forward_sensitivity import (
     sensitivity_request,
 )
 from aquakin.integrate.mineral_check import check_local
+from aquakin.integrate.negative_check import check_saved_states
 
 
 @dataclass
@@ -215,6 +216,7 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedC
             ts, ys = check_solve_result(
                 result, (ts, ys), max_steps=self.max_steps, what="plug-flow reactor solve"
             )
+        check_saved_states(self, "plug-flow reactor solve", C0, ys)
         check_local(
             "plug-flow reactor solve", self.model, ts, ys, params, self._x_grid, fields, axis="x"
         )

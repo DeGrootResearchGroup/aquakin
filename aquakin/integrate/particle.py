@@ -43,6 +43,7 @@ from aquakin.integrate._solver import (
     state_scaled_atol,
 )
 from aquakin.integrate.mineral_check import check_local
+from aquakin.integrate.negative_check import check_saved_states
 
 
 @dataclass
@@ -190,6 +191,7 @@ class ParticleTrackReactor(GradientCheckMixin):
             ts, ys = check_solve_result(
                 result, (ts, ys), max_steps=self.max_steps, what="particle-track solve"
             )
+        check_saved_states(self, "particle-track solve", C0, ys)
         check_local("particle-track solve", self.model, ts, ys, params, t_grid, self.track.fields)
         return TrackSolution(t=ts, C=ys, model=self.model)
 
