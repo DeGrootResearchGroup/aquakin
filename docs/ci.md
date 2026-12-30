@@ -148,7 +148,7 @@ nor concentrating it in a few files makes the whole suite fast.
   tests (`forkserver_warmup = "collect"`), so no worker imports aquakin
   itself; this needs every aquakin module to compute no JAX array when it is
   imported (`tests/unit/test_check_mutants.py` checks it). A whole run
-  is about 30 minutes on 4 cores (measured 2026-12-29; the job took 18 to 32 on
+  is about 30 minutes on 4 cores (measured 2026-12-29; the job took 18 to 33 on
   the hosted runner that week, and its mutation step is stopped at 50). It is
   required through `fast gate`, which
   needs it; a PR that touches none of those files spends seconds on it.

@@ -189,7 +189,7 @@ class OperatingCost:
             ("Energy", self.energy_cost),
             ("External carbon", self.carbon_cost),
             ("Sludge disposal", self.sludge_cost),
-            ("Biogas credit", -self.biogas_credit),
+            ("Biogas credit", 0.0 - self.biogas_credit),  # 0, not -0, without one
             ("GHG carbon charge", self.ghg_cost),
         ]
         width = max(len(lbl) for lbl, _ in terms)
