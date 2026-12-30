@@ -30,10 +30,11 @@ _AS_GOOD = 1e-9
 _LEAST_ROOM = 1e-12
 
 if TYPE_CHECKING:
+    from aquakin.plant.compiled import CompiledPlant
     from aquakin.plant.plant import Plant
 
 
-def settings_refused(plant: Plant, params) -> str | None:
+def settings_refused(plant: Plant | CompiledPlant, params) -> str | None:
     """Why a unit refuses the settings in the parameter vector ``params``, if one does."""
     try:
         checked_settings(plant, params)
@@ -42,7 +43,9 @@ def settings_refused(plant: Plant, params) -> str | None:
     return None
 
 
-def within_shared_limits(plant: Plant, fitted: dict[str, float], params) -> dict[str, float]:
+def within_shared_limits(
+    plant: Plant | CompiledPlant, fitted: dict[str, float], params
+) -> dict[str, float]:
     """The fitted values, with those past a limit they share brought within it.
 
     Parameters
@@ -74,7 +77,7 @@ def within_shared_limits(plant: Plant, fitted: dict[str, float], params) -> dict
 
 
 def held_within_shared_limits(
-    plant: Plant, params, free: list[str], bounds: dict | None
+    plant: Plant | CompiledPlant, params, free: list[str], bounds: dict | None
 ) -> tuple[jnp.ndarray, dict | None]:
     """Where a fit of ``free`` starts, and its bounds, when the values held must stay as given.
 
@@ -124,7 +127,7 @@ def held_within_shared_limits(
     return params, limited or bounds
 
 
-def continued_within_shared_limits(plant: Plant, problem, run):
+def continued_within_shared_limits(plant: Plant | CompiledPlant, problem, run):
     """The multistart runner ``run``, continued once where it ends past a shared limit.
 
     Parameters

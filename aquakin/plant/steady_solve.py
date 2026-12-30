@@ -1108,6 +1108,7 @@ def steady_state(
     """
     from aquakin.integrate.steady import solve_steady_state
 
+    self = self._solution_plant()  # the plant as it stands, compiled
     params, y0, t = _steady_start(self, params, y0, influent_time, design)
     warn_if_outside_records(self.influents, float(influent_time), None, self.time_unit)
 
