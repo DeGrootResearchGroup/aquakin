@@ -219,8 +219,11 @@ def test_a_method_of_the_users_own_that_a_solve_does_not_use_is_named(simple_mod
         sol = plant.solve((0.0, 0.1), t_eval=jnp.array([0.0, 0.1]))
     assert [w.filename for w in caught] == [__file__]
     np.testing.assert_allclose(sol.state[0], plant.initial_state() / 2.0, rtol=1e-12)
-    with pytest.warns(UserWarning, match=NOT_USED("initial_state")):
-        copy.deepcopy(sol.plant).solve((0.0, 0.1))
+    copied = copy.deepcopy(sol.plant)
+    with pytest.warns(UserWarning, match=NOT_USED("initial_state")) as caught:
+        copied.solve((0.0, 0.1))
+        copied.solve((0.0, 0.1))
+    assert len(caught) == 1  # said once
 
 
 def test_a_method_assigned_after_a_solve_is_named_and_then_forgotten(simple_model):
