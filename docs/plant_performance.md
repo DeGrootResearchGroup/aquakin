@@ -37,6 +37,8 @@ off by default. At the default tolerances, on one core, the median of five compi
 | BSM2 (3 days, dry weather) | 8.26 s | 5.92 s | 0.72 |
 | A²O (5 days) | 2.14 s | 1.27 s | 0.59 |
 
+With a constant feed over 14 days the share was 0.78 on BSM1 and 0.75 on BSM2.
+
 **The times below were measured before plants were solved on the compiled plant (#2251)**,
 so they no longer hold as such. At `rtol=1e-4`, `atol=1e-3` with one OpenBLAS thread, the
 range of three to eight compiled solves in one process or two; the errors are against
