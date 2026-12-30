@@ -16,13 +16,10 @@ holds the number it ran with. On a day clock the filled value is the per-day
 default itself, bit for bit. A unit used outside a plant has no clock and
 reads the per-day value (:func:`day_value`).
 
-The plant holds the unit it was given, not a copy, so a setting changed after
-``add_unit`` reaches the plant. A filled value is therefore marked
-(:class:`FilledDefault`): a unit added to a second plant, on another clock, has
-it filled again, while a number the user gave stays. The unit reads the clock of
-the plant that used it last, for its defaults as for its model's rates, and each
-plant puts its units back on its own clock before it reads them
-(:func:`fill_plant`, :func:`tell_clock`).
+A plant fills the units of its working copy (:func:`fill_plant`), never the ones it
+was given, whose unset fields stay unset. A filled value is marked
+(:class:`FilledDefault`): a unit taken from a compiled plant and added to a plant on
+another clock has it filled again, while a number the user gave stays.
 """
 
 from __future__ import annotations
@@ -253,9 +250,9 @@ def _fill(obj, time_unit: str | None) -> None:
 def fill_plant(plant) -> None:
     """Fill every unit's and unit group's unset per-day defaults on the plant's clock.
 
-    Called before the plant reads its units (``materialize_control_loops``, the
-    first step of every solve and layout read) and before ``to_spec`` writes
-    them, so a run and a saved plant use the same numbers.
+    ``plant`` is a working copy. Called before its units are read
+    (``materialize_control_loops``) and before ``to_spec`` writes them, so a run and a
+    saved plant use the same numbers.
     """
     time_unit = plant.time_unit
     groups = [record.group for record in plant._unit_groups.values()]

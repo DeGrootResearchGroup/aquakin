@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from aquakin.plant.clock_defaults import fill_plant
 from aquakin.plant.control import PIController
-from aquakin.plant.derived import check_constructible, fields_snapshot, settings, snapshot
+from aquakin.plant.derived import check_constructible
 from aquakin.plant.errors import WiringError
 from aquakin.plant.units import ControlLoop, ControlLoopSource, StateSensor
 
@@ -180,92 +180,6 @@ def _wanted_controller(plant: Plant, members: list[tuple[str, ControlLoop]]) -> 
     return _WantedController(controller, source)
 
 
-def _is_current(plant: Plant, wanted: _WantedController) -> bool:
-    """Whether the plant's derived controller of ``wanted``'s name is that
-    controller, sensing that stream."""
-    name = wanted.controller.name
-    held = plant.units.get(name)
-    if held is None or fields_snapshot(held) != fields_snapshot(wanted.controller):
-        return False
-    sensed = [(c.from_unit, c.from_port) for c in plant.connections if c.to_unit == name]
-    if wanted.source is None:
-        return not sensed
-    return sensed == [plant._parse_endpoint(wanted.source, role="source")]
-
-
-def _withdraw_derived(plant: Plant) -> None:
-    """Remove every controller the plant derived, and its connections."""
-    gone = plant._derived_units
-    plant.connections[:] = [
-        c for c in plant.connections if c.to_unit not in gone and c.from_unit not in gone
-    ]
-    for name in gone:
-        del plant.units[name]
-    plant._insertion_order[:] = [n for n in plant._insertion_order if n not in gone]
-    plant._unit_order[:] = [n for n in plant._unit_order if n not in gone]
-    gone.clear()
-    plant._derived_settings.clear()
-    plant._structure_changed()
-
-
-def _wanted_controllers(plant: Plant) -> list[tuple[list[str], _WantedController]]:
-    """Each controller the units' loops need now, with the units it serves."""
-    fill_plant(plant)  # per-day defaults on the plant clock, before any loop reads them
-    wanted = []
-    for members in _loop_groups(plant):
-        _check_group(plant, members)
-        wanted.append(([name for name, _ in members], _wanted_controller(plant, members)))
-    return wanted
-
-
-def refuse_lost_controller_edits(plant: Plant, wanted=None) -> None:
-    """Refuse an edit of a controller the plant derived from its units' loops.
-
-    The plant makes that controller from the units, and a saved file holds only
-    them, so an edit of the controller itself (``plant.units["tank_aeration"].setpoint
-    = 1.0``) would be undone at the next solve. An edit of the loop on the unit
-    withdraws the controller whatever was done to it, and is no edit of this kind.
-
-    Parameters
-    ----------
-    plant : Plant
-        The plant about to be solved or saved.
-    wanted : list, optional
-        The controllers its loops need (:func:`_wanted_controllers`).
-
-    Raises
-    ------
-    WiringError
-        Naming the controller, the settings edited and the unit to edit instead.
-    """
-    if not plant._derived_units:
-        return
-    made_with = plant._derived_settings
-    for serves, w in _wanted_controllers(plant) if wanted is None else wanted:
-        name = w.controller.name
-        held, built = plant.units.get(name), made_with.get(name)
-        if held is None or built is None or fields_snapshot(w.controller) != built:
-            continue
-        if fields_snapshot(held) == built:
-            continue
-        now = settings(w.controller)
-        changed = [k for k, v in settings(held).items() if snapshot(v) != snapshot(now.get(k))]
-        parameters = [k for k in changed if k in w.controller.flow_param_local_names()]
-        by_parameter = (
-            f", give plant.parameter_values({{'{name}.{parameters[0]}': ...}}) to the solve"
-            if parameters
-            else ""
-        )
-        raise WiringError(
-            f"'{name}' is the controller the plant makes for "
-            f"{', '.join(repr(n) for n in serves)}, so an edit of its "
-            f"{', '.join(changed) or 'settings'} would be undone. Change the loop where it is "
-            f"set, on plant.units['{serves[0]}'] (an aeration's do_setpoint, tuning and kLa "
-            f"limits, a dosing unit's setpoint, tuning and flow limits){by_parameter}, or add a "
-            f"PIController of your own."
-        )
-
-
 def materialize_control_loops(self: Plant) -> None:
     """Auto-wire a PI controller for every group of units sharing a feedback loop.
 
@@ -276,12 +190,6 @@ def materialize_control_loops(self: Plant) -> None:
     before the state layout is assigned, so the controllers get state slices and
     the signal-bus validation sees them.
 
-    The controllers follow the loops the units declare now: while they are the
-    ones the plant derived before, those are kept; when a unit's loop was edited
-    (``tank.aeration = Aeration(do_setpoint=2.0)``, a loop opened or closed),
-    every derived controller is withdrawn and the controllers are derived
-    afresh, so the plant is solved as if it had been built that way.
-
     Units sharing a controller must agree on its sensor, setpoint, measured
     species and PI tuning; only each unit's ``gain`` may differ.
 
@@ -290,22 +198,14 @@ def materialize_control_loops(self: Plant) -> None:
     ValueError
         If units sharing a controller disagree on its settings, or its sensor is
         not in the plant.
-    WiringError
-        If a controller the plant derived was edited itself
-        (:func:`refuse_lost_controller_edits`).
     """
-    serving = _wanted_controllers(self)
-    refuse_lost_controller_edits(self, serving)
-    wanted = [w for _, w in serving]
-    names = [w.controller.name for w in wanted]
-    current = names == list(self._derived_settings) and all(_is_current(self, w) for w in wanted)
-    if current:
-        return
-    if self._derived_units:
-        _withdraw_derived(self)
+    fill_plant(self)  # per-day defaults on the plant clock, before any loop reads them
+    wanted = []
+    for members in _loop_groups(self):
+        _check_group(self, members)
+        wanted.append(_wanted_controller(self, members))
     for w in wanted:
         self.add_unit(w.controller)
         self._derived_units.add(w.controller.name)
-        self._derived_settings[w.controller.name] = fields_snapshot(w.controller)
         if w.source is not None:
             self.connect(w.source, f"{w.controller.name}.measured")

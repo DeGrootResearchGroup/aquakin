@@ -10,7 +10,7 @@ condition arrays, a compiled control law, an SBR's phase arrays) once in its
 checks included, whenever a :func:`snapshot` of the settings it comes from
 differs from the one it was built from.
 
-:func:`snapshot` is also the record :func:`~aquakin.plant.solve_cache.check_settings`
+:func:`snapshot` is also the record :func:`~aquakin.plant.solve_cache.plant_inputs`
 compares to drop a plant's compiled programs after such an edit.
 """
 

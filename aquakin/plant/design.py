@@ -37,6 +37,7 @@ from aquakin.plant._constants import (
     tss_weights,
 )
 from aquakin.plant.flow_setpoint import plant_influent_over_times
+from aquakin.plant.layout import on_structure
 from aquakin.plant.metrics import time_average
 from aquakin.plant.mixer import MixerUnit
 from aquakin.plant.phase_switches import split_if_resolved
@@ -526,6 +527,7 @@ def _reactor_units(plant, explicit):
     return reactors
 
 
+@on_structure
 def main_influent(plant, influent_name=None):
     """The plant's main influent series: the one :func:`main_influent_name` picks."""
     return plant.influents[main_influent_name(plant, influent_name)]

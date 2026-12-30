@@ -402,3 +402,15 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   If you set the interface's `T_op` to the digester's temperature, as 0.7.0's notes
   advised, your results stay as they are. You can take it out: the alkalinity then
   moves by 0.01% for ordinary sludge, and by 1.6% for the more alkaline one.
+- **A flow you assign to an influent that is not on the plant's clock.**
+  `plant.influents["feed"]` is now the series you gave, where it was a copy on the
+  plant's clock. So `plant.influents["feed"].Q = 100.0`, for a series per day in an
+  hourly plant, means 100 m³/d; in 0.7.0 it meant 100 m³/h. Nothing warns.
+
+**Change in your code**
+
+| If you use… | Do this |
+|---|---|
+| `plant.units["tank5_aeration"]`, a controller the plant made for a tank's or a dose's setpoint | Read it in `plant.compile().units`. `plant.units` and `plant.list_units()` hold what you added. To change its setpoint or tuning, change the tank's `aeration` or the dose, or give `plant.parameter_values({"tank5_aeration.setpoint": 1.5})` to the solve. |
+| A default the plant filled in, such as `tank.aeration.kla_max` after a solve | Read it from the same unit in `plant.compile().units`. On your unit it stays `None`. |
+| `plant.influents["feed"]` to read the flow on the plant's clock | Read it in `plant.compile().influents`. |

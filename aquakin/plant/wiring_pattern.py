@@ -26,6 +26,7 @@ import numpy as np
 from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.plant.addressing import default_parameters, initial_state
 from aquakin.plant.coupling import CouplingAware
+from aquakin.plant.layout import on_structure
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.plant.unit_sweep import collect_sweep, state_derivatives
 
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
 
 
+@on_structure
 def wiring_pattern(plant: Plant | CompiledPlant) -> np.ndarray:
     """The plant's Jacobian entries that its streams and signals can create.
 

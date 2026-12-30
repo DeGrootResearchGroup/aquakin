@@ -20,6 +20,7 @@ from aquakin.plant.flow_setpoint import (
     influent_stream,
 )
 from aquakin.plant.kinetic import model_temperature_scale
+from aquakin.plant.layout import on_structure
 from aquakin.plant.signal_bus import (
     producer_inputs,
 )
@@ -44,6 +45,7 @@ from aquakin.plant.units import (
 from aquakin.plant.wiring import refuse_miswired
 
 
+@on_structure
 def _params_for_unit(self, unit_name: str, params_full: jnp.ndarray) -> jnp.ndarray:
     """Slice out one unit's parameters: its kinetic model block, then (for
     a flow-bearing unit) its appended flow-setpoint block.
@@ -70,7 +72,7 @@ def _params_for_unit(self, unit_name: str, params_full: jnp.ndarray) -> jnp.ndar
     # anyway, so recomputing them costs nothing and nothing is cached.
     if is_traced(params_full):
         return self._slice_unit_params(unit_name, params_full)
-    cache = self.__dict__.get("_params_unit_cache")
+    cache = self._params_unit_cache
     if cache is None or cache[0] is not params_full:
         # Slicing a concrete array closed over by jit still produces tracers.
         unit_params = self._slice_unit_params(unit_name, params_full)
@@ -85,6 +87,7 @@ def _params_for_unit(self, unit_name: str, params_full: jnp.ndarray) -> jnp.ndar
     return cache[1][unit_name]
 
 
+@on_structure
 def _slice_unit_params(self, unit_name: str, params_full: jnp.ndarray) -> jnp.ndarray:
     """Compute one unit's parameter slice (uncached; see
     :meth:`_params_for_unit`)."""
@@ -114,6 +117,7 @@ def _slice_unit_params(self, unit_name: str, params_full: jnp.ndarray) -> jnp.nd
     return jnp.concatenate([kinetic, flow])
 
 
+@on_structure
 def _split_state(self, state_full: jnp.ndarray) -> dict[str, jnp.ndarray]:
     """Split the flat state vector into a per-unit ``{name: state}`` map.
 
@@ -133,6 +137,7 @@ def _split_state(self, state_full: jnp.ndarray) -> dict[str, jnp.ndarray]:
     return states
 
 
+@on_structure
 def _temperatures_by_unit(self, states: dict[str, jnp.ndarray]) -> dict:
     """Map each tracked unit to its current temperature state value.
 
@@ -152,6 +157,7 @@ def _temperatures_by_unit(self, states: dict[str, jnp.ndarray]) -> dict:
     return {name: temp_state[i] for i, name in enumerate(self._temperature_units)}
 
 
+@on_structure
 def _resolve_streams(
     self,
     t: jnp.ndarray,
@@ -217,6 +223,7 @@ def _resolve_streams(
     return all_outputs, streams
 
 
+@on_structure
 def outputs_at(
     self,
     t: jnp.ndarray,
@@ -257,6 +264,7 @@ def outputs_at(
     return all_outputs
 
 
+@on_structure
 def derivative(
     self,
     state: jnp.ndarray,
@@ -297,6 +305,7 @@ def derivative(
     return self._rhs(jnp.asarray(float(t)), jnp.asarray(state), params_full)
 
 
+@on_structure
 def _rhs(
     self,
     t: jnp.ndarray,
@@ -311,6 +320,7 @@ def _rhs(
     return state_derivatives(self, t, states, sweep, params_full)
 
 
+@on_structure
 def _unit_inputs_and_signals(
     self, t, states, params_full, design=None, recycle_map=None, flow_map=None
 ) -> tuple[dict, dict, dict]:
@@ -340,6 +350,7 @@ def _unit_inputs_and_signals(
     return sweep.inputs, sweep.signals, sweep.temperatures
 
 
+@on_structure
 def _compute_signals(
     self,
     t: jnp.ndarray,
@@ -372,6 +383,7 @@ def _compute_signals(
     return signals
 
 
+@on_structure
 def signals_at(
     self,
     t: jnp.ndarray,
@@ -409,6 +421,7 @@ def signals_at(
     return self._compute_signals(jnp.asarray(t), states, params_full)
 
 
+@on_structure
 def _sweep_outputs(
     self,
     t: jnp.ndarray,
@@ -464,6 +477,7 @@ def _sweep_outputs(
     return all_outputs
 
 
+@on_structure
 def _warn_if_flow_nonaffine(self, recycled, x) -> None:
     """Warn if the recycle-flow solve is inconsistent (non-affine flow rule).
 
@@ -488,6 +502,7 @@ def _warn_if_flow_nonaffine(self, recycled, x) -> None:
         )
 
 
+@on_structure
 def _collect_inputs(
     self,
     unit_name: str,
@@ -565,6 +580,7 @@ def _collect_inputs(
     return inputs
 
 
+@on_structure
 def _unit_operating_pH(self, unit_name, states, params_full, translator):
     """The state-derived pH of ``unit_name`` for the pH-coupled ``translator``.
 

@@ -298,13 +298,13 @@ def remove_influent(self: Plant, name: str) -> None:
     >>> plant.remove_influent("feed")
     >>> plant.add_influent("feed", other_series, to="tank.inlet")
     """
-    if name not in self._influents_added:
-        suffix = did_you_mean(name, list(self._influents_added))
+    wired = {c.from_port for c in self.connections if c.from_unit is None}
+    if name not in self.influents and name not in wired:
+        suffix = did_you_mean(name, list(self.influents))
         raise UnknownUnitError(
-            f"Unknown influent '{name}'. Influents: {sorted(self._influents_added)}.{suffix}"
+            f"Unknown influent '{name}'. Influents: {sorted(self.influents)}.{suffix}"
         )
-    for held in (self._influents_added, self._influents_put, self.influents):
-        held.pop(name, None)
+    self.influents.pop(name, None)  # it may be deleted already
     self.connections[:] = [
         c for c in self.connections if not (c.from_unit is None and c.from_port == name)
     ]

@@ -57,6 +57,7 @@ from aquakin.plant._constants import MOST_TRANSFER_FACTOR
 from aquakin.plant.clock_defaults import day_value, is_day_default
 from aquakin.plant.derived import check_constructible
 from aquakin.plant.influent import TEMPERATURE_OFFSET, InfluentExpression
+from aquakin.plant.layout import on_structure
 from aquakin.plant.streams import Stream, make_scalars, within
 from aquakin.plant.units import unit_model
 
@@ -690,6 +691,7 @@ def check_setting_overrides(owners: dict, overrides: dict[str, float]) -> None:
 _ROUND_LIMITS = (0.0, 1.0, MOST_TRANSFER_FACTOR, 100.0)
 
 
+@on_structure
 def setting_limits(plant, name: str, value: float) -> tuple[float | None, float | None]:
     """The interval round ``value`` in which a unit accepts its parameter ``name``.
 
@@ -736,6 +738,7 @@ def setting_limits(plant, name: str, value: float) -> tuple[float | None, float 
     return limit(-1.0), limit(1.0)
 
 
+@on_structure
 def checked_settings(plant, vector: jnp.ndarray) -> jnp.ndarray:
     """``vector``, refused if it sets a unit to what its constructor refuses.
 
@@ -798,6 +801,7 @@ def influent_constants(series) -> dict[str, float]:
     return dict(series.constants or {}) if isinstance(series, InfluentExpression) else {}
 
 
+@on_structure
 def parameter_owners(self) -> dict:
     """What holds each operating-parameter block of a plant, in layout order.
 
@@ -835,6 +839,7 @@ def _influent_block(plant, name: str, params_full: jnp.ndarray) -> tuple[int, in
     return (start, 0) if params_full.shape[0] < start + size else (start, size)
 
 
+@on_structure
 def influent_constant_values(plant, name: str, params_full: jnp.ndarray) -> dict | None:
     """The values a plant influent's named constants take in ``params_full``.
 
@@ -909,6 +914,7 @@ def influent_stream(plant, name: str, t, params_full: jnp.ndarray, override: dic
     return Stream(Q=Q, C=C, model=series.model, scalars=make_scalars(**{**base.scalars, "T": T}))
 
 
+@on_structure
 def plant_influent_over_times(plant, name: str, t, params=None):
     """A plant influent's flow, concentrations and temperature over a time grid.
 
@@ -947,6 +953,7 @@ def plant_influent_over_times(plant, name: str, t, params=None):
     return jax.vmap(parts)(jnp.asarray(t, dtype=float))
 
 
+@on_structure
 def influent_with_parameters(plant, name: str, params):
     """The influent ``name`` with its named constants at their values in ``params``.
 

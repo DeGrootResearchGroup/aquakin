@@ -221,7 +221,7 @@ RECORDED = {
     "aquakin/plant/plant.py": 3,
     "aquakin/plant/recycle.py": 6,
     "aquakin/plant/sensitivity.py": 7,
-    "aquakin/plant/solve_cache.py": 3,
+    "aquakin/plant/solve_cache.py": 2,
     "aquakin/plant/steady_solve.py": 7,
     "aquakin/plant/translators.py": 1,
     "aquakin/plant/units.py": 1,

@@ -55,8 +55,6 @@ import threading
 from collections import OrderedDict
 from typing import NamedTuple
 
-import jax
-
 from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.derived import (
     Same,
@@ -65,10 +63,8 @@ from aquakin.plant.derived import (
     snapshot,
     unit_snapshot,
 )
-from aquakin.plant.errors import WiringError
+from aquakin.plant.layout import Layouts
 from aquakin.plant.recycle import RecycleResolver
-from aquakin.plant.temperature_check import refuse_ignored_influent_temperature
-from aquakin.plant.unit_group import refuse_lost_group_edits
 
 #: The most compiled programs the process-wide store keeps; the least recently
 #: used is dropped first. A study run uses up to about three (an initial steady
@@ -139,28 +135,19 @@ class SolveCache:
         self.shared_as = None
         # The process-wide keys this plant published, withdrawn on invalidation.
         self._published: set = set()
-        # The settings the compiled programs were built from (``check_settings``):
-        # ``{unit name: snapshot}`` taken at the last structure change, and the
-        # influents' snapshot taken at the last solve.
-        self.unit_settings: dict = {}
-        self.influent_settings = None
+        # What the plant was built from when it began to share (``PlantInputs``).
+        self.shared_inputs = None
         # ``{unit name: (class, settings snapshot)}`` of each unit as its
         # constructor last accepted it (``refuse_impossible_settings``).
         self.accepted: dict = {}
         # The operating parameters last accepted (``flow_setpoint.checked_settings``),
         # until a unit changes: its limits can depend on its other settings.
         self.accepted_parameters: bytes | None = None
-        # The connections, temperature model and options, as of the last
-        # structure change (``check_structure``).
-        self.structure = None
-        # ``{name: (snapshot as given, snapshot as put on the clock)}`` of each
-        # influent (``adopt_replaced_influents``).
-        self.influents_seen: dict = {}
-        # Whether a compiled plant holds it (``plant_edited`` then gives the plant
+        # Whether a copy of the plant holds it (``plant_edited`` then gives the plant
         # a new one, so the two never keep programs under one key).
         self.taken = False
 
-    def share_as(self, identity) -> None:
+    def share_as(self, identity, inputs=None) -> None:
         """Share this plant's compiled solves with every plant of ``identity``.
 
         Parameters
@@ -169,8 +156,11 @@ class SolveCache:
             Equal only for plants that compile identical programs (see the
             module docstring): :meth:`Plant.from_spec` passes the plant class
             and the fingerprint of the spec as built.
+        inputs : PlantInputs, optional
+            What the plant is built from now; it stops sharing once that differs.
         """
         self.shared_as = identity
+        self.shared_inputs = inputs
 
     def get(self, store: str, key):
         """The compiled program for ``key`` in ``store``, or ``None``.
@@ -268,21 +258,11 @@ class SolveCache:
         self.arclength_kernels.clear()
         if keep_shared:
             return
-        self.shared_as = None
+        self.shared_as = self.shared_inputs = None
         with _SHARED_LOCK:
             for full in self._published:
                 _SHARED.pop(full, None)
         self._published.clear()
-
-    def successor(self) -> SolveCache:
-        """An empty cache for the plant once it is edited, with the record of its
-        settings this one kept."""
-        new = SolveCache()
-        new.unit_settings = self.unit_settings
-        new.influent_settings = self.influent_settings
-        new.structure = self.structure
-        new.influents_seen = self.influents_seen
-        return new
 
 
 def plant_edited(plant) -> None:
@@ -311,7 +291,8 @@ def plant_edited(plant) -> None:
     cache = plant._solve_cache
     cache.invalidate()
     if cache.taken:
-        plant._solve_cache = cache.successor()
+        plant._solve_cache = SolveCache()
+        plant._solve_cache.accepted = cache.accepted
         plant._colored = ColoredJacobianManager(plant)
         plant._recycle = RecycleResolver(plant)
         return
@@ -349,10 +330,7 @@ def plant_inputs(plant) -> PlantInputs:
     """
     return PlantInputs(
         units=tuple((name, unit_snapshot(unit)) for name, unit in plant.units.items()),
-        influents=(
-            tuple((n, snapshot(s)) for n, s in plant.influents.items()),
-            tuple((n, snapshot(s)) for n, s in plant._influents_added.items()),
-        ),
+        influents=tuple((n, snapshot(s)) for n, s in plant.influents.items()),
         structure=_structure_snapshot(plant),
         clock=(
             plant._declared_time_unit,
@@ -363,26 +341,6 @@ def plant_inputs(plant) -> PlantInputs:
     )
 
 
-def record_settings(plant) -> None:
-    """Record the settings of every unit of ``plant`` as built.
-
-    Called by :func:`structure_changed`, so the record is the plant as its
-    last structure change left it: an edit after that (``unit.volume = 400``,
-    before or after a solve) is seen by :func:`check_settings`. The influents
-    are recorded at the next solve, after the plant's clock has re-expressed
-    them.
-
-    Parameters
-    ----------
-    plant : Plant
-        The plant whose settings to record.
-    """
-    cache = plant._solve_cache
-    cache.unit_settings = {name: unit_snapshot(unit) for name, unit in plant.units.items()}
-    cache.influent_settings = None
-    cache.structure = _structure_snapshot(plant)
-
-
 def _structure_snapshot(plant) -> tuple:
     """The record of what shapes a plant besides its units and influents: its
     connections, its temperature model and the options its programs build in."""
@@ -390,57 +348,6 @@ def _structure_snapshot(plant) -> tuple:
         tuple((Same(c), snapshot(c.translator)) for c in plant.connections),
         snapshot(plant.temperature_model),
         (plant.recycle_passes, plant.recycle_tol, plant.recycle_max_passes),
-    )
-
-
-def check_structure(plant) -> None:
-    """Take an edit of the connections, the temperature model or an option made
-    on the attribute itself as the structure change it is.
-
-    ``connect``, ``set_temperature_model`` and the other methods call
-    :func:`structure_changed`; an edit of ``plant.connections`` or
-    ``plant.recycle_tol = ...`` calls nothing, and is found here by comparing
-    them with the record of the last structure change. Called before every
-    layout read, since the order of the parameters follows the connections.
-
-    Parameters
-    ----------
-    plant : Plant
-        The plant about to be laid out.
-    """
-    recorded = plant._solve_cache.structure
-    if recorded is not None and recorded != _structure_snapshot(plant):
-        structure_changed(plant)
-
-
-def put_influent(plant, name: str, time_unit: str | None) -> None:
-    """Put the influent ``name``, as given, on ``time_unit`` in ``plant.influents``.
-
-    The plant keeps the converted series, and its first solve may be inside a
-    caller's ``jax.jit``: converted eagerly, the series holds no value of that
-    trace. A feed that is itself traced (a gradient by it) stays so.
-
-    Parameters
-    ----------
-    plant : Plant
-        The plant, with the influent in ``plant._influents_added``.
-    name : str
-        The influent's name.
-    time_unit : str or None
-        The clock to put it on; ``None`` for the series' own.
-    """
-    with jax.ensure_compile_time_eval():
-        put = plant._influents_added[name].in_time_unit(time_unit)
-    plant.influents[name] = plant._influents_put[name] = put
-    record_influent(plant, name)
-
-
-def record_influent(plant, name: str) -> None:
-    """Record an influent as given and as put on the plant's clock, so an edit of
-    either is found by :func:`adopt_replaced_influents`."""
-    plant._solve_cache.influents_seen[name] = (
-        snapshot(plant._influents_added[name]),
-        snapshot(plant._influents_put[name]),
     )
 
 
@@ -474,155 +381,48 @@ def refuse_impossible_settings(plant) -> None:
         plant._solve_cache.accepted_parameters = None
 
 
-def check_settings(plant) -> None:
-    """Drop the compiled programs if a unit or influent was edited in place.
-
-    A compiled solve bakes in each unit's settings (a volume that is not a
-    parameter, a condition) and the influents, and no key holds them. So every
-    solve compares them with the record (:func:`record_settings`, and the
-    influents of the last solve): on a difference the plant's programs are
-    dropped and, if it shared them, it stops sharing and withdraws what it
-    published (:meth:`SolveCache.invalidate`), so the edit is solved as if the
-    plant had been built that way, and no other plant of its spec receives it.
-    The new settings become the record. A unit with no record yet (added since,
-    by the plant itself) is recorded as it is.
-
-    Seen (:func:`~aquakin.plant.derived.snapshot`): a unit setting or an
-    influent replaced by assignment, an item of a dict or list setting, an entry
-    of an array or a field of a setting object (a settling model) changed in
-    place, a unit replaced in ``plant.units``. Not seen: a change inside a model,
-    or of a private attribute. What a unit derives from its settings through
-    :func:`~aquakin.plant.derived.derived` follows the same edits on its own.
-
-    Parameters
-    ----------
-    plant : Plant
-        The plant about to be solved, its clock resolved.
-    """
-    refuse_lost_group_edits(plant)
-    refuse_ignored_influent_temperature(plant)
-    refuse_impossible_settings(plant)
-    cache = plant._solve_cache
-    units = {name: unit_snapshot(unit) for name, unit in plant.units.items()}
-    influents = snapshot(plant.influents)
-    recorded = {name: cache.unit_settings.get(name, snap) for name, snap in units.items()}
-    edited = recorded != units or (
-        cache.influent_settings is not None and cache.influent_settings != influents
-    )
-    if edited:
-        plant_edited(plant)
-    cache = plant._solve_cache  # a new one, when a compiled plant held the last
-    cache.unit_settings = units
-    cache.influent_settings = influents
-
-
-def adopt_replaced_influents(plant) -> None:
-    """Take an influent replaced in ``plant.influents`` as the one given, and
-    refuse one deleted from it.
-
-    ``add_influent`` keeps the series it was given (``_influents_added``, which
-    the plant's clock re-expresses and a spec writes) and puts a copy on the
-    plant's clock in ``plant.influents`` (``_influents_put``, the copy it last
-    put there). An entry of ``plant.influents`` that is not that copy was
-    replaced by the caller: it becomes the given series, so the clock
-    resolution re-expresses it and a spec writes it, and the plant's programs
-    are dropped and it stops sharing them (:meth:`SolveCache.invalidate`), as
-    for any edit. An entry with a field assigned (``plant.influents["feed"].Q =
-    ...``) is taken the same way, and one assigned on the series the caller gave
-    is put on the plant's clock again. Before the first solve nothing else would see the
-    replacement (:func:`check_settings` compares the influents only from the
-    first solve on), and the clock resolution would put the given series back.
-
-    A deleted entry is refused: its feed is still wired to its inlet, and the
-    clock resolution would put the given series back, so the solve would apply
-    a feed the caller removed. A feed is removed with ``Plant.remove_influent``,
-    which takes its wiring too.
-
-    Parameters
-    ----------
-    plant : Plant
-        The plant whose influents to check.
-
-    Raises
-    ------
-    WiringError
-        If an influent added with ``add_influent`` was deleted from
-        ``plant.influents``.
-    """
-    deleted = [name for name in plant._influents_put if name not in plant.influents]
-    if deleted:
-        name = deleted[0]
-        raise WiringError(
-            f"The influent {name!r} was deleted from plant.influents, but it is still "
-            f"wired to the plant, so a solve or a saved spec would still feed it. "
-            f"Remove a feed with plant.remove_influent({name!r}) instead."
-        )
-    seen = plant._solve_cache.influents_seen
-    edited = False
-    for name, put in list(plant._influents_put.items()):
-        series = plant.influents[name]
-        given = plant._influents_added[name]
-        as_given, as_put = seen[name]
-        if series is not put or snapshot(series) != as_put:
-            series.recheck()
-            plant._influents_added[name] = plant._influents_put[name] = series
-        elif snapshot(given) != as_given:
-            given.recheck()
-        else:
-            continue
-        record_influent(plant, name)
-        plant._time_unit_key = None  # so it is put on the plant's clock again
-        edited = True
-    if edited:
-        plant_edited(plant)
-
-
 def structure_changed(plant) -> None:
-    """Drop everything a :class:`Plant` derived from its flowsheet structure.
+    """Drop everything derived from a plant's flowsheet structure.
 
     Bound onto ``Plant`` as ``_structure_changed`` and called by every method
     that adds a unit, a connection or a wired influent, so a plant edited after
     a solve is solved, read and differentiated as if it had been built that
-    way. It clears the compiled solves and kernels (:meth:`SolveCache.invalidate`),
-    the colored-Jacobian builders, the recycle map-constancy verdicts, the
-    per-unit parameter slices, the one-time recycle diagnostics and the
-    settled-structure guard; the state layout, topology and clock
-    are rebuilt by ``Plant._build_state_layout`` on every solve anyway. A new
-    memo derived from the structure is cleared here, not by each mutator.
+    way. An edit of an attribute itself (``plant.connections``, ``unit.volume``) calls
+    nothing, and is found when the plant is next used
+    (:func:`~aquakin.plant.working_copy.working_copy`).
+
+    A working copy, which adds its controllers with the same methods, keeps the
+    caches it shares with its plant.
 
     Parameters
     ----------
     plant : Plant
         The plant whose structure changed.
     """
-    plant_edited(plant)
-    record_settings(plant)
     plant._params_unit_cache = None
-    plant._checked_once = set()
     plant._structure_settled = False
+    if plant._copied_from is None:
+        plant_edited(plant)
+        plant._checked_once = set()
+        plant._layouts = Layouts(plant._insertion_order)
 
 
 def settle_structure(plant) -> None:
-    """Derive what a :class:`Plant`'s flowsheet implies, once per structure.
+    """Derive what a working copy's flowsheet implies, once.
 
     Bound onto ``Plant`` as ``_settle_structure``. Adds the PI controllers a
     closed-loop ``Aeration`` or a feedback ``DosingUnit`` needs and sorts the
-    units into their evaluation order, as the first solve does, so the parameter
-    layout read before a solve is the one the solve uses: the derived
-    controllers' setpoints are in it, and each unit's parameter block is where it
-    will stay. The controllers are checked against the units' loops at every
-    call, so a loop edited in place re-derives them (a structure change);
-    the order is then sorted again, once per structure (:func:`structure_changed`
-    clears the guard).
+    units into their evaluation order, so the parameter layout read before a solve is
+    the one the solve uses: the derived controllers' setpoints are in it, and each
+    unit's parameter block is where it will stay.
 
     Parameters
     ----------
     plant : Plant
-        The plant whose structure to settle.
+        The working copy.
     """
-    check_structure(plant)
-    plant._materialize_control_loops()
     if plant._structure_settled:
         return
+    plant._materialize_control_loops()
     plant._finalize_topology()
     plant._structure_settled = True

@@ -33,6 +33,7 @@ from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.influent import warn_if_outside_records
+from aquakin.plant.layout import on_structure
 from aquakin.plant.results import (
     SteadyStateResult,
 )
@@ -261,6 +262,7 @@ def _warn_if_norm_test_overstates(self, state, F, floor, residual, ss_rtol) -> N
     )
 
 
+@on_structure
 def _describe_state_index(self, index: int) -> str:
     """Name a flat state index as ``"unit.entry"``, falling back to the index."""
     try:
@@ -273,6 +275,7 @@ def _describe_state_index(self, index: int) -> str:
     return f"state[{index}]"
 
 
+@on_structure
 def _steady_forward_event(self, y0, *, criterion, ss_rtol, ss_atol, tol, scale_floor):
     """The stopping event and ``|y|`` floor of a forward steady-state solve.
 
@@ -323,6 +326,7 @@ def _steady_forward_result(
     )
 
 
+@on_structure
 def _steady_scale_floor(self, y0: jnp.ndarray, scale_floor):
     """The ``|y|`` floor of the steady-state scaling.
 

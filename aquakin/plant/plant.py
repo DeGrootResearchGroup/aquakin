@@ -24,7 +24,9 @@ cycles by ordering downstream units before upstream consumers — see
 from __future__ import annotations
 
 import warnings
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
+
+import jax
 
 from aquakin.core.model import CompiledModel
 from aquakin.core.plausibility import warn_implausible
@@ -48,7 +50,7 @@ from aquakin.plant import unit_group as _unit_group
 from aquakin.plant import wiring as _wiring
 from aquakin.plant.clock_defaults import fill_plant, tell_clock
 from aquakin.plant.colored import ColoredJacobianManager
-from aquakin.plant.compiled import AsBuilt, CompiledPlant, as_built, compile_plant
+from aquakin.plant.compiled import CompiledPlant, compile_plant
 from aquakin.plant.errors import (
     UnitsError,
     UnknownUnitError,
@@ -61,9 +63,8 @@ from aquakin.plant.flow_setpoint import (
 from aquakin.plant.influent import InfluentSeries, influent_peaks
 from aquakin.plant.layout import (
     Connection,
+    Layouts,
     ParameterLayout,
-    StateMap,
-    Topology,
     build_parameter_layout,
     build_state_map,
     build_topology,
@@ -85,12 +86,7 @@ from aquakin.plant.signal_bus import (
 from aquakin.plant.solve_cache import (
     PlantInputs,
     SolveCache,
-    adopt_replaced_influents,
-    check_settings,
-    check_structure,
     plant_edited,
-    put_influent,
-    refuse_impossible_settings,
     settle_structure,
     structure_changed,
 )
@@ -103,7 +99,10 @@ from aquakin.plant.temperature import (
     AlgebraicTemperature,
     TemperatureModel,
 )
-from aquakin.plant.temperature_check import refuse_unread_temperatures
+from aquakin.plant.temperature_check import (
+    refuse_ignored_influent_temperature,
+    refuse_unread_temperatures,
+)
 from aquakin.plant.translators import (
     IdentityTranslator,
     StateTranslator,
@@ -125,6 +124,7 @@ from aquakin.plant.units_check import (
     warn_unit_advisories,
 )
 from aquakin.plant.unlocated_switches import warn_unlocated_switches
+from aquakin.plant.working_copy import AsBuilt, as_built, working_copy
 from aquakin.utils.units import check_time_unit
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
@@ -245,17 +245,11 @@ class Plant:
         self.units: dict[str, Unit] = {}
         # Units in the order they were added (the user's order; arbitrary).
         self._insertion_order: list[str] = []
-        # The RHS *evaluation* order: a topological sort of the feed-forward
-        # connection graph, computed by _finalize_topology() (recycles are the
-        # graph back-edges, detected automatically, not by add order).
-        self._unit_order: list[str] = []
         self.connections: list[Connection] = []
-        # The influents as the plant uses them (on its clock), and as added.
+        # The influents as given. A working copy has them on the plant's clock here,
+        # and as given in ``_influents_added`` (plant/working_copy.py).
         self.influents: dict[str, InfluentSeries] = {}
-        self._influents_added: dict[str, InfluentSeries] = {}
-        # The copy of each on the plant's clock last put in ``influents``; an entry
-        # that is not this copy was replaced (solve_cache.adopt_replaced_influents).
-        self._influents_put: dict[str, InfluentSeries] = {}
+        self._influents_added = self.influents
         # Canonical entry / exit endpoints ("unit.port"), set by the plant builders
         # because they can move with a builder's options (a BSM2 influent bypass moves
         # both); ``add_influent`` and the metric evaluators read them here. ``None`` on
@@ -283,16 +277,13 @@ class Plant:
         # finite-volume unit a dynamic temperature state. Swappable on the built
         # plant (clears the compiled-solve cache).
         self.temperature_model: TemperatureModel = AlgebraicTemperature()
-        # The layouts, immutable values derived from the flowsheet
-        # (aquakin.plant.layout) and replaced whole by _finalize_topology,
-        # _build_state_layout and _build_parameter_layout.
-        self._topology = Topology()
-        self._state_map = StateMap()
-        self._parameter_layout: ParameterLayout = ParameterLayout()
-        # Static connection adjacency, rebuilt by _build_state_layout():
-        self._inputs_by_unit: Mapping[str, tuple[Connection, ...]] = {}
-        # Model / unit / influent set last put on the plant's clock by
-        # _resolve_time_unit, and whether the missing-time_unit warning was given.
+        # What is worked out from the structure (aquakin.plant.layout): the working
+        # copy's, so a read of it on the plant itself is as of its last use.
+        self._layouts = Layouts()
+        # Whether this working copy is on the plant's clock yet; the models, units and
+        # influents a plant was last advised on, and whether the missing-time_unit
+        # warning was given (_resolve_time_unit).
+        self._on_clock = False
         self._time_unit_key: tuple | None = None
         self._time_unit_warned = False
         # The concrete recycle diagnostics already run (warnings, once per
@@ -307,10 +298,6 @@ class Plant:
         # aquakin.plant.colored).
         self._colored = ColoredJacobianManager(self)
         self._structure_settled: bool = False  # see solve_cache.settle_structure
-        # The PI controllers the plant derived from its units' loops, which a
-        # flowsheet spec leaves out, and the settings each was made with.
-        self._derived_units: set[str] = set()
-        self._derived_settings: dict[str, object] = {}
         self._unit_groups: dict[str, _unit_group.PlacedGroup] = {}  # unit_group.py
         # Compiled-solve / kernel memoization -- the jitted forward solves, the
         # PTC steady solves, and the continuation / arclength kernels -- owning
@@ -319,14 +306,23 @@ class Plant:
         # drops it with the other structure-derived state (_structure_changed).
         # ``_jit_cache`` / ``_steady_jit_cache`` below are thin views onto it.
         self._solve_cache = SolveCache()
-        self._params_unit_cache: tuple | None = None  # plant/engine.py
-        # The plant this one is a solution's copy of (aquakin.plant.solved_plant).
+        # The plant this one is the working copy of, that copy, and the compiled plant
+        # made from it (plant/working_copy.py, plant/compiled.py).
         self._copied_from: Plant | None = None
+        self._working: tuple[PlantInputs, Plant] | None = None
         self._units_as_built: dict[str, AsBuilt] = {}  # when added, or last compiled
-        self._compiled: tuple[PlantInputs, CompiledPlant] | None = None  # plant/compiled.py
+        self._compiled: CompiledPlant | None = None
 
     # ----- the layouts' entries, by the names the plant's modules read -------
 
+    _topology = _layout.held_layout("topology")
+    _state_map = _layout.held_layout("state_map")
+    _parameter_layout = _layout.held_layout("parameter_layout")
+    _inputs_by_unit = _layout.held_layout("inputs_by_unit")
+    _signal_order = _layout.held_layout("signal_order")
+    _unit_order = _layout.held_layout("unit_order")
+    _derived_units = _layout.held_layout("derived_units")
+    _params_unit_cache = _layout.held_layout("params_unit_cache")  # plant/engine.py
     _recycle_conns = property(_layout._recycle_conns)
     _recycle_keys = property(_layout._recycle_keys)
     _recycle_seeds = property(_layout._recycle_seeds)
@@ -367,14 +363,11 @@ class Plant:
         self.units[unit.name] = unit
         self._units_as_built[unit.name] = as_built(unit)
         self._insertion_order.append(unit.name)
-        # Seed the evaluation order with the insertion order so it is non-empty
-        # before the first solve (helpers that just enumerate units read it);
-        # _finalize_topology() reorders it into a valid topological order.
-        self._unit_order.append(unit.name)
         self._structure_changed()
 
     compile = compile_plant
     _solution_plant = compile_plant
+    _structure = working_copy
     _structure_changed = structure_changed
     _settle_structure = settle_structure
 
@@ -452,8 +445,8 @@ class Plant:
         to_unit, to_port = _wiring.feed_endpoint(self, to) if to is not None else ("", "")
         # An edit since it was built (``series.Q = ...``) is the feed's own.
         series.recheck()
-        self._influents_added[name] = series
-        put_influent(self, name, self._declared_time_unit)
+        series.in_time_unit(self._declared_time_unit)  # refused here if it cannot be
+        self.influents[name] = series
         warn_implausible(series.model, influent_peaks(series), f"influent '{name}'")
         if to is not None:
             translator = self._default_translator(
@@ -739,11 +732,13 @@ class Plant:
         topology-setup entry point that :meth:`solve` and every direct-RHS caller
         invoke first.
         """
-        check_structure(self)
-        self._materialize_control_loops()
-        self._finalize_topology()
+        work = self._structure()
+        if work is not self:
+            work._build_state_layout()
+            return
+        self._settle_structure()
         self._resolve_time_unit()
-        check_settings(self)  # a unit or influent edited in place drops the programs
+        refuse_ignored_influent_temperature(self)
         # The units come first, so every per-unit slice keeps its index whatever
         # the temperature model tracks, and warm starts are unaffected.
         temperature_units = self.temperature_model.tracked_units(self)
@@ -761,34 +756,19 @@ class Plant:
         check_sensed_inputs(self.units, self._inputs_by_unit)
         self._signal_order = order_signal_producers(self.units, self._unit_order)
 
-    def _clock_inputs(self) -> tuple:
-        """What putting the plant on its clock depends on (:meth:`_resolve_time_unit`)."""
-        return (
-            self._declared_time_unit,
-            tuple(id(net) for net in self._ordered_models()),
-            tuple(self._insertion_order),
-            tuple((n, id(s)) for n, s in self._influents_added.items()),
-        )
-
     def _resolve_time_unit(self) -> None:
-        """Put every part of the plant on its clock (:attr:`time_unit`).
+        """Put every part of a working copy on the plant's clock (:attr:`time_unit`).
 
         Tells each :class:`~aquakin.plant.units.PlantTimeUnitAware` unit the
         time unit (a kinetic unit scales its model's rates to it; the UV reactor,
         primary clarifier and Takács settler convert their built-in constants)
         and expresses each influent's times and flows in it. Without a declared
         ``time_unit`` the models' common unit is used, with a ``FutureWarning``;
-        models that disagree then raise :class:`UnitsError`. An influent
-        replaced in :attr:`influents` is taken as the one given first
-        (``solve_cache.adopt_replaced_influents``). The work depends only on
-        the models, units and influents present, so it is redone only when they
-        change.
+        models that disagree then raise :class:`UnitsError`.
         """
-        adopt_replaced_influents(self)
-        key = self._clock_inputs()
-        if self._time_unit_key == key:
-            tell_clock(self)  # a unit on another plant too has that one's
+        if self._on_clock:
             return
+        origin = self._copied_from or self
         if self._declared_time_unit is None:
             errors = time_unit_errors(self)
             if errors:
@@ -797,7 +777,7 @@ class Plant:
                     + " ".join(i.detail for i in errors)
                     + " See plant.check_units() for the full report."
                 )
-            if not self._time_unit_warned and self._ordered_models():
+            if not origin._time_unit_warned and self._ordered_models():
                 inferred = self.time_unit
                 hint = (
                     f"its models' time unit '{inferred}' is used"
@@ -812,25 +792,29 @@ class Plant:
                     FutureWarning,
                     skip_file_prefixes=USER_CALL_SKIP,
                 )
-                self._time_unit_warned = True
+                origin._time_unit_warned = True
         tell_clock(self)
         time_unit = self.time_unit
-        for name in self._influents_added:
-            put_influent(self, name, time_unit)
-        self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
-        self._time_unit_key = key
-        warn_unit_advisories(self)
-        warn_unlocated_switches(self)
+        # Eagerly also inside a caller's trace, which the copy can outlive.
+        with jax.ensure_compile_time_eval():
+            self.influents = {
+                n: s.in_time_unit(time_unit) for n, s in self._influents_added.items()
+            }
+        self._on_clock = True
+        advised_on = (
+            tuple(id(net) for net in self._ordered_models()),
+            tuple(origin._insertion_order),
+            tuple((n, id(s)) for n, s in origin.influents.items()),
+        )
+        if origin._time_unit_key != advised_on:
+            origin._time_unit_key = advised_on
+            warn_unit_advisories(self)
+            warn_unlocated_switches(self)
 
     def _settle_inputs(self) -> None:
-        """Take in the influents edited since the last read, and fill the per-day
-        defaults, so a spec is written with what the plant runs with. An edit it
-        would not solve is refused."""
-        adopt_replaced_influents(self)
+        """Fill a working copy's per-day defaults, so a spec is written with what the
+        plant runs with."""
         fill_plant(self)
-        _control_loops.refuse_lost_controller_edits(self)
-        _unit_group.refuse_lost_group_edits(self)
-        refuse_impossible_settings(self)
 
     def _build_connection_index(self) -> None:
         """Group the connections by destination unit for the RHS hot paths
@@ -863,6 +847,9 @@ class Plant:
         Each model contributes one block, in the order models first
         appear via the unit-list iteration.
         """
+        work = self._structure()
+        if work is not self:
+            return work._build_parameter_layout()
         self._settle_structure()
         flow_sizes = {
             name: len(self._unit_flow_defaults(owner))

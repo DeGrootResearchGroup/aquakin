@@ -344,11 +344,13 @@ aquakin/
 │   │   ├── switch_constants.py      # the parameters that set when a step() switches, refused by every derivative
 │   │   ├── solution_parameters.py   # the parameter vector a PlantSolution is read at (its own)
 │   │   ├── mineral_check.py         # the plant's call of core/absent_minerals.py
-│   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
-│   │   │                            #   find an edit made since the last solve
+│   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches; plant_inputs, the
+│   │   │                            #   record an edit is found by
 │   │   ├── compiled.py              # CompiledPlant: a plant's structure built once and never
 │   │   │                            #   changed (Plant.compile), which every solve runs on
-│   │   ├── solved_plant.py          # the plant a solution is read with; the copy one is built from
+│   │   ├── working_copy.py          # the private copy a plant's structure is worked out on, so
+│   │   │                            #   the user's own units and influents are only read
+│   │   ├── solved_plant.py          # the plant a solution is read with
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()
 │   │   ├── internals.py             # the private Plant members other modules may use

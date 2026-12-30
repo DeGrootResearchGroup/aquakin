@@ -21,9 +21,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from aquakin.plant.influent import InfluentExpression
+from aquakin.plant.layout import on_structure
 from aquakin.plant.units import SwitchConstantUnit
 
 
+@on_structure
 def switch_parameters(plant) -> list[str]:
     """The names of the plant's parameters that set when a ``step()`` switches,
     or where a ``floor()`` or ``mod()`` makes an expression jump.

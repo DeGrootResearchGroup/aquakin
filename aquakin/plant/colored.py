@@ -56,6 +56,7 @@ from aquakin.integrate.pattern_miss import PatternedJacobian
 from aquakin.plant.addressing import default_parameters, initial_state
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.input_times import input_sample_times, repeating_switches, switch_times
+from aquakin.plant.layout import on_structure
 from aquakin.plant.signal_bus import signals_published, signals_required
 from aquakin.plant.units import SignalFlowUnit, SignalProducer, StateSensor, unit_model
 from aquakin.plant.wiring_pattern import wiring_pattern
@@ -142,6 +143,7 @@ def _downstream(plant, name: str) -> set[str]:
     return reached
 
 
+@on_structure
 def signal_coupling_pattern(plant) -> np.ndarray:
     """The Jacobian entries the control-signal bus creates, for every state.
 

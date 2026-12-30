@@ -10,6 +10,7 @@ from __future__ import annotations
 from aquakin.plant import unlocated_switches
 from aquakin.plant.dynamic_solve import check_inlet_schedules, check_volume_budget
 from aquakin.plant.errors import UnitsError, WiringError
+from aquakin.plant.layout import on_structure
 from aquakin.plant.results import PlantCheck
 from aquakin.plant.solids_check import solids_warnings
 from aquakin.plant.state_checks import plant_warnings
@@ -17,6 +18,7 @@ from aquakin.plant.units_check import PlantUnitsReport, check_plant_units
 from aquakin.plant.wiring import connection_model_errors, is_tap, wiring_errors
 
 
+@on_structure
 def check(
     self, *, raise_on_error: bool = False, t_span: tuple[float, float] | None = None
 ) -> PlantCheck:

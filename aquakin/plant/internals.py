@@ -197,40 +197,24 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/solve_cache.py": frozenset(
         {
             "_COLORED_MIN_STATES",
+            "_checked_once",
             "_colored",
+            "_copied_from",
             "_declared_time_unit",
             "_finalize_topology",
-            "_checked_once",
-            "_influents_added",
-            "_influents_put",
             "_insertion_order",
+            "_layouts",
             "_materialize_control_loops",
             "_parameter_defaults",
             "_params_unit_cache",
             "_recycle",
             "_solve_cache",
             "_structure_settled",
-            "_time_unit_key",
         }
     ),
-    # The copy a compiled plant is built from: every part a later edit could reach.
     "plant/solved_plant.py": frozenset(
         {
-            "_clock_inputs",
-            "_colored",
             "_copied_from",
-            "_derived_settings",
-            "_derived_units",
-            "_influents_added",
-            "_influents_put",
-            "_insertion_order",
-            "_parameter_defaults",
-            "_recycle",
-            "_solve_cache",
-            "_time_unit_key",
-            "_unit_groups",
-            "_unit_order",
-            "_units_as_built",
         }
     ),
     # A plant built from a spec shares its compiled solves under its fingerprint.
@@ -238,12 +222,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # they were added, which fixes the derived controllers' parameter blocks.
     "plant/control_loops.py": frozenset(
         {
-            "_derived_settings",
-            "_derived_units",
             "_insertion_order",
-            "_parse_endpoint",
-            "_structure_changed",
-            "_unit_order",
         }
     ),
     # The signal bus gathers each producer's sensed streams from the states.
@@ -258,6 +237,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_parse_endpoint",
             "_settle_inputs",
             "_solve_cache",
+            "_structure",
         }
     ),
     # A unit group (an activated-sludge tank) checks its members' names before
@@ -288,17 +268,17 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_coerce_params",
             "_collect_inputs",
             "_colored",
+            "_compiled",
             "_compute_signals",
+            "_copied_from",
             "_declared_time_unit",
             "_default_atol",
-            "_derived_settings",
             "_derived_units",
             "_describe_state_index",
             "_esdirk_stable_adjoint",
             "_event_segment_solver",
             "_finalize_solution",
             "_influents_added",
-            "_influents_put",
             "_inputs_by_unit",
             "_insertion_order",
             "_is_concentration_unit",
@@ -337,7 +317,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_steady_forward_result",
             "_steady_scale_floor",
             "_stream_sweep",
-            "_structure_changed",
             "_sweep_outputs",
             "_temperature_block",
             "_temperature_units",
@@ -353,6 +332,31 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_validate_solve_args",
             "_warn_if_flow_nonaffine",
             "_warn_if_norm_test_overstates",
+        }
+    ),
+    # The value a plant and its working copy hold their layouts in.
+    "plant/layout.py": frozenset(
+        {
+            "_layouts",
+        }
+    ),
+    # The copy a plant's structure is worked out on: every part a later edit could reach.
+    "plant/working_copy.py": frozenset(
+        {
+            "_colored",
+            "_compiled",
+            "_copied_from",
+            "_influents_added",
+            "_insertion_order",
+            "_layouts",
+            "_on_clock",
+            "_parameter_defaults",
+            "_recycle",
+            "_solve_cache",
+            "_structure_settled",
+            "_unit_groups",
+            "_units_as_built",
+            "_working",
         }
     ),
 }

@@ -29,6 +29,7 @@ from aquakin.plant.flow_setpoint import (
     check_setting_overrides,
     checked_settings,
 )
+from aquakin.plant.layout import on_structure
 from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.units import (
     FixedVolumeUnit,
@@ -93,6 +94,7 @@ def _unit_flow_defaults(unit) -> list[float]:
     return list(unit.flow_param_defaults()) if isinstance(unit, FlowParameterized) else []
 
 
+@on_structure
 def _coerce_params(self, given: jnp.ndarray) -> jnp.ndarray:
     """Accept a full parameter vector, or a kinetic-only one (padded).
 
@@ -153,6 +155,7 @@ def _parse_endpoint(self, spec: str, *, role: str) -> tuple[str, str]:
     return unit_name, ports[0]
 
 
+@on_structure
 def default_parameters(self) -> jnp.ndarray:
     """Default parameters: kinetic models (with a builder's overrides), flow setpoints.
 
@@ -173,6 +176,7 @@ def default_parameters(self) -> jnp.ndarray:
         return jnp.asarray(vector)
 
 
+@on_structure
 def _plant_param_index(self) -> dict[str, int]:
     """Map ``"<model>.<param>"`` -> index in the flat plant parameter vector.
 
@@ -204,6 +208,7 @@ def _plant_param_index(self) -> dict[str, int]:
     return index
 
 
+@on_structure
 def parameter_names(self) -> list[str]:
     """The plant's calibratable parameter names, ``"<model>.<param>"``.
 
@@ -215,6 +220,7 @@ def parameter_names(self) -> list[str]:
     return list(self._plant_param_index())
 
 
+@on_structure
 def parameter_index(self, name: str) -> int:
     """Flat index of ``name`` (``"<model>.<param>"``) in the parameter vector.
 
@@ -240,6 +246,7 @@ def parameter_index(self, name: str) -> int:
     return index[name]
 
 
+@on_structure
 def parameter_values(self, overrides: dict | None = None, /) -> jnp.ndarray:
     """Plant parameter vector: the defaults with named entries overridden.
 
@@ -405,6 +412,7 @@ def list_species(self, unit: str) -> list[str]:
     return list(stream_model(u, unit, "list its species").species)
 
 
+@on_structure
 def _default_atol(self, y0: jnp.ndarray, atol_factor: float = 1e-6) -> jnp.ndarray:
     """The default per-component ``atol``, scaled off ``y0`` and the unit defaults.
 
@@ -431,6 +439,7 @@ def _default_atol(self, y0: jnp.ndarray, atol_factor: float = 1e-6) -> jnp.ndarr
         return default_atol(y0, initial_state(self), atol_factor=atol_factor)
 
 
+@on_structure
 def initial_state(self, overrides: dict[str, jnp.ndarray] | None = None) -> jnp.ndarray:
     """Concatenated initial state from each unit's ``initial_state()``.
 
@@ -487,6 +496,7 @@ def initial_state(self, overrides: dict[str, jnp.ndarray] | None = None) -> jnp.
     return jnp.concatenate(pieces)
 
 
+@on_structure
 def state_names(self) -> dict[str, tuple[str, ...]]:
     """The name of every state entry, by unit, in the plant's state order.
 
@@ -525,6 +535,7 @@ def state_names(self) -> dict[str, tuple[str, ...]]:
     return out
 
 
+@on_structure
 def _named_positions(self) -> dict[str, dict[str, int]]:
     """``{unit: {state name: flat index}}``."""
     names = self.state_names()
@@ -538,6 +549,7 @@ def _named_positions(self) -> dict[str, dict[str, int]]:
     return positions
 
 
+@on_structure
 def named_state(self, state_full) -> dict[str, dict[str, float]]:
     """A flat plant vector as ``{unit: {state name: value}}``.
 
@@ -567,6 +579,7 @@ def named_state(self, state_full) -> dict[str, dict[str, float]]:
     }
 
 
+@on_structure
 def state_from_named(self, named: dict, *, base=None) -> jnp.ndarray:
     """A flat plant vector from ``{unit: {state name: value}}``.
 
@@ -609,6 +622,7 @@ def state_from_named(self, named: dict, *, base=None) -> jnp.ndarray:
     return jnp.asarray(values)
 
 
+@on_structure
 def states_by_unit(self, state_full: jnp.ndarray) -> dict[str, jnp.ndarray]:
     """Split a flat plant vector into a ``{unit_name: sub-vector}`` map.
 

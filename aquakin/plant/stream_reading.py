@@ -12,6 +12,7 @@ import jax.numpy as jnp
 
 from aquakin.core.hints import did_you_mean
 from aquakin.plant.dynamic_solve import _concrete_teval_key
+from aquakin.plant.layout import on_structure
 from aquakin.plant.results import (
     PlantSolution,
 )
@@ -23,6 +24,7 @@ from aquakin.plant.units import (
 )
 
 
+@on_structure
 def _stream_sweep(self, solution: PlantSolution, params_full):
     """Reconstruct **every** unit-output stream over a whole solution, once.
 

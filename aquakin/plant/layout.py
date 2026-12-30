@@ -15,9 +15,10 @@ alone, as values that are replaced whole and never changed:
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import functools
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 import jax
 import jax.numpy as jnp
@@ -325,6 +326,44 @@ def build_parameter_layout(
 # ----- A plant's layouts, read by the names its modules use (bound as properties).
 
 
+class Layouts:
+    """What is worked out from a plant's structure, held by its working copy and read
+    on the plant too.
+
+    Attributes
+    ----------
+    topology : Topology
+    state_map : StateMap
+    parameter_layout : ParameterLayout
+    inputs_by_unit : Mapping of str to tuple of Connection
+    signal_order : sequence of str
+    unit_order : sequence of str
+        The units in the order the right-hand side evaluates them.
+    derived_units : set of str
+        The PI controllers added for the units' loops.
+    params_unit_cache : tuple or None
+        The last parameter vector split by unit (``engine._params_for_unit``).
+    """
+
+    def __init__(self, unit_order=()) -> None:
+        self.topology = Topology()
+        self.state_map = StateMap()
+        self.parameter_layout = ParameterLayout()
+        self.inputs_by_unit: Mapping[str, tuple[Connection, ...]] = {}
+        self.signal_order: Sequence[str] = ()
+        self.unit_order: list[str] = list(unit_order)
+        self.derived_units: set[str] = set()
+        self.params_unit_cache: tuple | None = None
+
+
+def held_layout(name: str) -> property:
+    """A plant's attribute for the entry ``name`` of its :class:`Layouts`."""
+    return property(
+        lambda plant: getattr(plant._layouts, name),
+        lambda plant, value: setattr(plant._layouts, name, value),
+    )
+
+
 def _recycle_conns(self) -> tuple[Connection, ...]:
     """The recycle (back-edge) connections (:attr:`Topology.recycle_conns`)."""
     return self._topology.recycle_conns
@@ -358,3 +397,17 @@ def _temperature_block(self) -> tuple[int, int]:
 def _total_state_size(self) -> int:
     """The length of the flat state vector."""
     return self._state_map.total_size
+
+
+F = TypeVar("F", bound=Callable)
+
+
+def on_structure(method: F) -> F:
+    """Run a method shared by ``Plant`` and ``CompiledPlant`` on the plant's structure:
+    a plant's working copy, or a compiled plant itself."""
+
+    @functools.wraps(method)
+    def on(self, *args, **kwargs):
+        return method(self._structure(), *args, **kwargs)
+
+    return on  # type: ignore[return-value]  # the same signature

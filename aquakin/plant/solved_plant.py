@@ -5,32 +5,12 @@ the saved states by the plant's units. The plant a user holds can be edited
 after the solve, so a :class:`~aquakin.plant.results.PlantSolution` holds the
 :class:`~aquakin.plant.compiled.CompiledPlant` that solved it, which no edit
 reaches, and every reader takes that one for the plant it is given
-(:func:`solved_plant`). :func:`copy_plant` is the copy a compiled plant is built
-from.
-
-The copy shares what cannot change (the models, the layouts, read-only arrays)
-and copies the rest: the units with their settings, the influents, the
-connections. Names are not part of what was solved: the registered streams, the
+(:func:`solved_plant`). Names are not part of what was solved: the registered streams, the
 labels and the influent and effluent endpoints are the plant's own, read live, so
 a stream named after a solve reads its solution.
 """
 
 from __future__ import annotations
-
-import copy
-import dataclasses
-from collections.abc import Callable
-from typing import TYPE_CHECKING
-
-from aquakin.core.model import CompiledModel
-from aquakin.plant.colored import ColoredJacobianManager
-from aquakin.plant.derived import detach
-from aquakin.plant.errors import WiringError
-from aquakin.plant.recycle import RecycleResolver
-from aquakin.plant.solve_cache import SolveCache, record_influent, record_settings
-
-if TYPE_CHECKING:
-    from aquakin.plant.plant import Plant
 
 
 def solved_plant(plant, solution):
@@ -66,87 +46,3 @@ def solved_plant(plant, solution):
     held.influent_endpoint = plant.influent_endpoint
     held.effluent_endpoint = plant.effluent_endpoint
     return held
-
-
-def copy_plant(plant: Plant, copy_unit: Callable) -> Plant:
-    """A copy of ``plant`` that no edit of it reaches, its units copied by ``copy_unit``.
-
-    Parameters
-    ----------
-    plant : Plant
-        The plant, its layouts and clock settled.
-    copy_unit : callable
-        ``copy_unit(name, unit)`` returning the copy's own unit.
-
-    Returns
-    -------
-    Plant
-    """
-    out = copy.copy(plant)
-    out._copied_from = plant
-    out.units = {name: copy_unit(name, unit) for name, unit in plant.units.items()}
-    out.connections = [
-        dataclasses.replace(c, translator=detach(c.translator)) for c in plant.connections
-    ]
-    out.temperature_model = detach(plant.temperature_model)
-    # A series on the plant's own clock is one object in all three.
-    held = {
-        id(s): detach(s)
-        for group in (plant._influents_added, plant._influents_put, plant.influents)
-        for s in group.values()
-    }
-    out.influents = {n: held[id(s)] for n, s in plant.influents.items()}
-    out._influents_added = {n: held[id(s)] for n, s in plant._influents_added.items()}
-    out._influents_put = {n: held[id(s)] for n, s in plant._influents_put.items()}
-    out._insertion_order = list(plant._insertion_order)
-    out._unit_order = list(plant._unit_order)
-    out._units_as_built = dict(plant._units_as_built)
-    out._derived_units = set(plant._derived_units)
-    out._derived_settings = dict(plant._derived_settings)
-    out._unit_groups = {n: placed.on_its_own() for n, placed in plant._unit_groups.items()}
-    out._parameter_defaults = dict(plant._parameter_defaults)
-    # Its own programs, patterns and verdicts.
-    out._solve_cache = SolveCache()
-    out._solve_cache.accepted = dict(plant._solve_cache.accepted)
-    out._colored = ColoredJacobianManager(out)
-    out._recycle = RecycleResolver(out)
-    out.__dict__.pop("_params_unit_cache", None)
-    record_settings(out)
-    for name in out._influents_put:
-        record_influent(out, name)
-    # Its influents are on the clock already.
-    out._time_unit_key = out._clock_inputs()
-    return out
-
-
-def _unit_copy(name: str, unit):
-    """A copy of a unit that no edit of the original reaches.
-
-    A dataclass unit has its settings copied (:func:`~aquakin.plant.derived.detach`).
-    Any other unit is copied deeply (:func:`deep_copy_unit`).
-    """
-    if dataclasses.is_dataclass(unit):
-        return detach(unit)
-    return deep_copy_unit(name, unit)
-
-
-def deep_copy_unit(name: str, unit):
-    """A deep copy of a unit that is not a dataclass, its models shared.
-
-    A unit that cannot be copied is refused, never shared instead: an edit of it
-    would then reach the copy.
-
-    Raises
-    ------
-    WiringError
-        If the unit cannot be copied.
-    """
-    models = {id(v): v for v in vars(unit).values() if isinstance(v, CompiledModel)}
-    try:
-        return copy.deepcopy(unit, models)
-    except Exception as exc:
-        raise WiringError(
-            f"unit '{name}' ({type(unit).__name__}) cannot be copied ({exc}), so its plant's "
-            f"solutions could not be read once it is edited. Make the unit a dataclass, or "
-            f"define its __deepcopy__."
-        ) from exc

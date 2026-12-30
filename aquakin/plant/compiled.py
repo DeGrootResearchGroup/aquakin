@@ -16,34 +16,15 @@ dropped and never change an answer: the compiled programs, the coloured-Jacobian
 patterns and the recycle maps' verdicts, reached by its first solve. The plant
 shares them until it is edited, when it gets new ones and the programs of the
 compiled plant are dropped.
-
-How a unit is copied
---------------------
-A dataclass unit is built again from its settings, so everything it derives from
-them is fresh. Where that would give another unit than the plant's own (a setting
-that building again converts a second time, a public attribute that no longer has
-the value the settings give), it is copied as it stands instead, and keeps what it
-derived when it was built; a warning says so where an edit may be without effect
-(:func:`_warn_of_kept_values`). A unit that is not a dataclass, or whose class
-has an ``__init__`` of its own that takes other arguments, is copied deeply too
-(:func:`~aquakin.plant.solved_plant.deep_copy_unit`), and refused when it cannot be
-copied. An attribute a unit was given after it was built (``unit.note = "x"``) is copied
-along. The models are shared.
 """
 
 from __future__ import annotations
 
 import copy
-import dataclasses
 import functools
-import inspect
 import warnings
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING
 
-import jax
-
-from aquakin.core.model import CompiledModel
-from aquakin.core.tracing import is_traced
 from aquakin.plant import addressing as _addressing
 from aquakin.plant import adjoint_trajectory as _adjoint_trajectory
 from aquakin.plant import calibrate as _calibrate
@@ -57,23 +38,13 @@ from aquakin.plant import sensitivity as _sensitivity
 from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant import stream_reading as _stream_reading
-from aquakin.plant.clock_defaults import setting_record
 from aquakin.plant.derived import (
-    Same,
-    builds_from_settings,
-    detach,
-    is_cached_property,
-    public_attributes,
-    same_value,
-    settings,
-    snapshot,
     unit_snapshot,
 )
 from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import parameter_owners
-from aquakin.plant.solve_cache import adopt_replaced_influents, plant_edited, plant_inputs
-from aquakin.plant.solved_plant import copy_plant, deep_copy_unit
-from aquakin.plant.unit_group import refuse_lost_group_edits
+from aquakin.plant.solve_cache import plant_inputs
+from aquakin.plant.working_copy import working_copy
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:
@@ -81,14 +52,6 @@ if TYPE_CHECKING:
 
     from aquakin.plant.plant import Plant
     from aquakin.plant.units import Unit
-
-# What the library itself keeps on a unit besides its fields: the plant's clock,
-# told by ``set_time_unit``, and the caches ``derived`` and the setpoints fill.
-_CLOCK_STATE = frozenset({"_rate_factor", "_minutes_per_time", "_seconds_per_time", "_clock"})
-_CACHES = frozenset({"_setpoint_cache"})
-# The model's defaults for the conditions a digester's settings leave out.
-_FILLS = frozenset({"_condition_fill"})
-_DERIVED_SUFFIX = "_memo"
 
 
 def compile_plant(self: Plant) -> CompiledPlant:
@@ -128,29 +91,10 @@ def compile_plant(self: Plant) -> CompiledPlant:
     >>> compiled = plant.compile()  # doctest: +SKIP
     >>> sol = compiled.solve(t_span=(0.0, 10.0))  # doctest: +SKIP
     """
-    adopt_replaced_influents(self)
-    refuse_lost_group_edits(self)  # its copy of a group has no tie to the caller's
-    self._build_state_layout()  # settles the controllers and the clock's defaults
-    inputs = plant_inputs(self)
-    held = self._compiled
-    if (
-        held is None
-        or held[0] != inputs
-        or held[1]._solve_cache is not self._solve_cache
-        or _was_added_to(self, held[1])
-    ):
-        if self._solve_cache.taken:
-            plant_edited(self)  # another compiled plant holds its caches
-        held = (inputs, CompiledPlant(self))
-        for name, kept in held[1]._copied_units.items():
-            _warn_of_kept_values(name, self.units[name], kept, self._units_as_built.get(name))
-        self._units_as_built = {
-            n: as_built(self.units[n]) for n, s in inputs.units if not _holds_tracer(s)
-        }
-        # A traced setting must not outlive its trace.
-        self._compiled = None if _holds_tracer(inputs) else held
-    compiled = held[1]
-    self._parameter_layout = compiled._parameter_layout  # the plant's own reads take it
+    work = self._structure()
+    if work._compiled is None:
+        work._compiled = CompiledPlant(work)
+    compiled = work._compiled
     compiled.influent_endpoint = self.influent_endpoint
     compiled.design_flow = self.design_flow
     compiled.effluent_endpoint = self.effluent_endpoint
@@ -231,15 +175,10 @@ class CompiledPlant:
         The influents, on the plant's clock.
     """
 
-    def __init__(self, plant: Plant) -> None:
-        # The units that keep a value their settings do not give.
-        self._copied_units: dict[str, _Kept] = {}
-        work = copy_plant(plant, functools.partial(_rebuilt_unit, self._copied_units))
-        # The structure, derived once on the private copy.
-        work._structure_changed()
+    def __init__(self, work: Plant) -> None:
         work._build_state_layout()
         work._build_parameter_layout()
-        self._copied_from = plant
+        self._copied_from = work._copied_from
 
         self.name = work.name
         self.units: Mapping[str, Unit] = _layout.ReadOnlyMapping(work.units)
@@ -254,33 +193,31 @@ class CompiledPlant:
         self._misread_defaults = work._misread_defaults
         self._COLORED_MIN_STATES = work._COLORED_MIN_STATES
 
-        self.named_streams = plant.named_streams
-        self.labels = plant.labels
-        self.influent_endpoint = plant.influent_endpoint
-        self.design_flow = plant.design_flow
-        self.effluent_endpoint = plant.effluent_endpoint
+        self.named_streams = work.named_streams
+        self.labels = work.labels
+        self.influent_endpoint = work.influent_endpoint
+        self.design_flow = work.design_flow
+        self.effluent_endpoint = work.effluent_endpoint
 
         self._insertion_order = tuple(work._insertion_order)
         self._unit_order = tuple(work._unit_order)
         self._unit_groups = _layout.ReadOnlyMapping(work._unit_groups)
         self._derived_units = frozenset(work._derived_units)
-        self._derived_settings = _layout.ReadOnlyMapping(work._derived_settings)
         self._influents_added = _layout.ReadOnlyMapping(work._influents_added)
-        self._influents_put = _layout.ReadOnlyMapping(work._influents_put)
         self._topology = work._topology
         self._state_map = work._state_map
         self._parameter_layout = work._parameter_layout
         self._inputs_by_unit = work._inputs_by_unit
         self._signal_order = work._signal_order
 
-        # The plant's caches, which it shares until its next edit gives it new ones.
-        self._recycle = plant._recycle
+        # The plant's caches, which it shares until the plant's next edit.
+        self._recycle = work._recycle
         self._recycle.plant = self
-        self._colored = plant._colored
+        self._colored = work._colored
         self._colored.plant = self
-        self._solve_cache = plant._solve_cache
+        self._solve_cache = work._solve_cache
         self._solve_cache.taken = True
-        self._checked_once = plant._checked_once
+        self._checked_once = work._checked_once
         self._params_unit_cache = None
         self._own_methods: dict = {}
         self._built_from = plant_inputs(self)
@@ -356,6 +293,8 @@ class CompiledPlant:
         return self
 
     # ----- the plant's own functions, on this structure
+
+    _structure = working_copy  # itself
 
     _recycle_conns = property(_layout._recycle_conns)
     _recycle_keys = property(_layout._recycle_keys)
@@ -448,178 +387,3 @@ class CompiledPlant:
     sample_posterior = _posterior.sample_posterior_plant
     evaluate = _performance.evaluate_plant
     to_spec = _spec.plant_to_spec
-
-
-def _holds_tracer(record) -> bool:
-    """Whether a snapshot was taken of a setting that is traced."""
-    if isinstance(record, Same):
-        return is_traced(record.obj)
-    return isinstance(record, tuple) and any(_holds_tracer(item) for item in record)
-
-
-class _Kept(NamedTuple):
-    """What a compiled plant's copy of a unit holds that its settings do not give:
-    ``{public attribute: what they give}``, and the attributes that cannot be told
-    from them."""
-
-    given: dict[str, object]
-    names: list[str]
-
-
-class AsBuilt(NamedTuple):
-    """A record of a unit: the unit, and a snapshot of each of its settings and of each
-    value it holds besides them."""
-
-    unit: object
-    given: dict[str, object]
-    held: dict[str, object]
-
-
-def _rebuilt_unit(copied: dict[str, _Kept], name: str, unit):
-    """A compiled plant's own copy of a unit (see the module docstring), with
-    what it keeps that its settings do not give in ``copied``.
-
-    A plant first compiled inside ``jax.jit`` outlives that trace, so what the
-    unit derives from its settings is computed at once, not traced. A unit with
-    a traced setting is built within the trace, and not kept after it.
-    """
-    if _holds_tracer(unit_snapshot(unit)):
-        return _build_again(copied, name, unit)
-    with jax.ensure_compile_time_eval():
-        return _build_again(copied, name, unit)
-
-
-def _build_again(copied: dict[str, _Kept], name: str, unit):
-    """The unit built from its own settings, or copied where that gives another unit.
-
-    ``copied[name]`` is what the copy keeps. When a setting itself is converted again,
-    what is built from it says nothing, so every other attribute is named there.
-    """
-    if not _is_built_from_its_settings(unit):
-        copied[name] = _Kept({}, sorted(_held(unit)))
-        return deep_copy_unit(name, unit)
-    init = {f.name for f in dataclasses.fields(unit) if f.init}
-    with warnings.catch_warnings():
-        # Its warnings were given when the user built it.
-        warnings.simplefilter("ignore")
-        built = dataclasses.replace(unit, **{k: detach(getattr(unit, k)) for k in init})
-    if not same_value(settings(unit), settings(built)):
-        copied[name] = _Kept({}, sorted(_held(unit)))
-        return deep_copy_unit(name, unit)
-    fresh = public_attributes(built)
-    other = {
-        k: fresh[k]
-        for k, v in public_attributes(unit).items()
-        if k in fresh and not same_value(v, fresh[k])
-    }
-    if not other:
-        added = _added_attributes(unit, built)
-        vars(built).update(detach(added))
-        copied[name] = _Kept({}, sorted(k for k in added if k.startswith("_")))
-        return built
-    copied[name] = _Kept(other, [])
-    return deep_copy_unit(name, unit)
-
-
-def _is_built_from_its_settings(unit) -> bool:
-    """Whether ``unit``'s constructor takes its settings and nothing else.
-
-    Stricter than :func:`~aquakin.plant.derived.builds_from_settings`, which allows a
-    further argument with a default: the unit does not keep what it was given there,
-    so one built again could differ from it.
-    """
-    if not builds_from_settings(unit):
-        return False
-    init = {f.name for f in dataclasses.fields(unit) if f.init}
-    return inspect.signature(type(unit)).parameters.keys() <= init
-
-
-def _warn_of_kept_values(name: str, unit, kept: _Kept, before: AsBuilt | None) -> None:
-    """Say which value the solves use where an edit of a unit may do nothing.
-
-    Parameters
-    ----------
-    name : str
-        The unit's name.
-    unit : object
-        The plant's own unit.
-    kept : _Kept
-        What its compiled copy holds that its settings do not give.
-    before : AsBuilt or None
-        What :func:`as_built` gave when the unit was added or last compiled.
-    """
-    kind = type(unit).__name__
-    now = as_built(unit)
-    unchanged = [
-        k
-        for k in kept.names
-        if before is None or before.held.get(k, now.held.get(k)) == now.held.get(k)
-    ]
-    if kept.given:
-        key, value = next(iter(kept.given.items()))
-        message = (
-            f"'{key}' is {getattr(unit, key)!r}, but its settings now give {value!r}. The solve "
-            f"uses the former: if you changed a setting it comes from, that change has no effect "
-            f"on it. Set '{key}' too, or let {kind} work it out where it is used"
-        )
-    elif unchanged and before is not None and before.unit is unit and before.given != now.given:
-        message = (
-            f"a setting was changed, but '{unchanged[0]}', which it keeps from before, was not. "
-            f"If that comes from the setting, the change has no effect on it: let {kind} work it "
-            f"out where it is used"
-        )
-    else:
-        return
-    warnings.warn(
-        f"unit '{name}' ({kind}): {message}", UserWarning, skip_file_prefixes=USER_CALL_SKIP
-    )
-
-
-def as_built(unit) -> AsBuilt:
-    """What a unit holds now, to tell later which of its values an edit of its settings
-    left as it was. A default a plant fills in on its clock is recorded as not set:
-    filling it in is not an edit."""
-    return AsBuilt(
-        unit,
-        {k: setting_record(v) for k, v in settings(unit).items()},
-        {k: snapshot(v) for k, v in _held(unit).items()},
-    )
-
-
-def _held(unit) -> dict[str, object]:
-    """What a unit holds besides its settings, its models and the library's own state."""
-    given = settings(unit)
-    return {
-        k: v
-        for k, v in vars(unit).items()
-        if k not in given and not _is_library_state(k) and not isinstance(v, CompiledModel)
-    }
-
-
-def _was_added_to(plant: Plant, compiled: CompiledPlant) -> bool:
-    """Whether a unit was given a private attribute, which no record holds, since."""
-    return any(
-        dataclasses.is_dataclass(u) and _added_attributes(u, compiled.units[n])
-        for n, u in plant.units.items()
-    )
-
-
-def _added_attributes(unit, built) -> dict:
-    """The attributes ``unit`` holds and ``built``, a copy built again, does not.
-
-    One a unit was given after it was built (``unit.note = "x"``), or keeps from its
-    first use. A private one worked out inside a trace is left out: it would outlive
-    the trace, and is worked out again.
-    """
-    return {
-        k: v
-        for k, v in vars(unit).items()
-        if k not in vars(built)
-        and not _is_library_state(k)
-        and not is_cached_property(unit, k)
-        and not (k.startswith("_") and _holds_tracer(snapshot(v)))
-    }
-
-
-def _is_library_state(attribute: str) -> bool:
-    return attribute in _CLOCK_STATE | _CACHES | _FILLS or attribute.endswith(_DERIVED_SUFFIX)

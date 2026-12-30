@@ -96,6 +96,7 @@ from aquakin.plant.clock_defaults import on_clock
 from aquakin.plant.errors import NAME_PATTERN, WiringError, error_reply
 from aquakin.plant.misread_constants import misread_benchmark_constants
 from aquakin.plant.performance import missing_roles
+from aquakin.plant.solve_cache import plant_inputs
 from aquakin.plant.unit_group import (
     group_as_solved,
     group_of,
@@ -739,7 +740,9 @@ def plant_from_spec(cls, spec, *, base_dir=None):
     )
     # Rebuilt plants of one spec compile the same programs, so they share them
     # (a study run, the editor's worker); a change to this plant ends that.
-    plant._solve_cache.share_as((cls, _built_fingerprint(doc, models, influents, tables)))
+    plant._solve_cache.share_as(
+        (cls, _built_fingerprint(doc, models, influents, tables)), plant_inputs(plant)
+    )
     return plant
 
 
@@ -1144,10 +1147,11 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
     temperature_model = _temperature_model_name(plant.temperature_model)
     refs = _ModelRefs(models)
     tables = _TableRefs()
-    derived = plant._derived_units
     files: dict[str, str] = {}
 
     units: dict[str, dict] = {}
+    plant = plant._structure()
+    derived = plant._derived_units
     plant._settle_inputs()
     for name, series in plant._influents_added.items():
         units[name], f = _influent_entry(name, series, plant.time_unit, refs)

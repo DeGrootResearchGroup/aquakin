@@ -57,6 +57,7 @@ import numpy as np
 from aquakin.core.hints import did_you_mean
 from aquakin.plant.boundary_flux import boundary_terms
 from aquakin.plant.dosing import dose_flow_series
+from aquakin.plant.layout import on_structure
 from aquakin.plant.phase_switches import split_at_switches
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
@@ -669,6 +670,7 @@ def mass_balance(
     )
 
 
+@on_structure
 def _reaction_terms_at(plant, t, state_full, params_full, reactive, maps=(None, None)):
     """The reaction (chemistry) term ``dC/dt`` of each reactive unit at one
     saved instant, ``{unit: (n_species,)}``.
