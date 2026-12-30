@@ -1161,8 +1161,10 @@ def plant_profile_likelihood(
         neighbour's fit.
     optimizer : OptimizerConfig, optional
         For the cold anchor fit (and every fit with ``warm_start=False``); a
-        warm-continued point runs one start from its neighbour. An explicit
-        ``starts`` list drops the profiled parameter from dict starts. Default
+        warm-continued point starts from its neighbour, and from each of an
+        explicit ``starts`` list, which drops the profiled parameter from dict
+        starts. ``n_starts`` reaches a second minimum at the anchor alone (see
+        :func:`aquakin.profile_likelihood`). Default
         one start, as for :meth:`Plant.calibrate`, where
         :func:`aquakin.profile_likelihood` defaults to eight: each start of a
         plant profile is a whole plant fit, so the default keeps the anchor fit's
