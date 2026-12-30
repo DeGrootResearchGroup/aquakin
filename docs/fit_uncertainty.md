@@ -256,7 +256,9 @@ then too narrow, without a warning. Where you suspect it:
   it.
 
 If the profile then lies lower at any point, the first run had missed a solution: use
-the new one.
+the new one. Such a profile can have two dips below the threshold. `prof.ci` is only the
+one around the lowest point, so look at `prof.delta_loss` against `prof.delta` for the
+other values that fit.
 
 Pass the same `priors` and `free_ic` as to the fit. A prior on the profiled quantity
 counts at each grid value, as the priors on the others do, so the profile is that of
