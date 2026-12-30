@@ -36,7 +36,7 @@ RECORDED_LINES = {
     "aquakin/core/speciation.py::build_ph_derived_fn": 129,
     "aquakin/integrate/biofilm.py::BiofilmReactor.__init__": 173,
     "aquakin/integrate/fit.py::fit": 103,
-    "aquakin/integrate/forward_solve.py::_integrate": 122,
+    "aquakin/integrate/forward_solve.py::_integrate": 103,
     "aquakin/integrate/steady.py::arclength_continuation_solve": 111,
     "aquakin/plant/plant.py::Plant.__init__": 106,
 }
