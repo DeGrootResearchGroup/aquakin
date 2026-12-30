@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.kernels import at_least
+
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
 
@@ -75,7 +77,7 @@ def limiter_factor(model: CompiledModel, r, stoich, C) -> jnp.ndarray:
     jnp.ndarray
         The factor on each rate, shape ``(n_reactions,)``.
     """
-    depletion = jnp.clip(C / jnp.maximum(C, limiter_thresholds(model)), 0.0, 1.0)
+    depletion = jnp.minimum(at_least(C / jnp.maximum(C, limiter_thresholds(model)), 0.0), 1.0)
     if model.positivity_excluded:
         depletion = depletion.at[jnp.asarray(model.positivity_excluded)].set(1.0)
     consumed = jnp.where(r[:, None] >= 0.0, stoich < 0.0, stoich > 0.0)

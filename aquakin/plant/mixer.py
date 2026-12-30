@@ -8,10 +8,11 @@ from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
+from aquakin.core.kernels import at_least
 from aquakin.plant._constants import EPS_Q
 from aquakin.plant._flow_split import negative_setpoint
 from aquakin.plant.flow_setpoint import FlowParameterized, NamedConstantsUnit
-from aquakin.plant.streams import Stream, at_least, mixed_feed, mixed_scalars
+from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars
 from aquakin.plant.units import StatelessUnit
 
 if TYPE_CHECKING:  # pragma: no cover
