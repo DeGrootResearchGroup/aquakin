@@ -60,6 +60,7 @@ from aquakin.plant.calibrate import _free_ic_slots, _normalize_free_ic
 from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import _native_window, check_start_finite, sampled_rhs
 from aquakin.plant.influent import warn_if_outside_records
+from aquakin.plant.negative_check import SolveStart, check_plant_states
 from aquakin.plant.results import PlantSolution
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
 from aquakin.plant.state_checks import check_solve_start
@@ -1219,6 +1220,9 @@ def solve_sensitivity(
         ys, S, stats = check_solve_result(
             result, (ys, S, stats), max_steps=settings.max_steps, what="plant sensitivity solve"
         )
+    check_plant_states(
+        plant, "plant sensitivity solve", ys, SolveStart(y0, settings.rtol, tol.atol)
+    )
     S = columns.initial_state_columns(S)
     ts = te if time_factor == 1.0 else te / time_factor
     if return_stats:

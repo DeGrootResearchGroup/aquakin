@@ -53,6 +53,7 @@ from aquakin.integrate._solver import (
     solve_status,
     state_scaled_atol,
 )
+from aquakin.integrate.negative_check import check_saved_states
 
 
 class CFDReactor(SolverAttributes):
@@ -285,6 +286,9 @@ class CFDReactor(SolverAttributes):
                 result, C_new, max_steps=self.max_steps, what="CFD reactor step"
             )
             C_new_np = np.asarray(C_new)
+        # No cell is named: it would change from step to step, and Python repeats a
+        # warning whose text differs.
+        check_saved_states(self, "CFD reactor step", C_in, C_new_np[None])
 
         # The finiteness scan is only needed to raise or to build the mask;
         # under on_nan="ignore" without return_mask we skip it (fast path).

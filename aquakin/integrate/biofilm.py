@@ -92,6 +92,7 @@ from aquakin.integrate.forward_sensitivity import (
     sensitivity_request,
 )
 from aquakin.integrate.mineral_check import check_profile
+from aquakin.integrate.negative_check import check_saved_states
 from aquakin.integrate.steady import solve_steady_state, steady_scale_floor
 
 
@@ -798,6 +799,7 @@ class BiofilmReactor(
             ts, ys = check_solve_result(
                 result, (ts, ys), max_steps=self.max_steps, what="biofilm reactor solve"
             )
+        check_saved_states(self, "biofilm reactor solve", y0, ys, self._place_names().__getitem__)
         self._check_minerals("biofilm reactor solve", ts, ys, params, condition_arrays)
         # ys: (n_t, n_comp, n_species). Bulk is compartment 0.
         if _time_factor != 1.0:
