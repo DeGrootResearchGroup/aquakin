@@ -268,6 +268,37 @@ def test_a_population_washed_out_many_times_is_still_present(scale):
     assert bool(converged) and float(y[1]) == 0.0
 
 
+def test_only_a_state_that_nothing_supplies_is_put_back_at_a_trace():
+    """Two tanks that exchange water. The biomass of both washes out: each tank supplies the
+    other, but only with what is left, so both are put back at a trace. Oxygen
+    is used up as fast as it comes along three cells, below that trace in the last two, but
+    each is supplied from upstream: it can always return, and keeps its own balance."""
+    uptake = 1e12
+
+    def rhs(y, _):
+        S1, S2, X1, X2, O1, O2, O3 = y
+        mu1, mu2 = (MUMAX * S / (KS + S) for S in (S1, S2))
+        return jnp.array([
+            4.0 * (S0 - S1) + (S2 - S1) - mu1 * X1 / Y,
+            4.0 * (S0 - S2) + (S1 - S2) - mu2 * X2 / Y,
+            (mu1 - 5.0) * X1 + X2,
+            (mu2 - 5.0) * X2 + X1,
+            1.0 - uptake * O1,
+            O1 - uptake * O2,
+            O2 - uptake * O3,
+        ])
+
+    y0 = jnp.array([10.0, 10.0, 40.0, 40.0, 1.0, 1.0, 1.0])
+    y = y0
+    for _ in range(6):
+        y, _, _, converged = ptc_forward(rhs, None, y)
+        assert bool(converged)
+    trace = 1e3 * np.finfo(float).eps
+    np.testing.assert_allclose(y[2:4], trace * 1e-6 * y[0], rtol=1e-6)
+    np.testing.assert_allclose(y[4], 1.0 / uptake, rtol=1e-6)
+    assert 0.0 < float(y[6]) <= float(y[5]) < 0.01 * float(y[2])
+
+
 @pytest.mark.parametrize("ends_at, converged", [(1e-6, True), (0.0, False)])
 def test_a_root_beside_a_switch_is_judged_on_both_sides_of_it(ends_at, converged):
     """``z`` stays at 1 while ``s`` dies out, and a displacement of ``z`` grows while ``s``

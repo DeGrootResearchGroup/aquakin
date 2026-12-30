@@ -253,8 +253,9 @@ def root_growth_rate(
     on the diagonal); every coupling it has to the others is proportional to
     it, so the eigenvalues that remain are those of the states present. The
     pseudo-transient step never takes a positive state exactly to zero (it
-    cuts it by at most ``_PTC_LARGEST_FALL``), so a population that washed out of
-    a plant is left at a value such as ``1e-37`` rather than ``0``: from there
+    cuts it by at most ``_PTC_LARGEST_FALL``), and what a search returns
+    keeps a trace of a population that washed out (:func:`_keep_traces`), so one
+    is absent only where the start already had it at such a value: from ``1e-37``
     it would take hundreds of days to grow back, longer than any run.
 
     A state the solve itself drove to zero is not absent: it was present at
@@ -329,8 +330,8 @@ _PTC_RETRY = (0.1, 0.5)  # least and largest factor on dt after a rejected one
 _PTC_DT_MIN = 1e-14  # floor so a rejected dt cannot underflow to zero
 _PTC_REFINE = 2  # Newton steps taken from a converged state
 _PTC_LARGEST_FALL = 0.95  # share of its value a clamped state may lose in a step
-#: The least a clamped state falls to, as a share of its scaling floor: a thousand times
-#: the rounding error below which a population counts as absent.
+#: What the answer keeps of a population that washed out, as a share of its scaling floor:
+#: a thousand times the rounding error below which a population counts as absent.
 _PTC_TRACE = 1e3 * float(jnp.finfo(jnp.float64).eps)
 #: The pseudo-time term of a state is kept at least this many times its
 #: Jacobian diagonal where that is positive (a growing population), so the
@@ -370,22 +371,42 @@ class _PTCProblem:
     growth_cap: float
 
 
-def _moved_state(
-    y: jnp.ndarray, dy: jnp.ndarray, mask: jnp.ndarray | None, floor: float | jnp.ndarray
-) -> jnp.ndarray:
-    """``y + dy``, clamped where ``mask`` says so.
-
-    A positive clamped state falls by at most ``_PTC_LARGEST_FALL`` of its value, and not
-    below ``_PTC_TRACE`` of its ``floor`` (or its present value, where that is lower). A
-    population at exactly zero never returns, and one below the rounding error of its
-    floor counts as absent (:func:`root_growth_rate`): lowered a little in each of several
-    searches that start from the last answer, it would be lost for good.
-    """
+def _moved_state(y: jnp.ndarray, dy: jnp.ndarray, mask: jnp.ndarray | None) -> jnp.ndarray:
+    """``y + dy``, clamped where ``mask`` says so, a positive clamped state falling by at
+    most ``_PTC_LARGEST_FALL`` of its value: a population at exactly zero never returns."""
     if mask is None:
         return y + dy
     falls = mask & (y > 0.0)
-    least = jnp.maximum((1.0 - _PTC_LARGEST_FALL) * y, jnp.minimum(y, _PTC_TRACE * floor))
-    return jnp.where(falls, jnp.maximum(y + dy, least), clamp_nonneg(y + dy, mask))
+    dy = jnp.where(falls, jnp.maximum(dy, -_PTC_LARGEST_FALL * y), dy)
+    return clamp_nonneg(y + dy, mask)
+
+
+def _keep_traces(y: jnp.ndarray, y0: jnp.ndarray, problem: _PTCProblem) -> jnp.ndarray:
+    """``y`` with every washed-out population that ``y0`` held put back at a trace.
+
+    A population far below the rounding error of its scale counts as absent
+    (:func:`root_growth_rate`). Lowered a little in each of several searches that start
+    from the last answer, it would be lost for good. It is raised to ``_PTC_TRACE`` of its
+    scaling floor, or to its value in ``y0`` where that is lower, so one that is exactly
+    zero at the start stays zero.
+
+    Only a state that nothing supplies can be lost: at zero, its rate is zero. An
+    organism carried between tanks is supplied by its own trace in the others, so the
+    states are taken together: the largest set whose rates all vanish when the whole set
+    is zero. Oxygen used up along a reactor is supplied from upstream and is left as it is.
+    """
+    if problem.nonneg is None:
+        return y
+    trace = jnp.minimum(y0, _PTC_TRACE * problem.scale_floor)
+
+    def supplied(carry):
+        lost, _ = carry
+        still = lost & (problem.F(jnp.where(lost, 0.0, y)) == 0.0)
+        return still, jnp.any(still != lost)
+
+    low = problem.nonneg & (y < trace)
+    lost, _ = jax.lax.while_loop(lambda carry: carry[1], supplied, (low, jnp.any(low)))
+    return jnp.where(lost, trace, y)
 
 
 def _euler_step(carry, problem: _PTCProblem):
@@ -428,7 +449,7 @@ def _euler_step(carry, problem: _PTCProblem):
     J = problem.jac(y)
     A = jnp.diag(jnp.maximum(1.0 / dt, _PTC_GROWTH_GUARD * jnp.diagonal(J))) - J
     dy = problem.solve(A, Fy)
-    y_trial = _moved_state(y, dy, problem.nonneg, problem.scale_floor)
+    y_trial = _moved_state(y, dy, problem.nonneg)
     F_trial = problem.F(y_trial)
     size = jnp.maximum(jnp.maximum(jnp.abs(y), jnp.abs(y_trial)), problem.scale_floor)
     local = problem.solve(A, 0.5 * (F_trial - Fy)) / size
@@ -595,16 +616,22 @@ def _ptc_solve(rhs, params, y0, options: dict, *, refine: bool):
     def stable(J, y):
         return root_growth_rate(J, y, scale_floor, start=y0) <= tol
 
+    def with_traces(y, r):
+        kept = _keep_traces(y, y0, problem)
+        r_kept = scaled_resnorm(F(kept), kept, scale_floor)
+        keep = (r <= tol) & (r_kept <= tol)
+        return jnp.where(keep, kept, y), jnp.where(keep, r_kept, r)
+
     settled = stable(J, y)
     if not isinstance(jac_fn, StructuredJacobian):
         J, _ = release_held_states(J, Fy)
     newton = relative_newton_step(Fy, J, solve, y, scale_floor)
     root = (r <= tol) & (newton <= ROOT_STEP_MAX)
     if not refine:
-        return y, r, k, root & settled
+        return *with_traces(y, r), k, root & settled
     fine, F_fine, r_fine = y, Fy, r
     for _ in range(_PTC_REFINE):
-        y_next = _moved_state(fine, -solve(J, F_fine), mask, scale_floor)
+        y_next = _moved_state(fine, -solve(J, F_fine), mask)
         F_next = F(y_next)
         r_next = scaled_resnorm(F_next, y_next, scale_floor)
         better = root & (r_next < r_fine)
@@ -614,7 +641,7 @@ def _ptc_solve(rhs, params, y0, options: dict, *, refine: bool):
     settled = jax.lax.cond(settled | ~root, lambda: settled, lambda: stable(jac(fine), fine))
     converged = root & settled
     y, r = jnp.where(converged, fine, y), jnp.where(converged, r_fine, r)
-    return y, r, k, converged
+    return *with_traces(y, r), k, converged
 
 
 def solve_steady_state(
