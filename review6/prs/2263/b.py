@@ -11,7 +11,12 @@ from aquakin.integrate.steady import *
 r0=aquakin.BatchReactor(m,C); c0=m.default_concentrations(); P0=m.default_parameters(); D=np.asarray(p.solve((0.,1.),t_eval=T).state)[:,:1]
 def biof(k): 
   s=np.array([not a.startswith("X") for a in m.species]); b=aquakin.BiofilmReactor(m,C,n_layers=3,thickness=5e-4*(1+.01*k),area_per_volume=200.,diffusivity=1e-4,boundary_layer=1e-4,feed=c0,dilution_rate=2.,soluble_mask=s); return b
-R={"grad steady":lambda k:jax.grad(lambda z:p.steady_state(params=q.at[i].set(z),**K).state.sum())(v*(1+.001*k)),
+def cal(k):
+  z=mk(100.+k); return z.calibrate(D,np.array([.5,1.]),[p.parameter_names()[i]],t_span=(0.,1.),observables=[("t.out",["SS"])]).params
+def dfl(k):
+  import aquakin.integrate.dispersed_flow as df
+  r=df.DispersedFlowReactor(m,C,df.AxialGeometry(1.+.01*k,5),5.,dispersion_number=1.); return r.steady_state(c0).C if hasattr(r,"zz") else np.asarray(r.steady_state(c0).profile)
+R={"calibrate new plants":cal,"new dispersed steady":dfl,"grad steady":lambda k:jax.grad(lambda z:p.steady_state(params=q.at[i].set(z),**K).state.sum())(v*(1+.001*k)),
  "grad solve":lambda k:jax.grad(lambda z:p.solve((0.,1.),t_eval=T,params=q.at[i].set(z)).state[-1].sum())(v*(1+.001*k)),
  "vmap solve":lambda k:jax.vmap(lambda z:p.solve((0.,1.),t_eval=T,params=q.at[i].set(z)).state[-1].sum())(jnp.array([v,v*(1+.001*k)])),
  "new plants steady":lambda k:mk(100.+k).steady_state(**K),
