@@ -39,7 +39,7 @@ def test_a_dip_that_recovers_is_not_reported(simple_model):
     does not come back."""
     assert not _warned(simple_model, [[1.0, 0.0], [-5.0, 0.0], [2.0, 0.0]])
     message, = _warned(simple_model, [[1.0, 0.0], [2.0, 0.0], [-5.0, 0.0]])
-    assert "A ends at -5" in message and "B" not in message.split(". ")[0]
+    assert "where no amount can be: A of model 'simple_decay'. " in message
 
 
 def test_a_state_given_far_below_zero_is_not_reported(simple_model):
@@ -57,19 +57,19 @@ def test_a_charge_balance_may_be_negative():
     assert not _warned(asm1, low, np.ones(asm1.n_species))
     low[1, asm1.species_index["SNH"]] = -5.0
     message, = _warned(asm1, low, np.ones(asm1.n_species))
-    assert "SNH ends at -5" in message and "SALK" not in message
+    assert ": SNH of model 'asm1'. " in message
 
 
 def test_a_column_that_is_no_concentration_is_not_checked(simple_model):
     assert not _warned(simple_model, [[-5.0, 0.0]], species=[None, "B"])
-    assert "A ends at -5" in _warned(simple_model, [[-5.0, 0.0]], species=["A", "B"])[0]
+    assert _warned(simple_model, [[-5.0, 0.0]], species=["A", "B"])
 
 
 def test_of_many_places_the_deepest_is_named_once(simple_model):
     values = np.ones((2, 4, 2))
     values[1, 1, 0], values[1, 3, 0] = -5.0, -7.0
     message, = _warned(simple_model, values, np.ones((4, 2)), where=lambda k: f"cell {k}")
-    assert "A ends at -7" in message and "in cell 3" in message and "cell 1" not in message
+    assert ": A of model 'simple_decay' in cell 3. " in message
 
 
 def test_each_place_may_have_its_own_tolerance(simple_model):
@@ -103,13 +103,13 @@ def test_nothing_is_said_under_a_trace(simple_model):
 
 def test_the_message_gives_the_cause_the_model_allows(simple_model):
     """A model without the clip can run away; one with it was taken there by its
-    equations, and is not told to set what it has."""
+    equations, which is no failure of the solver."""
     import dataclasses
 
     unclipped, = _warned(simple_model, [[-5.0, 0.0]])
-    assert "clip_negative_states: true" in unclipped and "run out" not in unclipped
+    assert "run away" in unclipped and "run out" not in unclipped
     clipped, = _warned(dataclasses.replace(simple_model, clip_negative_states=True), [[-5.0, 0.0]])
-    assert "run out" in clipped and "clip_negative_states" not in clipped
+    assert "the model's own equations" in clipped and "run away" not in clipped
 
 
 def test_a_long_list_is_cut_short():
@@ -117,5 +117,13 @@ def test_a_long_list_is_cut_short():
 
     asm1 = aquakin.load_model("asm1")
     message, = _warned(asm1, -np.ones((1, asm1.n_species)), np.ones(asm1.n_species))
-    assert message.count("ends at") == 3
-    assert f"and {asm1.n_species - 4} more" in message  # all but the three and SALK
+    assert message.count("of model 'asm1'") == 3 and " and others. " in message
+
+
+def test_a_loop_of_solves_is_told_once(simple_model):
+    """Python repeats a warning whose text differs, so the text holds no value."""
+    with warnings.catch_warnings(record=True) as told:
+        warnings.simplefilter("default")
+        for low in np.linspace(-5.0, -50.0, 20):
+            warn_far_below_zero("solve", [SavedStates(simple_model, [[low, 0.0]], np.ones(2), ATOL)], RTOL)
+    assert len(told) == 1

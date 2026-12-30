@@ -82,7 +82,7 @@ def test_a_runaway_from_a_slightly_negative_state_is_reported(tmp_path, clip, at
         assert end[0] == pytest.approx(2e-6, abs=1e-6)
     else:
         assert end[0] < -1e3
-        assert len(told) == 1 and "A ends at" in str(told[0].message)
+        assert len(told) == 1 and ": A of model 'robertson'" in str(told[0].message)
         assert told[0].filename == __file__
 
 
@@ -120,7 +120,7 @@ ROUTES = {
 
 @pytest.mark.parametrize("route", ROUTES.values(), ids=ROUTES)
 def test_every_reactor_route_warns(greedy, route):
-    with pytest.warns(NegativeStateWarning, match="A ends at"):
+    with pytest.warns(NegativeStateWarning, match="ends far below zero.*: A of model 'greedy'"):
         route(greedy)
 
 
@@ -145,8 +145,22 @@ PLANT_ROUTES = {
 
 @pytest.mark.parametrize("route", PLANT_ROUTES.values(), ids=PLANT_ROUTES)
 def test_every_plant_route_warns(tank, route):
-    with pytest.warns(NegativeStateWarning, match="A ends at .* in unit 'tank'"):
+    with pytest.warns(NegativeStateWarning, match="ends far below zero.*: A of model 'greedy' in unit 'tank'"):
         route(tank, _C0)
+
+
+def test_a_fit_and_a_sweep_do_not_repeat_it(greedy):
+    """A fit solves inside a trace, unchecked but for its own solves outside it; a sweep
+    in user code is told once for its line."""
+    reactor = BatchReactor(greedy, _HERE)
+    t = np.array([1.0, 2.0, 3.0])
+    observed = np.asarray(reactor.solve(_C0, _SPAN, jnp.asarray(t)).C)[:, :1]
+    with warnings.catch_warnings(record=True) as told:
+        warnings.simplefilter("default")
+        aquakin.calibrate(reactor, _C0, 0.8 * observed, t, ["use.k"], observed_species=["A"])
+        for k in (1.0, 1.1, 1.2, 1.3):
+            reactor.solve(_C0, _SPAN, params=jnp.array([k]))
+    assert sum(w.category is NegativeStateWarning for w in told) <= 2
 
 
 def test_a_gradient_is_taken_without_the_check(greedy):

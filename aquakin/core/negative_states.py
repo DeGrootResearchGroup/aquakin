@@ -73,7 +73,6 @@ class _Deep(NamedTuple):
     """One species that ended far below zero, at the place it did so by most tolerances."""
 
     depth: float
-    end: float
     species: str
     where: str
     model: CompiledModel
@@ -104,7 +103,7 @@ def _deep_states(group: SavedStates, rtol: float) -> list[_Deep]:
         name = (group.species or group.model.species)[i]
         if name is not None and name not in signed:
             k = int(depth[:, i].argmax())
-            found.append(_Deep(depth[k, i], end[k, i], name, group.where(k), group.model))
+            found.append(_Deep(depth[k, i], name, group.where(k), group.model))
     return found
 
 
@@ -132,7 +131,7 @@ def warn_far_below_zero(what: str, groups: Iterable[SavedStates], rtol: float) -
                 worst[key] = deep
     if worst:
         warnings.warn(
-            _message(what, sorted(worst.values(), key=lambda d: -d.depth)),
+            _message(what, list(worst.values())),
             NegativeStateWarning,
             stacklevel=2,
             skip_file_prefixes=USER_CALL_SKIP,
@@ -140,28 +139,29 @@ def warn_far_below_zero(what: str, groups: Iterable[SavedStates], rtol: float) -
 
 
 def _message(what: str, found: Sequence[_Deep]) -> str:
-    """The warning's text: the species, and what can take them there."""
-    named = []
-    for d in found[:_NAMED]:
-        unit = d.model.species_units.get(d.species, "")
-        amount = f"{d.end:.4g}" + (f" {unit}" if unit not in ("", "-") else "")
-        named.append(f"{d.species} ends at {amount}" + (f" in {d.where}" if d.where else ""))
-    more = len(found) - len(named)
-    text = f"The {what} ends far below zero, where no amount can be: {'; '.join(named)}"
-    text += f"; and {more} more. " if more else ". "
-    text += "Do not use this result. "
-    unclipped = sorted({d.model.name for d in found if not d.model.clip_negative_states})
-    if unclipped:
+    """The warning's text: the species, and what can take them there.
+
+    It gives no value, so that Python's default filter, which repeats a warning whose
+    text differs, shows a loop of solves one warning and not one for each.
+    """
+    named = ", ".join(
+        f"{d.species} of model '{d.model.name}'" + (f" in {d.where}" if d.where else "")
+        for d in found[:_NAMED]
+    )
+    text = f"The {what} ends far below zero, where no amount can be: {named}"
+    text += " and others. " if len(found) > _NAMED else ". "
+    if any(not d.model.clip_negative_states for d in found):
         text += (
-            f"The rates of {', '.join(map(repr, unclipped))} read a negative state as it is, and "
-            "can run away from one just below zero: add `clip_negative_states: true` to the "
-            "model file, or give a tighter atol. "
+            "A model without `clip_negative_states: true` reads a negative state as it is, and its "
+            "rates can run away from one just below zero: set it in the model file, or give a "
+            "tighter atol, and do not use this result. "
         )
     if any(d.model.clip_negative_states for d in found):
         text += (
-            "The rates read a negative state as zero, so the equations go there themselves: a "
-            "process keeps using a species that has run out, because its rate has no term that "
-            "stops it, or the start or the feed gives a total less than its parts. "
+            "With `clip_negative_states: true` the solver is hardly the cause: the model's own "
+            "equations go there. A process keeps using a species that has run out, because its "
+            "rate has no term that stops it (so a run that ends in the first hours of a start-up "
+            "can catch a dip), or the start or the feed gives a total less than its parts. "
         )
     return text + (
         "If the species may rightly be negative, silence this warning "
