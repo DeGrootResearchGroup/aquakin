@@ -256,9 +256,19 @@ then too narrow, without a warning. Where you suspect it:
   it.
 
 If the profile then lies lower at any point, the first run had missed a solution: use
-the new one. Such a profile can have two dips below the threshold. `prof.ci` is only the
-one around the lowest point, so look at `prof.delta_loss` against `prof.delta` for the
-other values that fit.
+the new one.
+
+**Two separate ranges.** Such a profile can be below the threshold in two parts of the
+grid, with higher values in between. `prof.ci` is the part around the lowest point, and
+a warning names the values in the other. Both fit the data: report both, reading them
+from `prof.delta_loss` and `prof.delta`. If the two parts fit about equally well, another
+grid can put the lowest point, and so `prof.ci`, in the other. The warning sees only the
+grid you gave, so a range outside it, or between two of its points, goes unnoticed.
+
+**An interval cut short.** A fit that did not finish (`prof.fits[i].converged` is
+`False`) is too high, and can end the interval too early. Where the profile is below the
+threshold again beyond such fits, a warning names them: run the profile again with a
+higher `OptimizerConfig(max_iter=...)`.
 
 Pass the same `priors` and `free_ic` as to the fit. A prior on the profiled quantity
 counts at each grid value, as the priors on the others do, so the profile is that of

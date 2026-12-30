@@ -379,12 +379,12 @@ its result is **not differentiable**. It honours only `rtol`, `atol` and
 `IntegratorConfig(max_steps=...)`; any other `IntegratorConfig` setting raises
 rather than being ignored, and it cannot be combined with `events=`.
 
-The ordinary solve takes the settings of
-[Choosing the integrator](reactors.md#choosing-the-integrator). The sparse
-Jacobian (`colored_jacobian`; `plant.colored_jacobian_decision()` reports whether
-a plant uses it) pays on plants of many states, and `reuse_jacobian=True` shortens
-a long run by a tenth to a half at the default tolerances. How a gradient flows through a plant solve is set by `diff=`, described in
-[Differentiation options](sensitivity_and_calibration.md#differentiation-options).
+The ordinary solve takes the integrator settings of
+[Choosing the integrator](reactors.md#choosing-the-integrator), such as the sparse
+Jacobian (`colored_jacobian`; `plant.colored_jacobian_decision()` reports whether a plant uses
+it) and `reuse_jacobian=True`, which shortens a long run. How a gradient flows
+through a solve is set by `diff=` ([Differentiation options](sensitivity_and_calibration.md#differentiation-options)).
+For many runs of one plant, see [Many solves of one plant](many_plant_solves.md).
 
 ## Reading a plant solution
 
