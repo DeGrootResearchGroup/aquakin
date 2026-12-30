@@ -331,6 +331,16 @@ def nitrogen_contents(kind: str, source: tuple, target: tuple) -> _NitrogenConte
     return _NitrogenReader(asm[0], adm[0], kind)(asm[1], adm[1])
 
 
+def _drawn(wanted, available):
+    """``min(wanted, available)``: how much of one pool another draws.
+
+    Where both are exactly 0 its derivative by either is 0, the one from above: more
+    of the one draws nothing while the other is 0. ``jnp.minimum`` alone gives half
+    of each there.
+    """
+    return jnp.where((wanted == 0.0) & (available == 0.0), 0.0, jnp.minimum(wanted, available))
+
+
 @dataclass
 class ASM1toADM1:
     """ASM1 -> ADM1 interface (``asm2adm``).
@@ -437,17 +447,17 @@ class ASM1toADM1:
         SO, SNO, SS, XS = c["SO"], c["SNO"], c["SS"], c["XS"]
         XBH, XBA, SNH = c["XB_H"], c["XB_A"], c["SNH"]
         demand = SO + self.CODequiv * SNO
-        taken = jnp.minimum(demand, SS)
+        taken = _drawn(demand, SS)
         ut_SS = SS - taken
         demand = demand - taken
-        taken = jnp.minimum(demand, XS)
+        taken = _drawn(demand, XS)
         ut_XS = XS - taken
         demand = demand - taken
-        taken = jnp.minimum(demand, XBH)
+        taken = _drawn(demand, XBH)
         ut_XBH = XBH - taken
         n_released = taken * fnbac
         demand = demand - taken
-        taken = jnp.minimum(demand, XBA)
+        taken = _drawn(demand, XBA)
         ut_XBA = XBA - taken
         n_released = n_released + taken * fnbac
         demand = demand - taken
@@ -494,10 +504,10 @@ class ASM1toADM1:
         nitrogen contents.
         """
         fnaa, frlixs = n.protein, self.frlixs
-        saa = jnp.minimum(ut_SS, ut_SND / fnaa)
+        saa = _drawn(ut_SS, ut_SND / fnaa)
         ut_SS = ut_SS - saa
         ut_SND = ut_SND - saa * fnaa
-        xpr1 = jnp.minimum(ut_XS, ut_XND / fnaa)
+        xpr1 = _drawn(ut_XS, ut_XND / fnaa)
         rem = ut_XS - xpr1
         xli1 = frlixs * rem
         xch1 = (1.0 - frlixs) * rem
@@ -523,11 +533,20 @@ class ASM1toADM1:
         xpr2_base = biomass_bioN / fnaa
         remCOD0 = biomass - biomass_nobio - xpr2_base
         condA = xpr2_base <= (biomass - biomass_nobio)
+        # With no biomass both sides are 0 and either branch gives 0: take the one its
+        # nitrogen content leads to, so the derivative by the first of it is right.
+        shorted = (fnbac - (1.0 - frxs_adm) * fxni) / fnaa <= frxs_adm
+        condA = jnp.where(biomass == 0.0, shorted, condA)
         # Branch A: draw extra protein-N from leftover XND.
         condB = (ut_XND / fnaa) > remCOD0
         xpr2_A = xpr2_base + jnp.where(condB, remCOD0, ut_XND / fnaa)
         remCOD_A = jnp.where(condB, 0.0, remCOD0 - ut_XND / fnaa)
         utXND_A = jnp.where(condB, ut_XND - remCOD0 * fnaa, 0.0)
+        # Neither COD nor XND left: more of the one draws nothing from the other.
+        neither = (remCOD0 == 0.0) & (ut_XND == 0.0)
+        xpr2_A = jnp.where(neither, xpr2_base, xpr2_A)
+        remCOD_A = jnp.where(neither, remCOD0, remCOD_A)
+        utXND_A = jnp.where(neither, ut_XND, utXND_A)
         xli2_A = frlibac * remCOD_A
         xch2_A = (1.0 - frlibac) * remCOD_A
         # Branch not-A: all biomass COD is protein; surplus N back to XND.
@@ -551,15 +570,15 @@ class ASM1toADM1:
         fsni, fsni_adm = self.fsni, n.adm_inert
         inertS = SI * (fsni / fsni_adm)
         ut_SI = SI - SI * (fsni / fsni_adm)
-        taken = jnp.minimum(ut_SI, ut_SND / fsni_adm)
+        taken = _drawn(ut_SI, ut_SND / fsni_adm)
         inertS = inertS + taken
         ut_SI = ut_SI - taken
         ut_SND = ut_SND - taken * fsni_adm
-        taken = jnp.minimum(ut_SI, ut_XND / fsni_adm)
+        taken = _drawn(ut_SI, ut_XND / fsni_adm)
         inertS = inertS + taken
         ut_SI = ut_SI - taken
         ut_XND = ut_XND - taken * fsni_adm
-        taken = jnp.minimum(ut_SI, ut_SNH / fsni_adm)
+        taken = _drawn(ut_SI, ut_SNH / fsni_adm)
         inertS = inertS + taken
         ut_SI = ut_SI - taken
         ut_SNH = ut_SNH - taken * fsni_adm

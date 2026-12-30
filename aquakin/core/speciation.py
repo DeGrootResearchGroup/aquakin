@@ -26,6 +26,7 @@ import jax.numpy as jnp
 from jax.typing import ArrayLike
 
 from aquakin.core.hints import did_you_mean
+from aquakin.core.kernels import at_least
 from aquakin.core.ph_solver import solve_ph
 from aquakin.core.temperature import to_kelvin
 
@@ -178,11 +179,11 @@ def build_ph_derived_fn(
             (f"tot_{key}" for key in VALID_TOTAL_KEYS), 0.0
         )
         for solver_kw, idx, mm in total_terms:
-            kwargs[solver_kw] = jnp.maximum(C[idx], 0.0) / mm
+            kwargs[solver_kw] = at_least(C[idx], 0.0) / mm
 
         strong_anion_eq = jnp.asarray(0.0)
         for idx, mm, charge in strong_terms:
-            strong_anion_eq = strong_anion_eq + charge * jnp.maximum(C[idx], 0.0) / mm
+            strong_anion_eq = strong_anion_eq + charge * at_least(C[idx], 0.0) / mm
 
         if z_condition is not None:
             z_offset = condition_arrays[z_condition][loc_idx]
@@ -190,7 +191,7 @@ def build_ph_derived_fn(
             z_offset = jnp.asarray(z_literal)
         z_cation_eq = z_offset
         for idx, mm, charge in cation_terms:
-            z_cation_eq = z_cation_eq + charge * jnp.maximum(C[idx], 0.0) / mm
+            z_cation_eq = z_cation_eq + charge * at_least(C[idx], 0.0) / mm
 
         extra: dict[str, Any] = {}
         if activity_model != "none" or ic_field is not None:
@@ -203,9 +204,9 @@ def build_ph_derived_fn(
             # mis-weighted in the lump, once in its own z^2 term below).
             I_strong = 0.5 * jnp.abs(z_offset)
             for idx, mm, charge in strong_terms:
-                I_strong = I_strong + 0.5 * charge * charge * jnp.maximum(C[idx], 0.0) / mm
+                I_strong = I_strong + 0.5 * charge * charge * at_least(C[idx], 0.0) / mm
             for idx, mm, charge in cation_terms:
-                I_strong = I_strong + 0.5 * charge * charge * jnp.maximum(C[idx], 0.0) / mm
+                I_strong = I_strong + 0.5 * charge * charge * at_least(C[idx], 0.0) / mm
             # Needed for the activity coefficients and for the exported ionic
             # strength (also reported without an activity model).
             extra = dict(activity_model=activity_model, ionic_strength_strong=I_strong)
