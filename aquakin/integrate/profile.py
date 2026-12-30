@@ -114,7 +114,8 @@ class ProfileResult:
         a side means the profile never crosses the threshold there (the bound is
         open / the parameter is not identified on that side). It covers one
         region: where the profile is below ``delta`` in another part of the grid
-        too, a warning names the values there.
+        too, a warning names the values there. Another names the fits that did not
+        finish where they cut the region short.
     fits : list[CalibrationResult | None]
         The re-optimised fit at each grid point, for extracting RMSEs or the
         re-optimised parameters. ``None`` where the inner fit failed. The
@@ -984,18 +985,20 @@ def _warn_coarse_grid(profiled: str, grid: np.ndarray, delta_loss, delta: float,
     )
 
 
-def _other_regions(grid, delta_loss, delta: float, ci, fits) -> list[tuple[float, float]]:
-    """The ranges of grid values outside ``ci`` that lie below the threshold too, each
-    as its first and last grid value.
+def _beyond_interval(grid, delta_loss, delta: float, ci, fits):
+    """What the profile holds below the threshold outside ``ci``: the ranges of another
+    region, each as its first and last grid value, and the grid values of the unfinished
+    fits that cut the interval's own region.
 
-    An unfinished fit is too high, so one of them inside the interval cuts it in two.
-    Values count as another region only past a point above the threshold whose fit
-    converged."""
+    An unfinished fit is too high, so one of them inside a region cuts it in two. Values
+    count as another region only past a point above the threshold whose fit converged;
+    those before one belong to the interval's region."""
     if ci == (None, None):
-        return []
+        return [], []
     level = _level(grid, delta_loss, delta)
     below, above = delta_loss < level, delta_loss >= level  # a failed fit (NaN) is neither
     apart = np.zeros(len(grid), dtype=bool)
+    cuts = np.zeros(len(grid), dtype=bool)
     sides = []
     if ci[0] is not None:
         sides.append(np.flatnonzero(grid < ci[0])[::-1])
@@ -1003,28 +1006,43 @@ def _other_regions(grid, delta_loss, delta: float, ci, fits) -> list[tuple[float
         sides.append(np.flatnonzero(grid > ci[1]))
     for outward in sides:
         for n, i in enumerate(outward):
-            apart[i] = below[i] and any(above[j] and fits[j].converged for j in outward[:n])
+            if below[i]:
+                between = [j for j in outward[:n] if above[j]]
+                apart[i] = any(fits[j].converged for j in between)
+                if not apart[i]:
+                    cuts[between] = True
     edges = np.flatnonzero(np.diff(np.concatenate([[False], apart, [False]]).astype(int)))
-    return [
+    regions = [
         (float(grid[i]), float(grid[j - 1])) for i, j in zip(edges[::2], edges[1::2], strict=True)
     ]
+    return regions, [float(value) for value in grid[cuts]]
 
 
-def _warn_other_regions(profiled: str, grid, delta_loss, delta: float, ci, fits) -> None:
+def _warn_beyond_interval(profiled: str, grid, delta_loss, delta: float, ci, fits) -> None:
     """Warn when values outside the interval fit the data as well by the same test
-    (:func:`_other_regions`): the interval is the one region around the lowest point."""
-    regions = _other_regions(grid, delta_loss, delta, ci, fits)
-    if not regions:
-        return
-    values = " and ".join(f"{a:.6g}" if a == b else f"{a:.6g} to {b:.6g}" for a, b in regions)
-    warnings.warn(
-        f"The interval of {profiled}, {ci}, leaves out other values that also fit: the profile "
-        f"is below the threshold at the grid values {values} too, with higher values in "
-        "between. The interval covers only the region around the lowest point, and another "
-        "grid can put that point in another region. See delta_loss.",
-        RuntimeWarning,
-        skip_file_prefixes=USER_CALL_SKIP,
-    )
+    (:func:`_beyond_interval`): in another region than the one around the lowest point,
+    or in the same one, cut short by fits that did not finish."""
+    regions, cuts = _beyond_interval(grid, delta_loss, delta, ci, fits)
+    if regions:
+        values = " and ".join(f"{a:.6g}" if a == b else f"{a:.6g} to {b:.6g}" for a, b in regions)
+        warnings.warn(
+            f"The interval of {profiled}, {ci}, leaves out other values that also fit: the "
+            f"profile is below the threshold at the grid values {values} too, with higher "
+            "values in between. The interval covers only the region around the lowest point, "
+            "and another grid can put that point in another region. See delta_loss.",
+            RuntimeWarning,
+            skip_file_prefixes=USER_CALL_SKIP,
+        )
+    if cuts:
+        values = ", ".join(f"{value:.6g}" for value in cuts)
+        warnings.warn(
+            f"The interval of {profiled}, {ci}, may be too narrow: it ends at fits that did not "
+            f"finish, at the grid values {values}, and the profile is below the threshold again "
+            "beyond them. An unfinished fit is too high. Run the profile again with a higher "
+            "OptimizerConfig(max_iter=...).",
+            RuntimeWarning,
+            skip_file_prefixes=USER_CALL_SKIP,
+        )
 
 
 def _profile_result(
@@ -1051,7 +1069,7 @@ def _profile_result(
     mle = float(grid[int(np.nanargmin(loss))])
     ci = _interp_ci(grid, delta_loss, delta)
     _warn_coarse_grid(profiled, grid, delta_loss, delta, ci)
-    _warn_other_regions(profiled, grid, delta_loss, delta, ci, fits)
+    _warn_beyond_interval(profiled, grid, delta_loss, delta, ci, fits)
     return ProfileResult(
         profiled=profiled,
         grid=grid,

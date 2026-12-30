@@ -263,9 +263,12 @@ grid, with higher values in between. `prof.ci` is the part around the lowest poi
 a warning names the values in the other. Both fit the data: report both, reading them
 from `prof.delta_loss` and `prof.delta`. If the two parts fit about equally well, another
 grid can put the lowest point, and so `prof.ci`, in the other. The warning sees only the
-grid you gave, so a range outside it, or between two of its points, goes unnoticed. It
-also ignores a rise made only of fits that did not finish (`prof.fits[i].converged`),
-since such a fit is too high and can cut one range in two: raise `max_iter` there.
+grid you gave, so a range outside it, or between two of its points, goes unnoticed.
+
+**An interval cut short.** A fit that did not finish (`prof.fits[i].converged` is
+`False`) is too high, and can end the interval too early. Where the profile is below the
+threshold again beyond such fits, a warning names them: run the profile again with a
+higher `OptimizerConfig(max_iter=...)`.
 
 Pass the same `priors` and `free_ic` as to the fit. A prior on the profiled quantity
 counts at each grid value, as the priors on the others do, so the profile is that of

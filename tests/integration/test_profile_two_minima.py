@@ -6,6 +6,7 @@ profile of the initial pool ``S`` is the lower of the two at each value; its
 reference is the closed form, fitted by SciPy from starts on both sides.
 """
 
+import re
 import warnings
 from types import SimpleNamespace
 
@@ -16,7 +17,7 @@ from scipy.optimize import least_squares
 
 import aquakin
 from aquakin import FreeICConfig, OptimizerConfig
-from aquakin.integrate.profile import SweepConfig, _interp_ci, _other_regions
+from aquakin.integrate.profile import SweepConfig, _beyond_interval, _interp_ci
 
 MODEL = """
 model: {name: pools, version: "1.0", description: "Two pools form one measured product."}
@@ -92,7 +93,7 @@ def _fits(converged):
     return [SimpleNamespace(converged=bool(c)) for c in converged]
 
 
-def _regions(rise, converged=None, grid=None):
+def _beyond(rise, converged=None, grid=None):
     rise = np.array(rise, dtype=float)
     grid = np.arange(1.0, len(rise) + 1.0) if grid is None else grid
     fits = _fits(np.ones(len(rise)) if converged is None else converged)
@@ -100,47 +101,56 @@ def _regions(rise, converged=None, grid=None):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # a failed fit's own warning is not under test
         ci = _interp_ci(grid, rise, 1.92)
-    return ci, _other_regions(grid, rise, 1.92, ci, fits)
+    return ci, *_beyond_interval(grid, rise, 1.92, ci, fits)
 
 
 @pytest.mark.parametrize("flip", [False, True])
 def test_the_regions_outside_the_interval_are_found_on_either_side(flip):
     rise = [1.0, 0.1, 4.0, 5.0, 1.0, 0.0, 1.0, 5.0, 1.5, 6.0]
-    ci, regions = _regions(rise[::-1] if flip else rise)
+    ci, regions, cuts = _beyond(rise[::-1] if flip else rise)
+    assert cuts == []
     assert ci[0] is not None and ci[1] is not None
     assert regions == ([(2.0, 2.0), (9.0, 10.0)] if flip else [(1.0, 2.0), (9.0, 9.0)])
 
 
 def test_one_region_has_no_others():
-    assert _regions([5.0, 2.0, 0.5, 0.0, 0.5, 2.0, 5.0])[1] == []
-    assert _regions([1.0, 0.5, 0.0, 0.5, 1.0]) == ((None, None), [])
+    assert _beyond([5.0, 2.0, 0.5, 0.0, 0.5, 2.0, 5.0])[1:] == ([], [])
+    assert _beyond([1.0, 0.5, 0.0, 0.5, 1.0]) == ((None, None), [], [])
 
 
 def test_the_regions_are_measured_from_the_minimum_between_the_grid_points():
     """The vertex of the lowest cell lies 0.125 below the grid, so a point 1.85 above the
     lowest grid point is over the threshold and is no region of its own."""
-    ci, regions = _regions([1.85, 6.0, 1.0, 0.0, 0.0, 1.0, 6.0])
+    ci, regions, _ = _beyond([1.85, 6.0, 1.0, 0.0, 0.0, 1.0, 6.0])
     assert ci[0] is not None
     assert regions == []
 
 
-def test_an_unfinished_fit_does_not_make_a_second_region():
+@pytest.mark.parametrize("flip", [False, True])
+def test_an_unfinished_fit_cuts_a_region_and_does_not_make_a_second(flip):
     """A fit that stopped early is too high, and can cut one region in two; the same
     rise from a fit that converged is a real one."""
-    rise = [5.0, 1.0, 0.0, 0.5, 4.0, 1.0, 5.0]
-    unfinished = [True, True, True, True, False, True, True]
-    assert _regions(rise, unfinished)[1] == []
-    assert _regions(rise)[1] == [(6.0, 6.0)]
+    way = -1 if flip else 1
+    grid = np.arange(1.0, 9.0)[::way]
+    rise = [5.0, 1.0, 0.0, 0.5, 4.0, 1.0, 5.0, 5.0]
+    unfinished = [True, True, True, True, False, True, True, True]
+    assert _beyond(rise[::way], unfinished[::way])[1:] == ([], [grid[4]])
+    assert _beyond(rise[::way])[1:] == ([(grid[5], grid[5])], [])
     # A converged rise further out separates what lies past it.
-    assert _regions([*rise, 1.0], [*unfinished, True])[1] == [(8.0, 8.0)]
+    assert _beyond([*rise[:7], 1.0][::way], unfinished[::way])[1:] == (
+        [(grid[7], grid[7])],
+        [grid[4]],
+    )
+    # An unfinished fit with nothing below the threshold beyond it cuts nothing.
+    assert _beyond(rise[::way], [*unfinished[:7], False][::way])[1:] == ([], [grid[4]])
 
 
 def test_a_failed_fit_does_not_make_a_second_region():
     """A gap hides whether the profile rises there: that side of the interval is open."""
-    ci, regions = _regions([5.0, 1.0, 0.0, np.nan, 5.0, 1.0])
-    assert ci[1] is None and regions == []
+    ci, regions, cuts = _beyond([5.0, 1.0, 0.0, np.nan, 5.0, 1.0])
+    assert ci[1] is None and regions == cuts == []
     # Past a bound, a gap leaves what the converged rise before it decided.
-    assert _regions([5.0, 1.0, 0.0, 1.0, 5.0, np.nan, 1.0])[1] == [(7.0, 7.0)]
+    assert _beyond([5.0, 1.0, 0.0, 1.0, 5.0, np.nan, 1.0])[1] == [(7.0, 7.0)]
 
 
 def _lowest_at_rate(ks):
@@ -184,3 +194,33 @@ def test_a_profile_with_two_ranges_warns_once_and_names_the_other(reactor, grid,
         pytest.approx(0.40, abs=0.01) if covers == "fast" else 0.0,
         pytest.approx(1.91 if covers == "fast" else 0.18, abs=0.02),
     )
+
+
+def test_a_profile_cut_short_by_unfinished_fits_names_them(reactor):
+    """Fits stopped after a few iterations leave a rise inside the one region of a
+    profile. The warning names them, and following it gives the whole interval."""
+    grid = np.geomspace(0.3, 3.0, 25)
+
+    def profile(max_iter):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            prof = aquakin.profile_likelihood(
+                reactor, jnp.array([0.5, 0.5, 0.0]), jnp.array(OBS), T_OBS, ["one.kS", "two.kX"],
+                grid=grid, profile_param="one.kS",
+                free_ic=FreeICConfig(["S", "X"], bounds=(0.01, 10.0)),
+                observed_species=["P"], loss="nll", sigma=SIGMA, priors=None,
+                optimizer=OptimizerConfig(max_iter=max_iter), sweep=SweepConfig(polish=False),
+            )  # fmt: skip
+        return prof, [w for w in caught if "too narrow" in str(w.message)]
+
+    whole, quiet = profile(500)
+    cut, said = profile(4)
+    assert not quiet and len(said) == 1
+    assert said[0].category is RuntimeWarning and said[0].filename == __file__
+    named = re.search(r"grid values (.*), and the", str(said[0].message)).group(1)
+    points = [int(np.argmin(np.abs(grid - float(value)))) for value in named.split(", ")]
+    assert points and not any(cut.fits[i].converged for i in points)
+    assert all(cut.delta_loss[i] > 1.92 for i in points)
+    assert all(whole.delta_loss[i] < 1.92 for i in points)
+    assert "max_iter" in str(said[0].message)
+    assert (cut.ci[1] or 9.0) - (cut.ci[0] or 0.0) < (whole.ci[1] or 9.0) - (whole.ci[0] or 0.0)
