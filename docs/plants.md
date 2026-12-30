@@ -236,7 +236,7 @@ grow on); and `use_takacs=False` swaps its ten-layer `TakacsClarifier` for the
 
 `run_to_steady_state()` integrates forward in time until the plant settles.
 For design sweeps you can instead find the steady state **algebraically**, by
-pseudo-transient continuation (PTC: a damped Newton iteration on `dy/dt = 0`).
+pseudo-transient continuation (PTC: coarse steps in time that become Newton steps).
 It is typically several times faster, and it is **differentiable**: `jax.grad`
 of a loss on the steady state flows to the plant parameters.
 
@@ -262,12 +262,12 @@ options for the forward run go in `fallback_kwargs`.
 Both methods report and stop on `residual`, the scaled residual
 `max_i |dy_i/dt| / max(|y_i|, scale_floor)`, with the same default `tol`.
 
-**`steady_state()` can find another steady state than the one the plant would
-reach**, with `converged` `True`, since it is a true one. If an organism `y0` held is lost, it
-runs the plant forward to check (seconds to minutes) and gives a `WashedOutWarning` unless
-that run loses it too; `check_washout=False` skips this. Not checked, so compare with a long
-solve: a model without a `populations:` block, an organism the feed keeps above 1/1000 of
-`y0`, any other wrong state, calls under `jit` or `grad`, and `steady_state` of a reactor.
+**`steady_state()` follows the plant's path from `y0`, but coarsely.** Of several steady
+states, it can still find one the plant would not reach, with `converged` `True`. If an
+organism `y0` held is lost, it runs the plant forward to check (seconds to minutes) and warns
+(`WashedOutWarning`) unless that run loses it too; `check_washout=False` skips this. Not checked:
+a model without a `populations:` block, an organism the feed keeps above 1/1000 of `y0`, any other
+wrong state, calls under `jit` or `grad`, and `steady_state` of a reactor. A long solve settles it.
 
 `criterion="norm"` (the norm of `dy/dt`) stops sooner, but not at steady
 state: on BSM1, at day 36 with effluent SNH 1.82 g N/m³ rather than 1.73.
