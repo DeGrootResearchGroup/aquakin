@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 import aquakin
-from aquakin.integrate import _common, trace_release
+from aquakin.integrate import _cache, _common, trace_release
 from tests.conftest import FIXTURES
 
 # ----- load_model caching -----------------------------------------------
@@ -57,6 +57,35 @@ def test_fresh_reactors_share_one_compiled_solver(simple_model):
     s2 = _batch(net).solve(C0, (0.0, 1.0), t_eval, params=p)  # fresh reactor, same key
     assert len(_common._SOLVER_CACHE) == n_after_first  # reused, no new compile
     assert np.allclose(np.asarray(s1.C), np.asarray(s2.C))
+
+
+def test_a_loop_over_reactor_settings_keeps_at_most_solver_limit_programs(
+    simple_model, monkeypatch, xla_compiles
+):
+    """Each tolerance compiles its own solve; without a limit such a loop runs the
+    process out of memory maps. The most recently used are kept, so a reactor in
+    use beside the loop does not compile again."""
+    monkeypatch.setattr(_cache, "_SOLVER_CACHE", {})
+    monkeypatch.setattr(_cache, "SOLVER_LIMIT", 2)
+    monkeypatch.setattr(trace_release, "_added", 0)
+    C0 = simple_model.default_concentrations()
+
+    def solve(rtol):
+        settings = aquakin.SolverSettings(rtol=rtol)
+        reactor = aquakin.BatchReactor(
+            simple_model, conditions=aquakin.SpatialConditions.uniform(1, T=293.15), settings=settings
+        )
+        return reactor.solve(C0, (0.0, 1.0)).C
+
+    in_use = solve(1e-6)
+    for rtol in (1e-7, 1e-8, 1e-9):
+        solve(rtol)
+        xla_compiles.clear()
+        np.testing.assert_array_equal(solve(1e-6), in_use)
+        assert xla_compiles == []
+        assert len(_cache._SOLVER_CACHE) <= 2
+
+    assert trace_release._added == 4  # one program each, however often it is used
 
 
 def test_a_solve_over_a_new_time_span_compiles_nothing(simple_model, xla_compiles):
