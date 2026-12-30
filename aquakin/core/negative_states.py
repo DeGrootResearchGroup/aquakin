@@ -30,6 +30,11 @@ if TYPE_CHECKING:
 #: zero ended at most 1 below; one that ran away, at least 9,998.
 FAR_BELOW_ZERO = 100.0
 
+#: The amount below zero that is too small to report, over the largest concentration in
+#: the same place or the model's defaults. A species that starts at zero has a tolerance
+#: near round-off, so a residue of any step can be hundreds of them.
+NEGLIGIBLE = 1e-6
+
 #: The most states a message names.
 _NAMED = 3
 
@@ -89,13 +94,13 @@ def _deep_states(group: SavedStates, rtol: float) -> list[_Deep]:
     if not (end < 0.0).any():
         return []
     size = np.maximum(np.abs(values).max(axis=0), np.abs(start))
-    # With atol = 0 a state at round-off of the others would have next to no tolerance.
-    round_off = np.finfo(float).eps * size.max(axis=-1, keepdims=True)
+    reference = np.abs(np.asarray(group.model.default_concentrations())).max(initial=0.0)
+    negligible = NEGLIGIBLE * np.maximum(size.max(axis=-1, keepdims=True), reference)
     atol = np.asarray(group.atol, dtype=float)
     atol = atol if atol.ndim == 0 else atol.reshape(-1, values.shape[-1])
-    tolerance = atol + rtol * size + round_off
+    tolerance = np.maximum(atol + rtol * size, np.finfo(float).tiny)
     # A state that starts far below zero was given so, or is of a kind that may be.
-    limit = -FAR_BELOW_ZERO * tolerance
+    limit = -np.maximum(FAR_BELOW_ZERO * tolerance, negligible)
     depth = np.where((end < limit) & (start >= limit), -end / tolerance, 0.0)
     signed = charge_only_species(group.model)
     found = []

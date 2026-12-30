@@ -24,8 +24,10 @@ from aquakin import (
     SpatialConditions,
     Track,
 )
-from aquakin.plant import CSTRUnit, InfluentSeries, Plant
+from aquakin.plant import CSTRUnit, HydraulicDelayUnit, InfluentSeries, Plant
+from aquakin.plant.mixer import SetpointSplitter
 from tests import golden_numbers
+from tests.helpers import constant_feed
 
 _ROBERTSON = """
 model: {name: robertson, version: "1.0", description: "Robertson's problem."}
@@ -161,6 +163,20 @@ def test_a_fit_and_a_sweep_do_not_repeat_it(greedy):
         for k in (1.0, 1.1, 1.2, 1.3):
             reactor.solve(_C0, _SPAN, params=jnp.array([k]))
     assert sum(w.category is NegativeStateWarning for w in told) <= 2
+
+
+def test_a_delays_loads_are_not_judged(simple_model):
+    """Its states are loads. One that ends as its first water arrives holds -8e-10 of
+    them, 750 of its tolerances."""
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(SetpointSplitter("pump", simple_model, {"on": "100*step(t-5)"}, remainder_port="rest"))
+    plant.add_unit(HydraulicDelayUnit("delay", simple_model, tau=0.5))
+    plant.add_influent("feed", constant_feed(simple_model, Q=1000.0, C=(100.0, 2.0)), to="pump")
+    plant.connect("pump.on", "delay")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", NegativeStateWarning)
+        end = plant.solve((0.0, 5.0), jnp.array([0.0, 5.0])).state[-1]
+    assert float(end.min()) < 0.0
 
 
 def test_a_gradient_is_taken_without_the_check(greedy):

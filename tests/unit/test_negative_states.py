@@ -80,9 +80,14 @@ def test_each_place_may_have_its_own_tolerance(simple_model):
     assert "in cell 0" in message
 
 
-def test_round_off_is_not_far_below_zero_without_an_atol(simple_model):
-    """With ``atol = 0`` a state that is all round-off would have next to no tolerance."""
-    assert not _warned(simple_model, [[1.0, 0.0], [1.0, -1e-17]], atol=0.0)
+@pytest.mark.parametrize("low, warns", [(-9e-7, False), (-1.1e-6, True)])
+@pytest.mark.parametrize("beside", ["another state", "the model's defaults"])
+def test_a_negligible_amount_is_not_far_below_zero(simple_model, low, warns, beside):
+    """A species that starts at zero has a tolerance near round-off, so what one step
+    leaves is hundreds of them: it is nothing beside the largest concentration (1)."""
+    others = 1.0 if beside == "another state" else 0.0
+    assert float(simple_model.default_concentrations().max()) == 1.0
+    assert bool(_warned(simple_model, [[others, 0.0], [others, low]], start=[others, 0.0], atol=1e-12)) is warns
 
 
 @pytest.mark.parametrize("shape", [(0, 2), (1, 0, 2)], ids=["no times", "no cells"])

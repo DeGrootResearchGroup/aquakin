@@ -209,7 +209,8 @@ decay then works on less chlorine for the rest of the day. The
 ### A result far below zero
 
 A solve that ends with a concentration more than 100 of its own tolerances below zero
-gives a `NegativeStateWarning`: no amount can be negative.
+gives a `NegativeStateWarning`: no amount can be negative. An amount below a millionth
+of the largest concentration beside it is passed over.
 
 - **Without `clip_negative_states: true`**, the rates may have run away from a state just
   below zero. Do not use the result: set the clip, or give a tighter `atol`.

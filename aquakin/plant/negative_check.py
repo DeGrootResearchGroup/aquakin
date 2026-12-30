@@ -2,7 +2,7 @@
 
 :mod:`aquakin.core.negative_states` decides. A plant's flat state also holds what is
 no concentration (a volume, a flow, a controller's integral), so each unit's own
-names say which of its states are species, and its layout which of them are signed.
+layout says which of its states are concentrations of a species and which are signed.
 """
 
 from __future__ import annotations
@@ -64,10 +64,11 @@ def check_plant_states(plant, what: str, states, start: SolveStart) -> None:
 def _species_of(unit, model, size: int) -> list[str | None]:
     """The species each of ``unit``'s first ``size`` states is a concentration of, by
     its name or the name after the last dot where the unit has several compartments
-    (``layer1.X_FeOH3``); ``None`` for any other state, and for a signed one."""
-    layout = unit.state_layout()
-    names = [state.rsplit(".", 1)[-1] for state in layout.names[:size]]
-    return [
-        species if species in model.species_index and state not in layout.signed else None
-        for state, species in zip(layout.names, names, strict=False)
-    ]
+    (``layer1.X_FeOH3``); ``None`` for a state in another unit than its species' (a
+    delay's loads), any other state, and a signed one."""
+    found: list[str | None] = []
+    for entry in unit.state_layout().entries[:size]:
+        species = entry.name.rsplit(".", 1)[-1]
+        held = species in model.species_index and entry.unit == model.units_of(species)
+        found.append(species if held and not entry.signed else None)
+    return found
