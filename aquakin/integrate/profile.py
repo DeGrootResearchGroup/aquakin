@@ -48,6 +48,7 @@ from aquakin.integrate.calibration.loss import _is_sigma_estimate
 from aquakin.integrate.calibration.multistart import _caused_by_solve_failure
 from aquakin.integrate.calibration.problem import _active_priors
 from aquakin.integrate.reactor_parameters import parameter_model, parameter_vector
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 
 @dataclass(frozen=True)
@@ -111,7 +112,9 @@ class ProfileResult:
         ``(lo, hi)`` confidence bounds, the interpolated points where
         ``delta_loss`` crosses ``delta`` either side of the minimum. ``None`` on
         a side means the profile never crosses the threshold there (the bound is
-        open / the parameter is not identified on that side).
+        open / the parameter is not identified on that side). It covers one
+        region: where the profile is below ``delta`` in another part of the grid
+        too, a warning names the values there.
     fits : list[CalibrationResult | None]
         The re-optimised fit at each grid point, for extracting RMSEs or the
         re-optimised parameters. ``None`` where the inner fit failed. The
@@ -221,12 +224,21 @@ def _quad_cross(grid, delta_loss, inner, outer, level):
     return float(np.clip(x, lo, hi))
 
 
+def _level(grid, delta_loss, delta) -> float:
+    """The threshold above the lowest grid point: ``delta`` measured from the
+    profile's minimum, which lies :func:`_profile_floor` below that point. A vertex
+    a whole threshold below the grid means a grid too coarse to place the minimum at
+    all; the threshold is then measured from the grid, as a straight line would."""
+    floor = _profile_floor(grid, delta_loss, int(np.nanargmin(delta_loss)))
+    return delta - floor if floor < delta else delta
+
+
 def _interp_ci(grid, delta_loss, delta):
     """Confidence bounds = interpolated crossings of ``delta`` either side of the
     profile minimum.
 
     The threshold is measured from the profile's minimum, estimated between
-    grid points (:func:`_profile_floor`), and each crossing is interpolated
+    grid points (:func:`_level`), and each crossing is interpolated
     quadratically (:func:`_quad_cross`): a straight line between two points of
     a convex profile crosses inside it, which on a grid a standard error apart
     narrows the interval by several percent.
@@ -241,11 +253,7 @@ def _interp_ci(grid, delta_loss, delta):
     if not np.any(np.isfinite(delta_loss)):
         return (None, None)
     imin = int(np.nanargmin(delta_loss))
-    floor = _profile_floor(grid, delta_loss, imin)
-    # A vertex a whole threshold below the grid means a grid too coarse to
-    # place the minimum at all; measure from the grid then, as a straight
-    # line would.
-    level = delta - floor if floor < delta else delta
+    level = _level(grid, delta_loss, delta)
 
     def _scan(indices):
         # Walk outward from the minimum over adjacent (inner, outer) pairs.
@@ -976,6 +984,49 @@ def _warn_coarse_grid(profiled: str, grid: np.ndarray, delta_loss, delta: float,
     )
 
 
+def _other_regions(grid, delta_loss, delta: float, ci, fits) -> list[tuple[float, float]]:
+    """The ranges of grid values outside ``ci`` that lie below the threshold too, each
+    as its first and last grid value.
+
+    An unfinished fit is too high, so one of them inside the interval cuts it in two.
+    Values count as another region only past a point above the threshold whose fit
+    converged."""
+    if ci == (None, None):
+        return []
+    level = _level(grid, delta_loss, delta)
+    below, above = delta_loss < level, delta_loss >= level  # a failed fit (NaN) is neither
+    apart = np.zeros(len(grid), dtype=bool)
+    sides = []
+    if ci[0] is not None:
+        sides.append(np.flatnonzero(grid < ci[0])[::-1])
+    if ci[1] is not None:
+        sides.append(np.flatnonzero(grid > ci[1]))
+    for outward in sides:
+        for n, i in enumerate(outward):
+            apart[i] = below[i] and any(above[j] and fits[j].converged for j in outward[:n])
+    edges = np.flatnonzero(np.diff(np.concatenate([[False], apart, [False]]).astype(int)))
+    return [
+        (float(grid[i]), float(grid[j - 1])) for i, j in zip(edges[::2], edges[1::2], strict=True)
+    ]
+
+
+def _warn_other_regions(profiled: str, grid, delta_loss, delta: float, ci, fits) -> None:
+    """Warn when values outside the interval fit the data as well by the same test
+    (:func:`_other_regions`): the interval is the one region around the lowest point."""
+    regions = _other_regions(grid, delta_loss, delta, ci, fits)
+    if not regions:
+        return
+    values = " and ".join(f"{a:.6g}" if a == b else f"{a:.6g} to {b:.6g}" for a, b in regions)
+    warnings.warn(
+        f"The interval of {profiled}, {ci}, leaves out other values that also fit: the profile "
+        f"is below the threshold at the grid values {values} too, with higher values in "
+        "between. The interval covers only the region around the lowest point, and another "
+        "grid can put that point in another region. See delta_loss.",
+        RuntimeWarning,
+        skip_file_prefixes=USER_CALL_SKIP,
+    )
+
+
 def _profile_result(
     profiled: str, grid: np.ndarray, fits: list, delta: float, prior: _ProfiledPrior | None = None
 ) -> ProfileResult:
@@ -1000,6 +1051,7 @@ def _profile_result(
     mle = float(grid[int(np.nanargmin(loss))])
     ci = _interp_ci(grid, delta_loss, delta)
     _warn_coarse_grid(profiled, grid, delta_loss, delta, ci)
+    _warn_other_regions(profiled, grid, delta_loss, delta, ci, fits)
     return ProfileResult(
         profiled=profiled,
         grid=grid,
