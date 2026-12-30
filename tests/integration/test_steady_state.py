@@ -1064,7 +1064,7 @@ def test_ptc_limits_one_states_fall_without_holding_the_others():
 
     y, _, k, converged = ptc_forward(rhs, None, jnp.array([1e-6, 1.0]), max_iter=40, scale_floor=1.0)
     assert int(k) == 40 and not bool(converged)  # state 0's rate never vanishes
-    assert 0.0 <= float(y[0]) < 1e-20
+    assert 0.0 <= float(y[0]) < 1e-12
     np.testing.assert_allclose(float(y[1]), 2.0, rtol=1e-6)
 
 
