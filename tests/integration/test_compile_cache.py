@@ -6,13 +6,16 @@ identical solve -- and, crucially, that it never changes results and is bypassed
 safely under tracing.
 """
 
+import gc
+import weakref
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 import aquakin
-from aquakin.integrate import _common
+from aquakin.integrate import _common, trace_release
 from tests.conftest import FIXTURES
 
 # ----- load_model caching -----------------------------------------------
@@ -352,6 +355,38 @@ def test_a_tolerance_sweep_keeps_at_most_plant_limit_programs(make_cstr_plant):
     assert len(plant._jit_cache) == PLANT_LIMIT
 
 
+def _solve_and_drop(plants):
+    """Solve each plant and let it go, returning a weak reference to each."""
+    dropped = []
+    for plant in plants:
+        plant.solve((0.0, 5.0))
+        dropped.append(weakref.ref(plant.units["tank"]))
+        del plant
+    gc.collect()
+    return dropped
+
+
+def test_a_sweep_over_new_plants_lets_the_old_ones_go(make_cstr_plant, monkeypatch, xla_compiles):
+    """JAX's tracing caches keep a dropped plant, with its compiled code, until
+    they are released, which happens as plants compile; a sweep otherwise holds
+    every plant it built. A plant still in use keeps its compiled solve."""
+    monkeypatch.setattr(trace_release, "_added", 0)
+    monkeypatch.setattr(trace_release, "PROGRAMS_BETWEEN", 100)
+    in_use = make_cstr_plant()
+    before = in_use.solve((0.0, 5.0)).state
+    kept = _solve_and_drop(make_cstr_plant() for _ in range(3))
+    assert any(ref() is not None for ref in kept)  # what the release is for
+
+    monkeypatch.setattr(trace_release, "PROGRAMS_BETWEEN", 1)
+    _solve_and_drop([make_cstr_plant()])
+
+    assert all(ref() is None for ref in kept)
+    in_use.solve((0.0, 5.0))  # what it shares with other solves is traced again
+    xla_compiles.clear()
+    np.testing.assert_array_equal(in_use.solve((0.0, 5.0)).state, before)
+    assert xla_compiles == []
+
+
 def test_plant_different_signature_compiles_separately(make_cstr_plant):
     plant = make_cstr_plant()
     p = plant.default_parameters()
@@ -396,6 +431,25 @@ def test_a_plant_solve_over_a_new_window_compiles_nothing(
         np.testing.assert_allclose(mid, exact, rtol=1e-8)
     assert xla_compiles == []
     assert len(plant._jit_cache) == entries
+
+
+def test_a_gradient_of_a_plant_solve_counts_as_a_program(make_cstr_plant, monkeypatch):
+    """A gradient keeps nothing in the plant's cache, but outside ``jax.jit`` it
+    compiles on every call, so it has to bring the next release nearer too."""
+    monkeypatch.setattr(trace_release, "_added", 0)
+    plant = make_cstr_plant()
+
+    def loss(params):
+        return plant.solve((0.0, 5.0), params=params).state[-1, 0]  # A alone: A + B is conserved
+
+    params = plant.default_parameters()
+    gradient = jax.grad(loss)(params)
+    assert trace_release._added >= 1
+
+    # Along the vector of the parameters themselves, as a central difference.
+    difference = (loss(1.001 * params) - loss(0.999 * params)) / 0.002
+    assert abs(difference) > 1e-3
+    np.testing.assert_allclose(gradient @ params, difference, rtol=1e-4)
 
 
 def test_plant_solve_grad_bypasses_cache(make_cstr_plant):

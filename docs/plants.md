@@ -382,9 +382,9 @@ rather than being ignored, and it cannot be combined with `events=`.
 The ordinary solve takes the integrator settings of
 [Choosing the integrator](reactors.md#choosing-the-integrator), including the
 sparse Jacobian (`colored_jacobian`) that pays on plants of many states;
-`plant.colored_jacobian_decision()` reports whether a plant uses it. How a
-gradient flows through a plant solve is set by `diff=`, described in
-[Differentiation options](sensitivity_and_calibration.md#differentiation-options).
+`plant.colored_jacobian_decision()` reports whether a plant uses it. How a gradient flows
+through a solve is set by `diff=` ([Differentiation options](sensitivity_and_calibration.md#differentiation-options)).
+For many runs of one plant, see [Many solves of one plant](many_plant_solves.md).
 
 ## Reading a plant solution
 
