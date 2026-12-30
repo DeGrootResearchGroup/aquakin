@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 import jax.numpy as jnp
 
-from aquakin.core.kernels import nonnegative
+from aquakin.core.kernels import at_least
 from aquakin.core.time_expr import is_time_expression
 from aquakin.plant._constants import (
     ASM1_SETTLING_SPECIES,
@@ -51,7 +51,7 @@ from aquakin.plant.flow_setpoint import FRACTION_RANGE, NamedConstantsUnit
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.species_hints import settling_hint
 from aquakin.plant.state_layout import CLOCK, StateLayout, scalar, species_block
-from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
+from aquakin.plant.streams import Stream, feed_dilution, mixed_scalars, total_flow
 from aquakin.plant.units import DeclaredStateUnit
 from aquakin.utils.units import conversion_factor
 
@@ -262,8 +262,8 @@ class PrimaryClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit):
         # ff_i = fraction of species i that stays in the effluent. Solubles
         # (settle_mask=0) keep ff=1; particulates lose n_x to the sludge.
         ff = 1.0 - self._settle_mask * n_x
-        C_eff = nonnegative(ff * C)
-        C_sludge = nonnegative(((1.0 - ff) * E + ff) * C)
+        C_eff = at_least(ff * C, 0.0)
+        C_sludge = at_least(((1.0 - ff) * E + ff) * C, 0.0)
 
         return {
             self.effluent_port: Stream(Q=Q_in - Qu, C=C_eff, model=self.model, scalars=scalars_out),
@@ -288,9 +288,10 @@ class PrimaryClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit):
     ) -> jnp.ndarray:
         # Well-mixed holding tank: convection only (no reaction).
         n = self.model.n_species
-        Q_total, C_in = mixed_feed(inputs, self.input_port_names)
-        dC = (Q_total / self._size("volume", params)) * (C_in - state[:n])
+        volume = self._size("volume", params)
+        dC = feed_dilution(inputs, self.input_port_names, state[:n], volume)
         if not self._filtered:
             return dC
+        Q_total = total_flow(inputs[name].Q for name in self.input_port_names)
         dQ_f = (Q_total - state[n]) / self.t_m
         return jnp.concatenate([dC, jnp.reshape(dQ_f, (1,))])

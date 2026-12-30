@@ -78,5 +78,7 @@ def sample_posterior_plant(
             "This result comes from aquakin.calibrate; sample it with "
             "aquakin.sample_posterior(result, reactor)."
         )
-    _check_fitted_on(plant, fm.plant, "plant")
+    # The fit holds the compiled plant it ran on, whatever became of the plant since.
+    given = fm.plant if fm.plant._copied_from is plant else plant
+    _check_fitted_on(given, fm.plant, "plant")
     return _run_sampler(result, fm, config, prior_space, progress)

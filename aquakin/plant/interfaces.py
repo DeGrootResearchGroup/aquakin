@@ -279,6 +279,37 @@ def _nitrogen_problem(asm_model, adm_model, owner: str) -> str | None:
     return None
 
 
+def _refuse_unused_pkas(interface, names: tuple[str, ...], missing: str) -> None:
+    """Refuse another value than the default for a pKa ``interface`` does not read.
+
+    The two interfaces declare the same pKa settings, and a saved project holds
+    all of them, so the unused ones stay; a changed one would alter no result.
+
+    Parameters
+    ----------
+    interface : ASM1toADM1 or ADM1toASM1
+        The interface, with its settings assigned.
+    names : tuple of str
+        The settings its charge balance does not read.
+    missing : str
+        What the charge balance leaves out, for the message.
+
+    Raises
+    ------
+    ValueError
+        If one of them is not at its default.
+    """
+    for name in names:
+        default = type(interface).__dataclass_fields__[name].default
+        value = getattr(interface, name)
+        if value != default:
+            kind = type(interface).__name__
+            raise ValueError(
+                f"{kind}: {name} has no effect, because its charge balance has no "
+                f"{missing}; got {value}. Leave it out or restore the default, {default}."
+            )
+
+
 def nitrogen_contents(kind: str, source: tuple, target: tuple) -> _NitrogenContents:
     """
     The nitrogen contents an interface reads from its connected models.
@@ -323,7 +354,9 @@ class ASM1toADM1:
     pH_adm : float
         Digester pH used in the inorganic-carbon / charge balance (default 7.0).
     T_op : float
-        Operating temperature (K) of the digester/interface (default 308.15).
+        Temperature (K) of the interface's equilibrium constants (default 308.15).
+        The digester may be at another: a plant gives the interface the pH the
+        digester's liquid would have at ``T_op``.
     """
 
     #: The species, by name, it reads from the source stream and writes into the target.
@@ -363,6 +396,7 @@ class ASM1toADM1:
     R: float = 0.083145
     T_base: float = 298.15
     pK_w_base: float = 14.0
+    # The charge balance has no volatile fatty acids: only the default is taken.
     pK_a_va_base: float = 4.86
     pK_a_bu_base: float = 4.82
     pK_a_pro_base: float = 4.88
@@ -371,6 +405,11 @@ class ASM1toADM1:
     pK_a_IN_base: float = 9.25
 
     def __post_init__(self) -> None:
+        _refuse_unused_pkas(
+            self,
+            ("pK_a_va_base", "pK_a_bu_base", "pK_a_pro_base", "pK_a_ac_base"),
+            "volatile fatty acids",
+        )
         if self.fdegrade_adm != 0.0:
             raise NotImplementedError(
                 "ASM1toADM1 only implements fdegrade_adm = 0 (the BSM2 value); "
@@ -650,7 +689,9 @@ class ADM1toASM1:
     target_model : CompiledModel
         ASM1 model.
     pH_adm, T_op : float
-        Digester pH and operating temperature for the charge balance.
+        Digester pH, and the temperature (K) of the equilibrium constants, for the
+        charge balance. The digester may be at another temperature: a plant gives the
+        interface the pH its liquid would have at ``T_op``.
     """
 
     #: The species, by name, it reads from the source stream and writes into the target.
@@ -663,7 +704,7 @@ class ADM1toASM1:
     T_op: float = 308.15
     # The alkalinity (SALK) charge balance is evaluated at the digester pH. The
     # source of this map is the digester, or a unit its effluent passes, so the
-    # plant feeds that unit's pH, or the stream's own at ``T_op``, via
+    # plant feeds that unit's pH, or the stream's own, at ``T_op`` via
     # ``translate(..., digester_pH=...)``; ``pH_adm`` is the standalone fallback.
     needs_src_pH: bool = True
 
@@ -676,6 +717,7 @@ class ADM1toASM1:
 
     R: float = 0.083145
     T_base: float = 298.15
+    # The charge balance has no water term: only the default is taken.
     pK_w_base: float = 14.0
     pK_a_va_base: float = 4.86
     pK_a_bu_base: float = 4.82
@@ -685,6 +727,7 @@ class ADM1toASM1:
     pK_a_IN_base: float = 9.25
 
     def __post_init__(self) -> None:
+        _refuse_unused_pkas(self, ("pK_w_base",), "water term")
         if self.fdegrade_as != 0.0:
             raise NotImplementedError(
                 "ADM1toASM1 only implements fdegrade_as = 0 (the BSM2 value)."

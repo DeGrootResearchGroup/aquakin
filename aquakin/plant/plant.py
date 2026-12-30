@@ -27,6 +27,7 @@ import warnings
 from collections.abc import Iterable, Mapping
 
 from aquakin.core.model import CompiledModel
+from aquakin.core.plausibility import warn_implausible
 from aquakin.core.temperature import ZERO_CELSIUS, refuse_temperature_on_other_scale
 from aquakin.integrate._common import default_atol as default_atol
 from aquakin.plant import addressing as _addressing
@@ -57,7 +58,7 @@ from aquakin.plant.errors import (
 from aquakin.plant.flow_setpoint import (
     parameter_owners,
 )
-from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.influent import InfluentSeries, influent_peaks
 from aquakin.plant.layout import (
     Connection,
     ParameterLayout,
@@ -93,7 +94,6 @@ from aquakin.plant.solve_cache import (
     settle_structure,
     structure_changed,
 )
-from aquakin.plant.solved_plant import solved_copy
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
 from aquakin.plant.streams import Stream
 from aquakin.plant.temperature import (
@@ -126,6 +126,7 @@ from aquakin.plant.units_check import (
 )
 from aquakin.plant.unlocated_switches import warn_unlocated_switches
 from aquakin.utils.units import check_time_unit
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 
 def _same_species_other_units(source_model, target_model) -> bool:
@@ -255,17 +256,16 @@ class Plant:
         # The copy of each on the plant's clock last put in ``influents``; an entry
         # that is not this copy was replaced (solve_cache.adopt_replaced_influents).
         self._influents_put: dict[str, InfluentSeries] = {}
-        # Canonical entry / exit endpoints, set by the plant builders so callers
-        # never hard-code a "unit.port". A builder whose front/effluent ports move
-        # with its options (e.g. a BSM2 influent bypass relocating the entry to
-        # ``bypass_split.in`` and the effluent to ``effluent_mix.out``) records the
-        # right ones here, so ``plant.add_influent(series)`` and the metric
-        # evaluators read them instead of a guessable literal. ``None`` on a plant
-        # whose builder did not set them.
+        # Canonical entry / exit endpoints ("unit.port"), set by the plant builders
+        # because they can move with a builder's options (a BSM2 influent bypass moves
+        # both); ``add_influent`` and the metric evaluators read them here. ``None`` on
+        # a plant whose builder did not set them.
         self.influent_endpoint: str | None = None
         self.effluent_endpoint: str | None = None
+        self.design_flow: float | None = None  # what its pumps were sized for (design_flow.py)
         # "<model>.<param>" -> a builder's default in place of the model's (BSM1's set).
         self._parameter_defaults: dict[str, float] = {}
+        self._misread_defaults: tuple = ()  # misread_constants.Misread of each such default
         # Semantic stream shortcuts: engineering names (``"effluent"``, ``"ras"``,
         # ``"internal_recycle"``, ``"primary_sludge"``, ``"reject"`` ...) -> the
         # internal ``"unit.port"`` they resolve to, registered by the builder
@@ -295,11 +295,10 @@ class Plant:
         # _resolve_time_unit, and whether the missing-time_unit warning was given.
         self._time_unit_key: tuple | None = None
         self._time_unit_warned = False
-        # One-time guards for the concrete recycle diagnostics (warnings, run
-        # once per plant on the first non-traced solve): the flow-affinity check
-        # and the concentration-sweep convergence check.
-        self._flow_affinity_checked: bool = False
-        self._recycle_convergence_checked: bool = False
+        # The concrete recycle diagnostics already run (warnings, once per
+        # structure on the first non-traced solve): the flow-affinity check and the
+        # concentration-sweep convergence check. The compiled plants share the set.
+        self._checked_once: set[str] = set()
         # Recycle-flow / recycle-concentration resolution, owning its own
         # tri-state map-constant caches (see aquakin.plant.recycle).
         self._recycle = RecycleResolver(self)
@@ -318,8 +317,7 @@ class Plant:
         # one invalidate() so a condition/topology mutator cannot clear one cache
         # and forget another (see aquakin.plant.solve_cache). A structure change
         # drops it with the other structure-derived state (_structure_changed).
-        # The ``_jit_cache`` / ``_steady_jit_cache`` properties below are thin
-        # views onto it.
+        # ``_jit_cache`` / ``_steady_jit_cache`` below are thin views onto it.
         self._solve_cache = SolveCache()
         self._params_unit_cache: tuple | None = None  # plant/engine.py
         # The plant this one is a solution's copy of (aquakin.plant.solved_plant).
@@ -376,7 +374,7 @@ class Plant:
         self._structure_changed()
 
     compile = compile_plant
-    _solution_plant = solved_copy
+    _solution_plant = compile_plant
     _structure_changed = structure_changed
     _settle_structure = settle_structure
 
@@ -456,6 +454,7 @@ class Plant:
         series.recheck()
         self._influents_added[name] = series
         put_influent(self, name, self._declared_time_unit)
+        warn_implausible(series.model, influent_peaks(series), f"influent '{name}'")
         if to is not None:
             translator = self._default_translator(
                 series.model,
@@ -811,7 +810,7 @@ class Plant:
                     f"time_unit='{inferred or 'd'}'); time_unit will be required "
                     "in a future release.",
                     FutureWarning,
-                    stacklevel=4,
+                    skip_file_prefixes=USER_CALL_SKIP,
                 )
                 self._time_unit_warned = True
         tell_clock(self)

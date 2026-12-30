@@ -5,12 +5,17 @@ gate. The plant-coupled ``direct_n2o_emission`` is exercised in
 ``tests/integration/test_bsm2_evaluation.py`` on the shared BSM2 solve.
 """
 
+import copy
 import math
+import pickle
+from dataclasses import asdict, replace
 
 import jax.numpy as jnp
 import pytest
+import yaml
 
 import aquakin as ak
+from aquakin.plant.cost import DEFAULT_PRICES_NOTE, default_prices
 from aquakin.plant.ghg import _N2O_PER_N, GWP_CH4, GWP_N2O
 
 # --- GHG kernels -------------------------------------------------------------
@@ -123,6 +128,20 @@ def _rows(text):
     return rows
 
 
+def test_the_warming_potentials_given_are_the_ones_counted():
+    """1 kg N/d as N2O at 300, and 2 % of 100 kg CH4/d at 30: ``44/28 x 300`` and
+    ``2 x 30`` kg CO2e/d, in the parts and in the total."""
+    fp = ak.carbon_footprint(
+        energy_kwh_per_d=0.0, n2o_emission=1.0, methane_production=100.0,
+        ch4_fugitive_fraction=0.02, gwp_n2o=300.0, gwp_ch4=30.0,
+    )  # fmt: skip
+    n2o = _N2O_PER_N * 300.0
+    assert fp.direct_n2o_co2e == pytest.approx(n2o, rel=1e-12)
+    assert fp.ch4_fugitive_co2e == pytest.approx(60.0, rel=1e-12)
+    assert fp.total_co2e == pytest.approx(n2o + 60.0, rel=1e-12)
+    assert (fp.gwp_n2o, fp.gwp_ch4) == (300.0, 30.0)
+
+
 def test_the_footprint_report_and_kpis_subtract_the_biogas_credit():
     """2 kg N2O-N, 100 kWh, 1 kg CH4 leaked and 50 kWh recovered at 0.4 kg/kWh:
     858 + 40 + 27 - 20 = 905 kg CO2e/d. The report's lines and the KPIs carry
@@ -188,6 +207,68 @@ def test_operating_cost_report_and_kpis():
     assert any("Annual" in k for k in kpis)
 
 
+def test_the_cost_states_each_price_and_which_were_not_given():
+    # 0.12 is also the default: given all the same.
+    f = ak.CostFactors(energy_price=0.12, currency="CAD")
+    oc = ak.operating_cost(energy_kwh_per_d=1000.0, sludge_kg_tss_per_d=100.0, factors=f, co2e_per_d=5.0)
+    assert {n: (p.value, p.unit, p.default) for n, p in oc.prices.items()} == {
+        "energy_price": (0.12, "CAD/kWh", False),
+        "carbon_price": (0.50, "CAD/kg_COD", True),
+        "sludge_disposal_price": (0.35, "CAD/kg_TSS", True),
+        "biogas_value": (0.20, "CAD/kg_CH4", True),
+        "ghg_price": (0.0, "CAD/kg_CO2e", True),
+        "capex_annual": (0.0, "CAD/yr", True),
+    }
+    assert oc.total_per_day == 1000.0 * 0.12 + 100.0 * 0.35
+    report = str(oc).splitlines()
+    assert next(x for x in report if "CAD/kWh" in x).split() == ["Energy", "price", "0.12", "CAD/kWh"]
+    # A label names one line, a cost or a price.
+    labels = [x.strip().split("  ")[0] for x in report if x.strip()]
+    assert len(labels) == len(set(labels))
+    assert next(x for x in report if "CAD/kg_TSS" in x).endswith("0.35 CAD/kg_TSS  (default)")
+    assert "representative figure in USD" in report[-1]
+
+
+def test_a_carbon_charge_that_is_not_used_is_not_among_the_prices():
+    f = ak.CostFactors(ghg_price=0.05)
+    assert "ghg_price" not in ak.operating_cost(energy_kwh_per_d=1.0, factors=f).prices
+    charged = ak.operating_cost(energy_kwh_per_d=1.0, factors=f, co2e_per_d=1.0)
+    assert charged.prices["ghg_price"].value == 0.05 and not charged.prices["ghg_price"].default
+
+
+def test_a_report_with_every_price_given_has_no_word_on_defaults():
+    prices = dict(energy_price=0.1, carbon_price=0.5, sludge_disposal_price=0.3, biogas_value=0.2,
+                  capex_annual=0.0)
+    report = str(ak.operating_cost(energy_kwh_per_d=1.0, factors=ak.CostFactors(**prices)))
+    assert "Prices used" in report and "default" not in report
+
+
+def test_copied_prices_remember_which_were_given():
+    f = ak.CostFactors(energy_price=0.12)
+    for copied in (replace(f, currency="CAD"), copy.deepcopy(f), pickle.loads(pickle.dumps(f))):
+        prices = ak.operating_cost(energy_kwh_per_d=1.0, factors=copied).prices
+        assert [n for n, p in prices.items() if not p.default] == ["energy_price"]
+    changed = ak.operating_cost(energy_kwh_per_d=1.0, factors=replace(f, carbon_price=0.50)).prices
+    assert not changed["carbon_price"].default
+
+
+# CSafeDumper only where PyYAML was built with libyaml.
+@pytest.mark.parametrize(
+    "dumper", [d for d in ("SafeDumper", "Dumper", "CSafeDumper") if hasattr(yaml, d)]
+)
+def test_default_prices_are_written_to_yaml_as_numbers(dumper):
+    prices = asdict(ak.CostFactors(currency="CAD"))
+    text = yaml.dump(prices, Dumper=getattr(yaml, dumper))
+    assert yaml.safe_load(text) == prices and "!" not in text
+
+
+def test_a_cost_without_its_prices_still_reports():
+    """One built by hand, as before the prices were recorded."""
+    made = ak.OperatingCost("USD", 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 365.0)
+    assert made.prices == {} and "Prices" not in made.report()
+    assert hash(made) == hash(replace(made))
+
+
 def test_the_default_prices_and_what_is_not_given_costs_nothing():
     """One unit of each flow at the default prices (USD): 0.12 per kWh, 0.50
     per kg COD, 0.35 per kg TSS, 0.20 per kg CH4 credited. Energy alone is
@@ -220,6 +301,48 @@ def test_the_cost_report_lists_every_item_and_the_credit_as_negative():
     assert "Total =        1980.00  USD/d (722,700 USD/yr)" in oc.report()
     without = _rows(ak.operating_cost(**flows, factors=ak.CostFactors(**prices)).report())
     assert "CAPEX (annualised)" not in without and without["OPEX subtotal"] == [980.0]
+
+
+def test_the_default_prices_are_listed_with_what_each_is_per():
+    assert default_prices() == {
+        "energy_price": (0.12, "kWh"),
+        "carbon_price": (0.50, "kg_COD"),
+        "sludge_disposal_price": (0.35, "kg_TSS"),
+        "biogas_value": (0.20, "kg_CH4"),
+        "ghg_price": (0.0, "kg_CO2e"),
+        "capex_annual": (0.0, "yr"),
+    }
+
+
+def test_the_cost_report_as_it_is_printed():
+    """The whole text, in another currency, of 1000 kWh at 0.10, 20 kg COD at the
+    default 0.50 and 5 kg CH4 at the default 0.20: 100 + 10 - 1 = 109 a day, and
+    365 times that a year."""
+    oc = ak.operating_cost(
+        energy_kwh_per_d=1000.0, carbon_kg_cod_per_d=20.0, methane_kg_per_d=5.0,
+        factors=ak.CostFactors(currency="CAD", energy_price=0.1),
+    )  # fmt: skip
+    oc = replace(oc, prices={name: oc.prices[name] for name in ("energy_price", "carbon_price")})
+    assert oc.report().splitlines() == [
+        "Operating cost (CAD)",
+        "====================",
+        "  Total =         109.00  CAD/d (39,785 CAD/yr)",
+        "",
+        "  item                        CAD/d",
+        "  Energy                     100.00",
+        "  External carbon             10.00",
+        "  Sludge disposal              0.00",
+        "  Biogas credit               -1.00",
+        "  GHG carbon charge            0.00",
+        "  OPEX subtotal              109.00",
+        "",
+        "  Prices used",
+        "  Energy price                  0.1 CAD/kWh",
+        "  External carbon price         0.5 CAD/kg_COD  (default)",
+        "",
+        f"  {DEFAULT_PRICES_NOTE}",
+    ]
+    assert list(oc.kpis()) == ["OPEX (CAD/d)", "Total cost (CAD/d)", "Annual cost (CAD/yr)"]
 
 
 # --- KPI comparison ----------------------------------------------------------

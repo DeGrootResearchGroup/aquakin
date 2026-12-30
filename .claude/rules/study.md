@@ -115,7 +115,7 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
     `posterior.yaml` (per parameter optimum, mean, std, quantiles, R-hat, ESS).
   - `evaluate`: `simulation` (a simulate study's name), `window`, `limits`, `costs`, and
     the other `EvaluationSettings` fields by name (its default when unset); `evaluation.yaml`
-    (`PlantEvaluation.as_dict` but its limits, with each figure's unit) and
+    (`PlantEvaluation.as_dict` but its limits, with each figure's unit and `cost.prices`, which older results lack) and
     `compliance.csv` (one row per limit).
   - `design` (reactor only): `design.yaml`, the optimized experiments as an `experiments:` list
     (owner's decision on #933: it pastes into a fisher or calibrate study), the criterion and

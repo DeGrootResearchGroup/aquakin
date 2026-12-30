@@ -115,8 +115,8 @@ nor concentrating it in a few files makes the whole suite fast.
   so of two labels applied together each run sees both.
 - The **`mutation`** job (job name **`mutation testing`**, 3.12, pull requests
   and pushes to `main`) runs mutmut over the modules in `[tool.mutmut]`
-  (`pyproject.toml`): the expression languages, pure Python whose tests run in
-  seconds. On a pull request its first step (`scripts/check_mutants.py
+  (`pyproject.toml`): the expression languages, the unit conversion factors and
+  the operating cost, pure Python whose tests run in seconds. On a pull request its first step (`scripts/check_mutants.py
   --select`) picks the modules whose source, or a package module they import,
   the PR changed, or all of them when the PR changes the shared test setup
   (`conftest.py`, `tests/conftest.py`, `tests/helpers.py`,
@@ -148,7 +148,9 @@ nor concentrating it in a few files makes the whole suite fast.
   tests (`forkserver_warmup = "collect"`), so no worker imports aquakin
   itself; this needs every aquakin module to compute no JAX array when it is
   imported (`tests/unit/test_check_mutants.py` checks it). A whole run
-  is about 7 minutes on 4 cores. It is required through `fast gate`, which
+  is about 30 minutes on 4 cores (measured 2026-12-29; the job took 18 to 32 on
+  the hosted runner that week, and its mutation step is stopped at 50). It is
+  required through `fast gate`, which
   needs it; a PR that touches none of those files spends seconds on it.
 - The **`docs`** job (job name **`docs (sphinx)`**, 3.12) runs on **every PR and
   every push**: it installs the `docs` and `test` extras (autodoc imports the
@@ -185,12 +187,18 @@ nor concentrating it in a few files makes the whole suite fast.
     container one job took 252 s against 214 s for the slower of the two
     shards, so it finishes a little later but takes 40 % less runner time and
     one install fewer, and it stays well inside the integration shards' time.
-  - **`integration`**: `tests/integration`, `--splits 6` at `-n 2`, **sharded
-    for memory, not speed**, and **even by count on
+  - **`integration`**: `tests/integration`, `--splits 9` at `-n 2`, **sharded
+    for memory first**, and **even by count on
     purpose**. The run step points `--durations-path` at a file that does not
     exist, so the count split holds whatever `.test_durations` records. A
     worker's memory follows the number of solves it compiles, not their wall
     time, and a duration split could pile many quick solves into one shard.
+    There were six shards until shard 2 was stopped by a time limit in three
+    different jobs in three days, with no test failing (#2189). From the times of
+    the run of 8468643c, nine shards take the longest from 19 to 13 min of tests,
+    and more than nine gains nothing in CI: the slow tests sit together in the
+    order. The nightly could gain from twelve (about 46 to 32 min for its longest
+    shard, on a slow runner), if nine shards turn out too few for its limit.
     The workers take tests one at a time (xdist's default `--dist load`).
     `--dist loadscope`, which keeps a module on one worker so its module
     fixtures are built once, was measured and not adopted: on Python 3.14
@@ -236,7 +244,7 @@ nor concentrating it in a few files makes the whole suite fast.
     full shard and trip the memory watchdog (below) with no assertion failing.
     This happened on several PRs in a row.
 
-  The integration set is now its own 6 shards, and **every worker drops its
+  The integration set is now its own shards, and **every worker drops its
   compiled programs after each test module** (`tests/jit_maps.py`, the
   module-scoped autouse fixture in `tests/conftest.py`) and has glibc return
   the freed heap (`malloc_trim`; glibc otherwise keeps it, and a worker's
@@ -255,14 +263,23 @@ nor concentrating it in a few files makes the whole suite fast.
   `JAX_COMPILATION_CACHE_DIR` under `$RUNNER_TEMP` with no minimum compile
   time, so every program is admitted, the ~1000 small eager ones a plant's
   set-up compiles included. `actions/cache` restores the newest entry `main`
-  saved for the job, shard and `constraints.txt` (which pins jax) and saves a
-  new one only on a push to `main`, so a PR run reads but never writes it. A
+  saved for the job, shard, processor type and `constraints.txt` (which pins
+  jax) and saves a new one only on a push to `main`, so a PR run reads but never writes it. A
   hit loads the same compiled program, so no result can change. Measured on
   the slowest integration shard under `--cov` at two workers: 521 s without
   the cache, 483 s cold (the workers share it, and it absorbs the recompiles
   after each release) and 310 s warm, every compile a hit; the shard's cache
-  is 47 MB. The cache is unbounded within a run: JAX rescans a size-bounded
-  directory on every write, and the runner's copy is discarded. Unbounded,
+  was 47 MB. **A cached program serves only the processor type it was compiled
+  for**: JAX puts the processor's model and instructions in its key, and GitHub
+  gives a job one of several types. So each type has a cache of its own
+  (`scripts/cpu_type.py`, which
+  asks JAX for the number it puts in the key). With one cache for all, two shards that restored the
+  right one for their tests reused nothing and doubled it (37 to 75 MB and 66 to
+  134 MB), and one had grown to 2 GB (#2249). A run on a type
+  `main` has not run that shard on is cold. A save keeps what was restored, so
+  entries no test uses any more pile up; an integration shard on `main` therefore
+  starts afresh once its restored cache is over 250 MB. The cache is unbounded within a
+  run: JAX rescans a size-bounded directory on every write, and the runner's copy is discarded. Unbounded,
   JAX writes an entry in place and reads it without a lock, so **each xdist
   worker has a directory of its own** (`tests/jax_cache.py`, called from the
   root `conftest.py`): seeded with hard links to the restored directory, and
@@ -382,7 +399,7 @@ nor concentrating it in a few files makes the whole suite fast.
   runs with the weekly slow/validation refresh (`refresh-durations`, Mondays,
   or a manual `workflow_dispatch`). It uses the same
   selection and workers as the fast jobs (nothing splits by them: `unit` is
-  one job and the integration shards split by count), and its results are merged into the
+  one job and the integration shards split by count, in the same nine), and its results are merged into the
   same `.test_durations` by `commit-durations`. That job then runs
   `scripts/check_fast_tier_budget.py` on the fresh times: it fails (after the
   refresh PR is opened, so the refresh is never held up) on a fast-tier test
@@ -738,7 +755,7 @@ updated by hand, and to the weekly checks below.
 
 **Weekly checks (`.github/workflows/weekly.yml`).** Things that go stale
 without any pull request breaking them, checked Mondays at 08:47 UTC and on
-demand. None of the four jobs is a required check:
+demand. None of the four checks is a required check:
 - **`scripts still run`** runs `scripts/run_scripts.py`: one short real run of
   each probe, benchmark and generator under `scripts/`, about twenty minutes in
   all. A run passes when it exits 0; a generator (the BSM influent files) must
@@ -763,11 +780,16 @@ demand. None of the four jobs is a required check:
   than aquakin's floor, so it is not installed and the `test_mcp_*` files are
   left out.
 
+The two dependency checks run in five shards each: the unit tier (with ui), and the
+integration tier split into four by count. In one job they took 132 minutes and more than
+145 on 28 December, and the second was cut off. A job of its own reports each check once
+its shards are done.
+
 The scripts and examples jobs are one reusable workflow,
 `.github/workflows/script-runs.yml` (`workflow_call`, inputs `check` and
 `report`), which the release workflow also calls (**Release gate**, below).
 
-Each job reports to its own issue, labelled `weekly-<check>`
+Each check reports to its own issue, labelled `weekly-<check>`
 (`scripts/weekly_issue.py`): a failure opens it, or comments on it when it is
 open, and the next clean run closes it. A test job's issue step runs whatever
 the earlier steps did, so a failed install is reported too, with the log's last
@@ -792,7 +814,8 @@ the command each caller runs.
 **Nightly checks (`.github/workflows/nightly.yml`).** The integration and slow
 tiers on the oldest supported Python, 3.12, every night at 05:13 UTC and on
 demand; CI runs them on 3.14. The selection, workers and timeouts are CI's,
-without coverage, which CI measures on 3.14. The slow tier has a fixed 12 shards
+without coverage, which CI measures on 3.14. The integration tier has CI's nine
+shards. The slow tier has a fixed 12 shards
 here, with 57 min each (with 8, one took 46 min). A failed
 shard keeps its log, and a final job reports them all to the issue labelled
 `nightly-oldest-python`, which the next clean night closes. Nightly rather than

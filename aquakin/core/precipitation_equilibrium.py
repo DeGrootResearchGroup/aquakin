@@ -75,7 +75,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.core.kernels import nonnegative
+from aquakin.core.kernels import at_least
 from aquakin.core.ph_solver import (
     debye_huckel_A,
     equilibrium_constants,
@@ -620,8 +620,8 @@ def build_precipitation_equilibrium_derived_fn(
         h = jnp.power(10.0, -pH)
         # Total conserved-ion inventory = dissolved + that bound in the
         # equilibrium solids (so the solve captures redissolution / ripening).
-        dissolved = nonnegative(C[ion_states_arr]) * ion_to_ref  # (N,)
-        solids = nonnegative(C[solid_idx]) * solid_to_ref  # (M,)
+        dissolved = at_least(C[ion_states_arr], 0.0) * ion_to_ref  # (N,)
+        solids = at_least(C[solid_idx], 0.0) * solid_to_ref  # (M,)
         totals = dissolved + solids @ Cmat  # (N,)
         if model == "none":
             I, I_ions = 0.0, ()  # unused: no activity correction

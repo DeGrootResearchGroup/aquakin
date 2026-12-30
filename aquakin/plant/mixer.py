@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
-from aquakin.core.kernels import nonnegative
+from aquakin.core.kernels import at_least
 from aquakin.plant._constants import EPS_Q
 from aquakin.plant._flow_split import negative_setpoint
 from aquakin.plant.flow_setpoint import FlowParameterized, NamedConstantsUnit
-from aquakin.plant.streams import Stream, mixed_scalars
+from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars
 from aquakin.plant.units import StatelessUnit
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -62,13 +62,7 @@ class MixerUnit(StatelessUnit):
         params: jnp.ndarray,
         signals: dict | None = None,
     ) -> dict[str, Stream]:
-        Q_total = jnp.zeros(())
-        mass_total = jnp.zeros((self.model.n_species,))
-        for name in self.input_port_names:
-            s = inputs[name]
-            Q_total = Q_total + s.Q
-            mass_total = mass_total + s.Q * s.C
-        C_out = mass_total / (Q_total + EPS_Q)
+        Q_total, C_out = mixed_feed(inputs, self.input_port_names)
         # Side-channel scalars: the outlet temperature is the flow-weighted inlet
         # temperature (a heat balance) and the indicator density the same
         # flow-weighted mass balance -- both from the one shared combiner, over the
@@ -122,12 +116,6 @@ class _SplitterBase(StatelessUnit, FlowParameterized):
         inlet's concentration and side-channel ``scalars`` (temperature, indicator
         density, ...) unchanged."""
         return Stream(Q=Q, C=s_in.C, model=self.model, scalars=s_in.scalars)
-
-
-def _at_least(x, bound: float) -> jnp.ndarray:
-    """``max(x, bound)``, whose derivative is ``x``'s at ``x == bound`` (``jnp.maximum``
-    gives each argument half of it there)."""
-    return jnp.where(x < bound, bound, x)
 
 
 @dataclass
@@ -202,6 +190,22 @@ class RatioSplitter(_SplitterBase):
                 f"RatioSplitter '{self.name}' fraction '{name}' must be in [0, 1]; got {value}."
             )
 
+    def settings_within_shared_limit(
+        self, values: dict[str, float], free: set[str]
+    ) -> dict[str, float]:
+        """The fractions being fitted, scaled into what those held leave of the feed
+        where they sum past it (:class:`~aquakin.plant.units.SharedLimitUnit`).
+
+        With none held these are the fractions the splitter ran at (:meth:`_ratios`).
+        They end a hair inside the limit, where the split has its slope towards it.
+        """
+        fitted = {port: values[port] for port in free}
+        left = max(1.0 - sum(v for port, v in values.items() if port not in free), 0.0)
+        total = sum(fitted.values())
+        if total <= left:
+            return fitted
+        return {port: v * left / total * (1.0 - 1e-12) for port, v in fitted.items()}
+
     def _ratios(self, params) -> dict[str, jnp.ndarray]:
         """Each port's fraction at the unit's parameter vector ``params`` (its own
         when ``None``). The last port's is its given fraction less the others'
@@ -219,13 +223,13 @@ class RatioSplitter(_SplitterBase):
         where a ``maximum`` would split it in half at the tie."""
         given = self.output_port_ratios
         *free, last = given
-        ratios = {port: _at_least(self._setting(port, params), 0.0) for port in free}
+        ratios = {port: at_least(self._setting(port, params), 0.0) for port in free}
         total = sum(ratios.values(), jnp.asarray(0.0))
         # Summing to exactly 1 is inside the bounds, so the tie takes the constant.
         scale = jnp.where(total > 1.0, total, 1.0)
         ratios = {port: r / scale for port, r in ratios.items()}
         moved = sum((ratios[port] - given[port] for port in free), jnp.asarray(0.0))
-        return {**ratios, last: _at_least(given[last] - moved, 0.0)}
+        return {**ratios, last: at_least(given[last] - moved, 0.0)}
 
     def compute_outputs(
         self,
@@ -368,7 +372,7 @@ class SetpointSplitter(_SplitterBase, NamedConstantsUnit):
                 f"{list(self.required_signals)}."
             )
         for port, sig in self.flow_signals.items():
-            flows[port] = nonnegative(signals[sig])
+            flows[port] = at_least(signals[sig], 0.0)
         return flows
 
     def compute_outputs(
@@ -393,9 +397,11 @@ class SetpointSplitter(_SplitterBase, NamedConstantsUnit):
         total_set = jnp.zeros(())
         for q in setpts.values():
             total_set = total_set + q
-        scale = jnp.minimum(1.0, s_in.Q / jnp.maximum(total_set, EPS_Q))
+        # A tie (a closed feed with the pumps off) is not starved: a ``where``, not a
+        # ``minimum``, so the outlets have the affine rule's derivative there.
+        scale = jnp.where(total_set > s_in.Q, s_in.Q / jnp.maximum(total_set, EPS_Q), 1.0)
         outputs = {port: self._outlet(q * scale, s_in) for port, q in setpts.items()}
-        outputs[self.remainder_port] = self._outlet(jnp.maximum(s_in.Q - total_set, 0.0), s_in)
+        outputs[self.remainder_port] = self._outlet(at_least(s_in.Q - total_set, 0.0), s_in)
         return outputs
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
@@ -473,17 +479,15 @@ class ThresholdSplitter(_SplitterBase, NamedConstantsUnit):
         signals: dict | None = None,
     ) -> dict[str, Stream]:
         s_in = inputs["in"]
-        limit = self._limit(params, t)
+        above = at_least(s_in.Q - self._limit(params, t), 0.0)
         return {
-            self.threshold_port: self._outlet(jnp.maximum(s_in.Q - limit, 0.0), s_in),
-            self.remainder_port: self._outlet(jnp.minimum(s_in.Q, limit), s_in),
+            self.threshold_port: self._outlet(above, s_in),
+            self.remainder_port: self._outlet(s_in.Q - above, s_in),
         }
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """Output port flows: the above/below-threshold split (piecewise-linear)."""
         Q_in = input_flows["in"]
         limit = self._limit(params, None if ctx is None else ctx.t)
-        return {
-            self.threshold_port: jnp.maximum(Q_in - limit, 0.0),
-            self.remainder_port: jnp.minimum(Q_in, limit),
-        }
+        above = at_least(Q_in - limit, 0.0)
+        return {self.threshold_port: above, self.remainder_port: Q_in - above}

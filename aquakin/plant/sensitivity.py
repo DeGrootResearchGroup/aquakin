@@ -57,10 +57,13 @@ from aquakin.integrate.seam import (
 )
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.calibrate import _free_ic_slots, _normalize_free_ic
+from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import _native_window, check_start_finite, sampled_rhs
 from aquakin.plant.influent import warn_if_outside_records
+from aquakin.plant.negative_check import SolveStart, check_plant_states
 from aquakin.plant.results import PlantSolution
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
+from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.switch_constants import refuse_switch_parameters
 
 logger = logging.getLogger(__name__)
@@ -629,7 +632,7 @@ def steady_state_sensitivity(
         caller can assess its conditioning without recomputing it, as
         :meth:`steady_state_dgsm` does to flag near-singular operating points).
     **steady_kwargs
-        Forwarded to :meth:`steady_state` (e.g. ``max_iter``).
+        Forwarded to :meth:`steady_state` (e.g. ``max_iter``, ``check_washout``).
 
     Returns
     -------
@@ -650,6 +653,7 @@ def steady_state_sensitivity(
     Exact when the steady Jacobian ``dF/dy`` is full rank (true for the shipped
     models at their operating point; see :func:`solve_steady_state`).
     """
+    plant = plant._solution_plant()  # the plant as it stands, compiled
     params, wrt_list = _params_and_wrt(plant, params, wrt)
     if state is not None:
         # No solve runs to refuse a non-finite start, so refuse it here, as
@@ -884,7 +888,7 @@ def steady_state_dgsm(
         unless the caller enables INFO logging, e.g.
         ``logging.basicConfig(level=logging.INFO)``.
     **steady_kwargs
-        Forwarded to :meth:`steady_state` (e.g. ``max_iter``).
+        Forwarded to :meth:`steady_state` (e.g. ``max_iter``, ``check_washout``).
 
     Returns
     -------
@@ -1132,9 +1136,11 @@ def solve_sensitivity(
     from aquakin.integrate._common import friendly_solve_errors
 
     corrector = settings.corrector
+    plant = plant._solution_plant()  # the plant as it stands, compiled
     plant._build_state_layout()
     plant._build_parameter_layout()
     params_full, free_list = _params_and_wrt(plant, params, wrt)
+    check_solve_start(plant, params_full)  # the solve reads traced parameters
     _refuse_switches(plant, free_list)
     y0 = plant.initial_state() if y0 is None else jnp.asarray(y0)
     check_start_finite(plant, params_full, y0)
@@ -1150,6 +1156,7 @@ def solve_sensitivity(
     if t_eval is not None:
         validate_t_eval(t_eval, t0, t1)
     warn_if_outside_records(plant.influents, t0, t1, plant.time_unit)
+    warn_far_from_design_flow(plant, t0, t1)
     t0a = jnp.asarray(t0)
 
     # Cached recycle / flow maps (state-invariant for fixed-pump plants): run
@@ -1213,6 +1220,9 @@ def solve_sensitivity(
         ys, S, stats = check_solve_result(
             result, (ys, S, stats), max_steps=settings.max_steps, what="plant sensitivity solve"
         )
+    check_plant_states(
+        plant, "plant sensitivity solve", ys, SolveStart(y0, settings.rtol, tol.atol)
+    )
     S = columns.initial_state_columns(S)
     ts = te if time_factor == 1.0 else te / time_factor
     if return_stats:
@@ -1471,6 +1481,7 @@ def _reverse_value_jac(plant, params, wrt_idx, *, output_fn, t_span, t_eval, y0,
     # The solve below runs under jax.jit, where params and y0 are traced and
     # Plant.solve cannot check them, so a non-finite start is refused here.
     check_start_finite(plant, params, plant.initial_state() if y0 is None else jnp.asarray(y0))
+    check_solve_start(plant, params)
     # max_steps / factormax are taken as plain keywords in both modes, since
     # forward mode passes them to solve_sensitivity as such; here they become
     # the IntegratorConfig Plant.solve takes, so one call works in either mode.

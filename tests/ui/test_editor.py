@@ -12,6 +12,8 @@ import pytest
 import yaml
 from trame.app import get_server
 
+import aquakin
+from aquakin.plant.bsm import build_bsm1
 from aquakin_ui.app import Editor
 from aquakin_ui.document import edge_id
 from aquakin_ui.results import fmt
@@ -1060,6 +1062,25 @@ def test_the_plants_findings_reach_the_checks_tab(tmp_path):
         )
         assert ed.plant_findings({"ok": False, "error": "no unit"}) == (["plant: no unit"], [])
         assert ed.plant_findings(None) == ([], [])
+    finally:
+        ed.worker.stop()
+
+
+def test_the_checks_tab_says_that_bsm1_reads_its_constants_at_the_wrong_temperature(tmp_path):
+    """A BSM1 flowsheet saved from plain ``asm1``, whose influent has a temperature:
+    the user reads it before a run (#1960), not only with the run's results."""
+    model = aquakin.load_model("asm1")
+    plant = build_bsm1(model, use_takacs=False)
+    plant.add_influent("feed", model.influent({"SS": 69.5, "SNH": 31.56, "SALK": 7.0}, Q=18446.0, T=288.15))
+    plant.to_spec(tmp_path / "flowsheet.yaml")
+    server = get_server(name="aquakin-ui-temperature-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=tmp_path / "flowsheet.yaml")
+    try:
+        assert ed._check_plant()["ok"]
+        ed.publish(checks=False)
+        (found,) = [w for w in ed.state.check_warnings if "carries a temperature" in w]
+        assert "hold at 15 °C, but model 'asm1' reads them as values at 20 °C" in found
+        assert not any("temperature" in e for e in ed.state.errors)
     finally:
         ed.worker.stop()
 

@@ -620,6 +620,16 @@ class PHOperating(Protocol):
 
 
 @runtime_checkable
+class PHAtTemperature(Protocol):
+    """A unit that can give the pH its liquid would have at another temperature.
+
+    An interface whose constants are at one temperature
+    (:class:`FixedTemperatureTranslator`) reads the unit's pH there."""
+
+    def pH_at(self, state: jnp.ndarray, params: jnp.ndarray, T) -> jnp.ndarray: ...
+
+
+@runtime_checkable
 class FixedVolumeUnit(Protocol):
     """A unit with a fixed liquid volume, its ``volume`` setting (m³): a CSTR,
     the digester, an MBR, a storage tank, the Takacs clarifier (area × height).
@@ -877,6 +887,23 @@ class UnlocatedSwitchUnit(Protocol):
     """
 
     def unlocated_switches(self) -> list[str]: ...
+
+
+@runtime_checkable
+class SharedLimitUnit(Protocol):
+    """A unit that limits several of its settings together, and in a solve with traced
+    settings, which cannot be refused, brings them within that limit.
+
+    ``settings_within_shared_limit(values, free)`` takes every setting's value and the
+    names of those being fitted, and gives the fitted ones values within the limit, the
+    others staying as they are (:mod:`aquakin.plant.shared_limits`).
+    """
+
+    def flow_param_local_names(self) -> list[str]: ...
+
+    def settings_within_shared_limit(
+        self, values: dict[str, float], free: set[str]
+    ) -> dict[str, float]: ...
 
 
 @runtime_checkable

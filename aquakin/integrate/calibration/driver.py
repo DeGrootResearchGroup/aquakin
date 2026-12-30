@@ -30,7 +30,6 @@ from aquakin.integrate.calibration.multistart import (
     _run_multistart,
 )
 from aquakin.integrate.calibration.objective import _build_objective, _check_start_gradient
-from aquakin.integrate.calibration.problem import _noise_estimate
 from aquakin.integrate.calibration.response import nothing_responds
 from aquakin.integrate.calibration.result import CalibrationResult, _FitRecord
 from aquakin.utils.user_frames import USER_CALL_SKIP
@@ -251,7 +250,10 @@ def _fit_result(
     # Concentrated likelihood: the noise level of each output at the MAP.
     sigma_hat = None
     if problem.sigma_estimate:
-        sigma_hat = np.asarray(_noise_estimate(problem, fm, theta_opt))
+        # By the search's own compiled program, which takes any values the search does:
+        # a solve outside ``jax.jit`` can refuse them (a plant's settings, by its units).
+        assert bundle.sigma_hat_of is not None, "built for an estimated noise"
+        sigma_hat = np.asarray(bundle.sigma_hat_of(theta_opt))
 
     # --- Laplace posterior ---
     # Rate-only by default (pools held at the MAP); joint rate + pool with

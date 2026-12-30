@@ -561,12 +561,13 @@ def test_mass_balance_evaluates_each_series_once_over_many_save_times(asm1, monk
     the interpolated influent, the dose rebuilt at each saved state, and the
     aeration and reaction terms times the tank volume."""
     from aquakin.plant.balance import oxygen_transfer_history, unit_terms
+    from aquakin.plant.compiled import CompiledPlant
     from aquakin.plant.influent import InfluentSeries
     from tests.helpers import count_calls, dosed_tank_plant, held_solution
 
     plant, ts, Q, C = dosed_tank_plant(asm1)
     counted = [count_calls(monkeypatch, owner, name) for owner, name in (
-        (InfluentSeries, "at"), (Plant, "signals_at"), (CSTRUnit, "reaction_volumes"))]
+        (InfluentSeries, "at"), (CompiledPlant, "signals_at"), (CSTRUnit, "reaction_volumes"))]
     plant.mass_balance(held_solution(plant, 20), effluent_ports=["tank.out"])
     short = [len(calls) for calls in counted]
     for calls in counted:

@@ -206,6 +206,28 @@ decay then works on less chlorine for the rest of the day. The
 - **`log` of something that can reach zero.** Write `log(1 + [X]/K)`, or keep
   the argument positive some other way.
 
+### A result far below zero
+
+A solve that ends with a concentration more than 100 of its own tolerances below zero
+gives a `NegativeStateWarning`: no amount can be negative. An amount below a millionth
+of the largest concentration beside it is passed over.
+
+- **Without `clip_negative_states: true`**, the rates may have run away from a state just
+  below zero. Do not use the result: set the clip, or give a tighter `atol`.
+- **With it**, the model's own equations go there: a process goes on using a species that
+  has run out, because its rate has no term that stops it. Give the rate one, such as
+  `[NH4]/(K + [NH4])`. (`asm1` takes up ammonia without; `asm1_ammonia_limitation` has
+  it.) A start or a feed that gives a total less than its parts does the same to a total
+  such as `XTSS`.
+
+Charge balances (an alkalinity, or a species with `composition: {charge: ...}` alone)
+may be negative, and are not checked. Nor is a solve inside `jax.jit` or `jax.grad`,
+whose states have no values yet, and that includes the solves of `calibrate`,
+`sample_posterior` and `monte_carlo`: solve once yourself with the fitted or a sampled
+parameter vector. Only the last saved
+state is judged, so look yourself for a dip in between, as when a plant starts far from
+where it settles.
+
 ## Declaring each species' phase
 
 Each species can say which phase it is in: `soluble`, `particulate`, or `gas`
@@ -346,7 +368,8 @@ acknowledgements, and drops one by giving it an empty reason (`COD: ""`).
 A model with biomass declares its populations: which species is each one's
 biomass, which stores it keeps, what it grows on, and which oxidized nitrogen
 species it may produce. The rates do not read the block, but checks and tools
-do, so they need not guess from species names:
+do, so they need not guess from species names (without it, `Plant.steady_state`
+cannot warn that an organism was lost):
 
 ```yaml
 populations:

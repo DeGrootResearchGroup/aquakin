@@ -25,6 +25,7 @@ import lineax as lx
 import numpy as np
 import optimistix as optx
 from diffrax._root_finder._verychord import _small as _chord_small
+from diffrax._root_finder._verychord import _VeryChordState
 from jax.extend import core as jex_core
 from jax.typing import ArrayLike
 
@@ -1067,6 +1068,33 @@ def _is_stage_equation(args) -> bool:
     return isinstance(args, tuple) and len(args) in (7, 8)
 
 
+#: A residual that one correction leaves above this share of itself was not reduced.
+RESIDUAL_HELD = 0.5
+#: The share of the stage tolerance that an unsolved residual may leave over the step.
+UNSOLVED = 0.1
+#: A correction that moves a state by less than this share of it is rounding, and so is the
+#: residual it comes from: the difference of two fast opposite rates, say. No correction
+#: reduces that, and it is not counted as unsolved.
+ROUNDING = 1e3 * float(np.finfo(np.float64).eps)
+
+
+class StageState(_VeryChordState):
+    """The chord iteration's state, with the stage equation's last residual and
+    whether the correction before it left that residual unsolved."""
+
+    residual: Any
+    unsolved: Any
+
+
+def _with_residual(state) -> StageState:
+    """The start ``state`` of an iteration, with no residual known yet."""
+    if isinstance(state, StageState):
+        return state
+    fields = {f.name: getattr(state, f.name) for f in dataclasses.fields(_VeryChordState)}
+    zero = jax.tree.map(jnp.zeros_like, state.diff)
+    return StageState(**fields, residual=zero, unsolved=jnp.array(False))
+
+
 class StageChord(diffrax.VeryChord):
     """The stage iteration of every implicit solve: :class:`diffrax.VeryChord`
     with a convergence test that round-off cannot fail.
@@ -1126,7 +1154,7 @@ class StageChord(diffrax.VeryChord):
         if "init_state" in options:
             return options["init_state"]
         if not _is_stage_equation(args):
-            return self.linearized(fn, y, args, options, f_struct, aux_struct, tags)
+            return _with_residual(self.linearized(fn, y, args, options, f_struct, aux_struct, tags))
         static: list = []
 
         def formed():
@@ -1154,13 +1182,77 @@ class StageChord(diffrax.VeryChord):
                 lambda s: (s.linear_state[1], s.diffsize, s.diffsize_prev), blank, start
             )
 
-        return eqx.combine(jax.lax.cond(args[1] == 0, identity, replayed), static[0])
+        return _with_residual(
+            eqx.combine(jax.lax.cond(args[1] == 0, identity, replayed), static[0])
+        )
+
+    def step(self, fn, y, args, options, state: Any, tags):
+        """One chord iteration, noting an equation it leaves unsolved.
+
+        The correction ``M^-1 F`` measures how far the iterate is from the root only
+        if ``M`` is near the Jacobian there. Where a rate turns on a constant far
+        below the tolerance, ``M`` can hold a slope that exists only within that
+        constant of the present value: every correction is then tiny, while the
+        residual ``F``, in the units of the unknown itself, stays large. An iteration
+        that converges shrinks ``F``; ``unsolved`` marks one with an entry of ``F``
+        above the tolerance that the last correction did not halve.
+        """
+        fx, aux = fn(y, args)
+        jac, linear_state = state.linear_state
+        sol = lx.linear_solve(
+            jac, fx, self.linear_solver, state=jax.lax.stop_gradient(linear_state), throw=False
+        )
+        diff = sol.value
+        new_y = jax.tree.map(lambda a, d: a - d, y, diff)
+        scale = jax.tree.map(
+            lambda a, tol: tol + self.rtol * jnp.abs(a), new_y, self._atol_like(new_y)
+        )
+        diffsize = self.norm(jax.tree.map(lambda d, s: d / s, diff, scale))
+        held = self._held(fx, diff, state.residual, args)
+        unsolved = (state.step > 0) & held
+        new_state = StageState(
+            linear_state=state.linear_state,
+            diff=diff,
+            diffsize=diffsize,
+            diffsize_prev=state.diffsize,
+            result=optx.RESULTS.promote(sol.result),
+            step=state.step + 1,
+            residual=fx,
+            unsolved=unsolved,
+        )
+        return new_y, new_state, aux
+
+    def _held(self, fx, diff, before, args):
+        """Whether an entry of the residual was not reduced, and would leave the
+        state off by more than ``UNSOLVED`` of the stage tolerance over the step."""
+        if not _is_stage_equation(args):
+            return jnp.array(False)
+        if len(args) == 8:
+            *_, prod, _, base, _, control = args
+            change, moved = prod(fx, control), prod(diff, control)
+        else:
+            *_, base, _, _ = args
+            change, moved = fx, diff
+
+        def entry(f, last, dy, step, y, tol):
+            large = jnp.abs(dy) > UNSOLVED * (tol + self.rtol * jnp.abs(y))
+            kept = f * last > RESIDUAL_HELD * last**2
+            return jnp.any(large & kept & (jnp.abs(step) > ROUNDING * jnp.abs(y)))
+
+        held = jax.tree.map(entry, fx, before, change, moved, base, self._atol_like(base))
+        return jnp.any(jnp.asarray(jax.tree.leaves(held)))
+
+    def _atol_like(self, y):
+        """``atol`` for each leaf of ``y``: one value for all, or a matching tree."""
+        if jax.tree.structure(self.atol) == jax.tree.structure(y):
+            return self.atol
+        return jax.tree.map(lambda _: self.atol, y)
 
     def linearized(self, fn, y, args, options, f_struct, aux_struct, tags):
         """The iteration's start with the Jacobian of ``fn`` at ``y`` formed."""
-        return super().init(fn, y, args, options, f_struct, aux_struct, tags)
+        return _with_residual(super().init(fn, y, args, options, f_struct, aux_struct, tags))
 
-    def terminate(self, fn, y, args, options, state, tags):
+    def terminate(self, fn, y, args, options, state: Any, tags):
         """Decide whether the chord iteration stops, and how.
 
         Returns
@@ -1181,6 +1273,7 @@ class StageChord(diffrax.VeryChord):
         moved = jax.tree.map(lambda new, step: jnp.any(new + step != new), y, state.diff)
         absorbed = jnp.invert(jnp.any(jnp.asarray(jax.tree.leaves(moved))))
         converged = _chord_small(state.diffsize) | (remaining < self.kappa) | absorbed
+        converged = converged & jnp.invert(state.unsolved & jnp.invert(absorbed))
         iterate_on = self.persistent & (rate < 1) & jnp.invert(converged)
         terminate = at_least_two & jnp.invert(iterate_on)
         chord_result = optx.RESULTS.where(
@@ -1446,37 +1539,63 @@ class SampledCallable(eqx.Module):
         Ascending sample times, shape ``(n,)``.
     repeats : jnp.ndarray, optional
         Switches of the input that repeat, shape ``(m, 2)``: each row a time and
-        a period. Every step lands on each of their occurrences too.
+        a period.
+    jumps : jnp.ndarray, optional
+        Switches of the input that happen once, ascending, shape ``(k,)``. The
+        solve crosses these and each occurrence of ``repeats`` in a step of its
+        own (:class:`_CrossJumps`).
     """
 
     fn: Callable
     step_ts: jax.Array
     repeats: jax.Array | None = None
+    jumps: jax.Array | None = None
 
     def __call__(self, *args):
         """``fn(*args)``."""
         return self.fn(*args)
 
 
+#: How far before and after a jump of the input a solve ends a step, relative to
+#: the time of the jump. It covers the rounding of the time a switch is worked out
+#: at against the time the input switches at, some tens of floating-point spacings,
+#: and the state hardly moves over it.
+_JUMP_GAP = 1e-14
+
+
 class StepTimes(eqx.Module):
-    """The times every step of a solve must land on: ``ts``, ascending, and every
-    occurrence of the ``repeats`` (rows of a time and a period)."""
+    """The times the steps of a solve are bound to: they land on ``ts``,
+    ascending, and cross each jump of the input, one of ``jumps`` (once) or an
+    occurrence of the ``repeats`` (rows of a time and a period), in a step of its
+    own, from just before it to just after it."""
 
     ts: jax.Array
     repeats: jax.Array
+    jumps: jax.Array = eqx.field(default_factory=lambda: jnp.zeros((0,)))
 
     def with_times(self, times: jax.Array) -> StepTimes:
         """These times and ``times``."""
-        return StepTimes(jnp.sort(jnp.concatenate([self.ts, times])), self.repeats)
+        return StepTimes(jnp.sort(jnp.concatenate([self.ts, times])), self.repeats, self.jumps)
 
-    def next_repeat(self, t, slack) -> jax.Array:
-        """The first occurrence of a repeat more than ``slack`` after ``t``."""
+    def next_crossing(self, t) -> tuple[jax.Array, jax.Array]:
+        """Where the crossing of the first jump not yet behind ``t`` starts and
+        ends; infinite when there is none. A jump is behind ``t`` once a step has
+        ended after it, to rounding."""
         at, period = self.repeats[:, 0], self.repeats[:, 1]
-        # The occurrence found by division can be the one a step just landed on,
-        # to rounding: the slack passes over it.
-        upcoming = at + period * (jnp.floor((t + slack - at) / period) + 1.0)
-        upcoming = jnp.where(upcoming <= t + slack, upcoming + period, upcoming)
-        return jnp.min(jnp.where(jnp.isfinite(upcoming), upcoming, jnp.inf))
+        nearest = at + period * jnp.round((t - at) / period)
+        candidates = jnp.concatenate([self.jumps, nearest, nearest + period])
+        gap = _JUMP_GAP * jnp.abs(candidates)
+        ahead = jnp.isfinite(candidates) & (t < candidates + 0.75 * gap)
+        jump = jnp.min(jnp.where(ahead, candidates, jnp.inf), initial=jnp.inf)
+        gap = jnp.where(jnp.isfinite(jump), _JUMP_GAP * jnp.abs(jump), 0.0)
+        return jump - gap, jump + gap
+
+    def next_boundary(self, t) -> tuple[jax.Array, jax.Array]:
+        """The next end or start of a crossing after ``t``, and whether ``t`` is
+        inside one, so that a step from ``t`` crosses the jump."""
+        start, end = self.next_crossing(t)
+        inside = t >= start - 0.25 * (end - start) / 2.0
+        return jnp.where(inside, end, start), inside
 
     def passed(self, t0, t) -> jax.Array:
         """How many occurrences of the repeats lie after ``t0`` and up to ``t``."""
@@ -1504,11 +1623,16 @@ def sample_times(fn) -> jax.Array | StepTimes | None:
     Returns
     -------
     jax.Array, StepTimes or None
-        :class:`StepTimes` for a callable with repeats.
+        :class:`StepTimes` for a callable with jumps or repeats.
     """
     if not isinstance(fn, SampledCallable):
         return None
-    return fn.step_ts if fn.repeats is None else StepTimes(fn.step_ts, fn.repeats)
+    if fn.repeats is None and fn.jumps is None:
+        return fn.step_ts
+    repeats = jnp.zeros((0, 2)) if fn.repeats is None else fn.repeats
+    if fn.jumps is None:
+        return StepTimes(fn.step_ts, repeats)
+    return StepTimes(fn.step_ts, repeats, fn.jumps)
 
 
 def with_sample_times(fn: Callable, times: jax.Array) -> SampledCallable:
@@ -1530,7 +1654,8 @@ def with_sample_times(fn: Callable, times: jax.Array) -> SampledCallable:
     """
     if not isinstance(fn, SampledCallable):
         return SampledCallable(fn, times)
-    return SampledCallable(fn.fn, jnp.sort(jnp.concatenate([fn.step_ts, times])), fn.repeats)
+    times = jnp.sort(jnp.concatenate([fn.step_ts, times]))
+    return SampledCallable(fn.fn, times, fn.repeats, fn.jumps)
 
 
 def outruns_dense_output(solver: diffrax.AbstractSolver) -> bool:
@@ -1664,27 +1789,34 @@ def recording_step_controller(
 
 
 def landing_controller(controller, step_times) -> diffrax.AbstractAdaptiveStepSizeController:
-    """``controller``, its steps clipped to land on ``step_times`` (a
-    :func:`sample_times`; ``None`` clips none)."""
+    """``controller``, its steps bound to ``step_times`` (a :func:`sample_times`;
+    ``None`` binds none)."""
     if step_times is None:
         return controller
     if isinstance(step_times, StepTimes):
-        controller = _LandOnRepeats(controller, step_times)
+        controller = _CrossJumps(controller, step_times)
         step_times = step_times.ts
         if step_times.shape[0] == 0:
             return controller
     return diffrax.ClipStepSizeController(controller, step_ts=step_times)
 
 
-#: How close to a repeating switch counts as having landed on it, relative to
-#: the time: the rounding of a time worked out from a whole number of periods.
-_REPEAT_RTOL = 1e-13
+class _CrossJumps(StepRecorder):
+    """A :class:`StepRecorder`'s steps, crossing each jump of the input in a step
+    of its own.
 
+    A step that ends on a jump evaluates its last stage after it, and one that
+    starts there may evaluate its first before it. Its error estimate then holds
+    the jump, times the step, and where that is large for the tolerance (flow
+    into an empty tank) no step size passes. So a step ends just before the jump,
+    and the next, over :data:`_JUMP_GAP`, is kept whatever its error estimate:
+    the state hardly moves in it, and the steps on either side see one side of
+    the jump each. The step after the crossing has the size the controller
+    proposed before it.
 
-class _LandOnRepeats(StepRecorder):
-    """A :class:`StepRecorder`'s steps, each ending on the next repeating switch
-    of ``step_times`` it would pass. The switches are found as the solve goes, so
-    neither their number nor a traced period has to be known before it."""
+    ``Kvaerno5`` (``order=5``) has a stage 5 % beyond the end of its step, so its
+    steps up to a jump still see it, within the tolerance: it takes more of them.
+    """
 
     step_times: StepTimes
 
@@ -1692,24 +1824,39 @@ class _LandOnRepeats(StepRecorder):
         self.controller = controller
         self.step_times = step_times
 
-    def _clip(self, t0, t1):
-        return jnp.minimum(t1, self.step_times.next_repeat(t0, _REPEAT_RTOL * jnp.abs(t0)))
-
     def wrap(self, direction):
-        times = StepTimes(self.step_times.ts, self.step_times.repeats * jnp.array([direction, 1]))
-        return _LandOnRepeats(self.controller.wrap(direction), times)
+        times = self.step_times
+        times = StepTimes(
+            times.ts, times.repeats * jnp.array([direction, 1]), times.jumps * direction
+        )
+        return _CrossJumps(self.controller.wrap(direction), times)
 
     def init(self, terms, t0, t1, y0, dt0, args, func, error_order):
         tnext, state = self.controller.init(terms, t0, t1, y0, dt0, args, func, error_order)
-        return self._clip(t0, tnext), state
+        boundary, inside = self.step_times.next_boundary(t0)
+        return jnp.minimum(tnext, boundary), (state, inside, tnext - t0)
 
     def adapt_step_size(
         self, t0, t1, y0, y1_candidate, args, y_error, error_order, controller_state
     ):
-        keep, next_t0, next_t1, *rest = self.controller.adapt_step_size(
-            t0, t1, y0, y1_candidate, args, y_error, error_order, controller_state
+        inner, crossing, size = controller_state
+        keep, next_t0, next_t1, made_jump, state, result = self.controller.adapt_step_size(
+            t0, t1, y0, y1_candidate, args, y_error, error_order, inner
         )
-        return (keep, next_t0, self._clip(next_t0, next_t1), *rest)
+        # A crossing that failed to solve its stages has an infinite error.
+        solved = jnp.all(
+            jnp.stack([jnp.all(jnp.isfinite(leaf)) for leaf in jax.tree.leaves(y_error)])
+        )
+        crossed = crossing & solved
+        keep = keep | crossed
+        next_t0 = jnp.where(crossed, t1, next_t0)
+        next_t1 = jnp.where(crossed, t1 + size, next_t1)
+        # What the controller remembers of its errors is of the steps it chose.
+        state = jax.tree.map(lambda old, new: jnp.where(crossed, old, new), inner, state)
+        size = jnp.where(crossing, size, next_t1 - next_t0)
+        boundary, inside = self.step_times.next_boundary(next_t0)
+        next_t1 = jnp.minimum(next_t1, boundary)
+        return keep, next_t0, next_t1, made_jump, (state, inside, size), result
 
 
 def _run_diffeqsolve(
@@ -1904,7 +2051,7 @@ def make_chemistry_rhs(
     # The right-hand side is sampled wherever its conditions are.
     if not isinstance(cond_fn, SampledCallable):
         return rhs
-    return SampledCallable(rhs, cond_fn.step_ts, cond_fn.repeats)
+    return SampledCallable(rhs, cond_fn.step_ts, cond_fn.repeats, cond_fn.jumps)
 
 
 def solve_chemistry(

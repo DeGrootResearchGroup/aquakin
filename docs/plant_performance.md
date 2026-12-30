@@ -609,15 +609,12 @@ root of the plant RHS `F(y)=dy/dt=0` directly by **pseudo-transient continuation
 (PTC)** rather than integrating until the dynamics die out. The core lives in
 [`plant/steady.py`](aquakin/plant/steady.py) (`solve_steady_state` / `ptc_forward`)
 and is reusable on any `rhs(y, params)` — `BiofilmReactor.steady_state` is also
-routed through it (replacing the Levenberg–Marquardt root-find that stalled). PTC takes damped-Newton steps
-`(V/δ − J)·Δy = F(y)` with the exact AD Jacobian `J = ∂F/∂y` (forward-mode) and a
-**per-state** pseudo-time `V/δ`, `V = diag(max(|y|, floor))`: at small `δ` the
-step is a stable backward-Euler move along the physical transient (globally
-convergent, like time-stepping — the regime where a plain Newton root-find
-stalls), and as the Switched-Evolution-Relaxation ramp `δ ← δ·min(cap,
-‖F_old‖/‖F_new‖)` grows `δ` the term vanishes and it becomes Newton (quadratic
-terminal convergence). The per-state `V` is essential — plant states span orders
-of magnitude (DO ~2, heterotrophs ~2000, gas ~1e-3) and a scalar `I/δ` thrashes.
+routed through it (replacing the Levenberg–Marquardt root-find that stalled). PTC takes backward Euler
+steps in time, `(I/δ − J)·Δy = F(y)`, with the exact AD Jacobian `J = ∂F/∂y`
+(forward-mode), one linear solve each. The step length `δ` follows from an estimate of
+the step's error (6 % of each state's size, root mean square over the states), so the
+iteration follows the plant's own path coarsely, and becomes Newton (quadratic terminal
+convergence) near the root, where the rates and so the error vanish.
 This is the standard method for "forward integration converges but Newton stalls"
 stiff systems (Kelley–Keyes 1998; the flowsheet form is Pattison–Baldea 2014) and
 is what production simulators use to snap to steady state on any topology.
@@ -821,6 +818,22 @@ is what production simulators use to snap to steady state on any topology.
   sensitivity was either a real marginally-stable operating point (keep) or a
   washout state past the fold (exclude), which the arclength distinguishes where
   `cond(J)` — baseline ~1e10 from state scaling, not a fold signal — could not.
+- **One time step for all states, its length from its error (#2198).** The iteration
+  used to give each state its own pseudo-time in proportion to its size,
+  `V = diag(max(|y|, floor))`, with the step length ramped by the residual (SER). Its path
+  was then not the plant's, however small the steps, and where a plant has several stable
+  steady states it could end in one the plant does not reach, reported converged. Starts
+  moved at random by up to 50 %, right before → after: BSM1 on `asmn_n2o` 24 of 80 → all;
+  BSM2 32 of 40 → all; a digester fed acetate 45 of 61 → all. A common step with the SER
+  ramp was not enough: with the ramp's factor held above 1/5 it stalled where a fast
+  state's relative rate jumps (UV/H₂O₂, 400 iterations), and held above 1/2 it washed the
+  PAOs out of a `plantwide_bio_p` A²O. The error estimate gets both right. **Do not
+  loosen the tolerance of 6 %** (`PTC_ERROR_TOL`) to save steps: from about 8 % the A²O
+  search stops converging (starts not converged: 0 of 160 at 5 % and at 7 %, 1 of 320 at
+  6 %, 3 of 160 at 8 %, 99 of 160 at 10 %, 230 of 320 at 12 %, 21 of 320 at 25 %), though no
+  start ended in a wrong state and BSM1 on `asmn_n2o` took 30 to 50 % fewer steps at 12 %
+  and 25 %. The next two
+  entries and the per-state scaling after them describe the old iteration.
 - **Step-acceptance guard (the robustness lever, `divergence_factor`).** PTC is
   legitimately **non-monotone** — a healthy step can spike the scaled residual
   (~20–30× on the BSM plants) and recover, so the ramp must accept those. But a
@@ -2019,7 +2032,7 @@ digester's own state-derived (charge-balance speciation) pH each RHS — as in t
 benchmark, where the interface pH is the digester's. The plumbing: each interface
 declares `needs_dest_pH` (`asm2adm`, whose destination is the digester) or
 `needs_src_pH` (`adm2asm`, whose source is the digester), and
-`Plant._collect_inputs` reads that unit's `operating_pH(state, params)` and passes
+`Plant._collect_inputs` reads that unit's pH at the interface's `T_op` (`pH_at`) and passes
 it as `translate(..., digester_pH=...)`. The `pH_adm` parameter (default 7.0) is
 only the fallback for a standalone `translate` call with no plant to supply it.
 This is the **only pH-dependent part of the maps** (the inorganic-carbon and

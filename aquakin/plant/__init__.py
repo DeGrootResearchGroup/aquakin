@@ -71,6 +71,7 @@ from aquakin.plant.design import (
     size_activated_sludge,
     sludge_metrics,
 )
+from aquakin.plant.design_flow import DesignFlowWarning
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.errors import (
@@ -161,6 +162,7 @@ from aquakin.plant.translators import (
 )
 from aquakin.plant.units import AssumedUnits, FlowContext, StatelessUnit, Unit
 from aquakin.plant.units_check import PlantUnitIssue, PlantUnitsReport
+from aquakin.plant.washed_out import WashedOutWarning
 from aquakin.plant.metrics import (
     aeration_energy,
     carbon_mass,
@@ -228,6 +230,7 @@ __all__ = [
     "ComponentBalance",
     "Connection",
     "CostFactors",
+    "DesignFlowWarning",
     "DosingUnit",
     "EvaluationSettings",
     "ExpressionController",
@@ -310,6 +313,7 @@ __all__ = [
     "UnitsError",
     "UnknownPortError",
     "UnknownUnitError",
+    "WashedOutWarning",
     "WiringError",
     "a2o_influent",
     "a2o_warm_start",

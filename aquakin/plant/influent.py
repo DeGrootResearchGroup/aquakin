@@ -28,6 +28,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.negative_states import charge_only_species
 from aquakin.core.provenance import Source
 from aquakin.core.temperature import ZERO_CELSIUS, refuse_temperature_on_other_scale
 from aquakin.core.time_expr import (
@@ -141,19 +142,6 @@ _SOLVE_DIP = 0.01
 _TRACE_DIP = 100.0
 
 
-#: The charge balances the shipped models hold, whose composition is empty.
-_CHARGE_BALANCES = frozenset({"SALK", "SHCO", "S_cat", "S_an"})
-
-
-def charge_only_species(model: CompiledModel) -> set[str]:
-    """The species of ``model`` that are a balance of charge and no material, so that an
-    acid stream has them below zero: the shipped models' alkalinities and strong ions,
-    and any species declared with ``composition: {charge: ...}`` alone. A species that
-    declares nothing is taken for a material."""
-    declared = {s for s, held in model.species_composition.items() if set(held) == {"charge"}}
-    return declared | (_CHARGE_BALANCES & set(model.species))
-
-
 def _check_concentrations(t, C, model: CompiledModel) -> None:
     """Refuse a concentration that is not finite, or is below zero by more than an
     earlier solve leaves in a stream (:data:`_SOLVE_DIP`). Traced values are not
@@ -190,6 +178,11 @@ def _check_concentrations(t, C, model: CompiledModel) -> None:
         )
 
 
+def _sampled(influent, t) -> tuple[jnp.ndarray, jnp.ndarray]:
+    """An influent's flow and concentrations at the times ``t``."""
+    return jax.vmap(lambda at: (lambda s: (s.Q, s.C))(influent.at(at)))(t)
+
+
 def pattern_errors(name: str, influent, t0: float, t1: float) -> list[ValueError]:
     """What an influent written as expressions of time gives below zero in ``(t0, t1)``.
 
@@ -213,7 +206,7 @@ def pattern_errors(name: str, influent, t0: float, t1: float) -> list[ValueError
     # Concrete also when the solve is traced.
     with jax.ensure_compile_time_eval():
         t = jnp.linspace(t0, t1, _PATTERN_SAMPLES)
-        Q, C = jax.vmap(lambda at: (lambda s: (s.Q, s.C))(influent.at(at)))(t)
+        Q, C = _sampled(influent, t)
         times, Q, C = np.asarray(t), np.asarray(Q), np.asarray(C)
         signed = charge_only_species(influent.model)
     columns = [("flow Q", Q)]
@@ -569,7 +562,7 @@ class InfluentSeries:
         >>> InfluentSeries.constant(net, {"SS": 60.0, "SNH": 25.0}, Q=18446.0)
         >>> InfluentSeries.constant(net, SS=400.0, Q=2.0)
         """
-        C = model.concentrations(overrides, base=base, **species)
+        C = model._concentrations(overrides, base, species)  # checked by add_influent
         # Two identical samples -> a genuine constant: jnp.interp clamps outside
         # the range and interpolates a flat line within it, so any solve horizon
         # sees the same value.
@@ -1810,11 +1803,34 @@ class InfluentExpression:
             C = C.at[index].set(jnp.asarray(fn(t, values), dtype=float))
         T = None if self._T_fn is None else jnp.asarray(self._T_fn(t, values), dtype=float)
         return Stream(
-            Q=jnp.asarray(self._Q_fn(t, values), dtype=float),
+            Q=expression_flow(self, t, values),
             C=C,
             model=self.model,
             scalars=make_scalars(T=T),
         )
+
+
+def expression_flow(
+    feed: InfluentExpression, t: ArrayLike, values: Mapping[str, ArrayLike] | None = None
+) -> jnp.ndarray:
+    """The flow of ``feed`` alone at ``t``, without its composition.
+
+    Parameters
+    ----------
+    feed : InfluentExpression
+        The influent.
+    t : array-like
+        The time or times, on the influent's clock.
+    values : mapping of str to array-like, optional
+        As for :meth:`InfluentExpression.at`.
+
+    Returns
+    -------
+    jnp.ndarray
+        The flow, of the shape of ``t``.
+    """
+    t = jnp.asarray(t, dtype=float)
+    return jnp.broadcast_to(jnp.asarray(feed._Q_fn(t, values), dtype=float), t.shape)
 
 
 def written_clock(feed: InfluentSeries | InfluentExpression) -> str | None:
@@ -1923,6 +1939,22 @@ def _differs(samples) -> bool:
         return True
     values = np.asarray(samples)
     return bool(np.any(values != values[:1]))
+
+
+def influent_peaks(influent) -> dict:
+    """Each species' largest concentration in ``influent``, by name: over the
+    samples of a record, and at ``t = 0`` for a feed given as expressions."""
+    # Concrete also when a caller's trace adds the influent.
+    with jax.ensure_compile_time_eval():
+        if isinstance(influent, InfluentSeries):
+            # The samples themselves: read at its own times, a step (one time given
+            # twice) has the value of one side only.
+            C = _influent_values(influent)["C"]
+        else:
+            _, C = _sampled(influent, jnp.zeros(1))
+        if is_traced(C):
+            return {}
+        return dict(zip(influent.model.species, np.asarray(C).max(axis=0), strict=True))
 
 
 def warn_if_outside_records(

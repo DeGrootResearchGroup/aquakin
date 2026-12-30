@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
+from aquakin.core.kernels import at_least
 from aquakin.core.phases import particulate_species
 from aquakin.plant._constants import check_not_negative, check_positive
 from aquakin.plant.coupling import CouplingAware
@@ -275,9 +276,9 @@ class MBRUnit(
         The two outflows sum to ``q_in``: a feed below ``waste_flow`` is all
         wasted (the waste pump cannot draw more than arrives at constant
         volume) and the permeate stops."""
-        q_waste = jnp.minimum(self._setting("waste_flow", params), q_in)
-        q_perm = q_in - q_waste
-        return q_perm, q_waste
+        waste_flow = self._setting("waste_flow", params)
+        q_perm = at_least(q_in - waste_flow, 0.0)
+        return q_perm, q_in - q_perm
 
     def _permeate_multiplier(self, params) -> jnp.ndarray:
         """Per species, the fraction the permeate carries: 1 for a soluble,

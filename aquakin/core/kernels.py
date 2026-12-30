@@ -35,30 +35,32 @@ from jax.typing import ArrayLike
 
 from aquakin.core.tracing import is_traced
 
-__all__ = ["nonnegative", "safe_log", "safe_pow", "safe_sqrt"]
+__all__ = ["at_least", "safe_log", "safe_pow", "safe_sqrt"]
 
 
-def nonnegative(x: ArrayLike) -> jnp.ndarray:
-    """``max(x, 0)`` whose derivative at exactly zero is 1, not 0.5.
+def at_least(x: ArrayLike, bound: ArrayLike) -> jnp.ndarray:
+    """``max(x, bound)``, whose derivative is ``x``'s at ``x == bound``.
 
-    ``jnp.maximum`` splits its derivative evenly between its arguments where
-    they tie. A concentration often sits at exactly zero (an organism nobody
-    seeded, a species the feed lacks), and it can only rise from there, so its
-    derivative is the one from above. With the even split the rate Jacobian by
-    that state is half its right value, and every gradient through it is wrong
-    by a finite amount that no comparison of AD methods shows.
+    ``jnp.maximum`` gives each argument half of it at a tie, and a value is often
+    exactly on its bound: the concentration of an organism nobody seeded or a species
+    the feed lacks, the flow of a closed pump. It can only rise from there, so its
+    derivative is the one from above. With the even split the rate Jacobian by such a
+    concentration is half its right value, and every gradient through it is wrong by a
+    finite amount that no comparison of AD methods shows.
 
     Parameters
     ----------
-    x : array_like
-        The value to clip, of any shape.
+    x : jax.typing.ArrayLike
+        The value to bound, of any shape.
+    bound : jax.typing.ArrayLike
+        Its lower bound.
 
     Returns
     -------
     jnp.ndarray
-        ``x`` where it is not negative (NaN stays NaN), else 0.
+        ``x`` where it is not below ``bound`` (NaN stays NaN), else ``bound``.
     """
-    return jnp.where(jnp.asarray(x) < 0.0, 0.0, x)
+    return jnp.where(jnp.asarray(x) < bound, bound, x)
 
 
 def safe_log(x):

@@ -92,6 +92,7 @@ from aquakin.integrate.forward_sensitivity import (
     sensitivity_request,
 )
 from aquakin.integrate.mineral_check import check_profile
+from aquakin.integrate.negative_check import check_saved_states
 from aquakin.integrate.steady import solve_steady_state, steady_scale_floor
 
 
@@ -798,6 +799,7 @@ class BiofilmReactor(
             ts, ys = check_solve_result(
                 result, (ts, ys), max_steps=self.max_steps, what="biofilm reactor solve"
             )
+        check_saved_states(self, "biofilm reactor solve", y0, ys, self._place_names().__getitem__)
         self._check_minerals("biofilm reactor solve", ts, ys, params, condition_arrays)
         # ys: (n_t, n_comp, n_species). Bulk is compartment 0.
         if _time_factor != 1.0:
@@ -1032,6 +1034,10 @@ class BiofilmReactor(
         maturation (``feed=...``, ``dilution_rate>0``) whose steady bulk is the
         predicted effluent and whose biofilm profile is a downstream batch IC.
 
+        Nothing here checks that the profile found is the one the reactor reaches from
+        ``C0``: one with an organism washed out can be found where a long
+        :meth:`solve` keeps it (:meth:`aquakin.Plant.steady_state` checks for that).
+
         Parameters
         ----------
         C0 : jnp.ndarray
@@ -1092,14 +1098,13 @@ class BiofilmReactor(
         seed = jax.lax.stop_gradient(seed)  # root-find seed: no path gradient
 
         # Solve RHS=0 on the flattened ``(n_comp, n)`` profile by pseudo-transient
-        # continuation. PTC damps each step by a per-state pseudo-time that ramps
-        # from a stable time-stepping move (far from the root) to a full Newton
-        # step (near it), so it is robust to the difficulties of the stiff/slow
+        # continuation. PTC follows the film in time far from the root, with steps as
+        # long as their error allows, and takes full Newton steps near it,
+        # so it is robust to the difficulties of the stiff/slow
         # biofilm steady state that defeat a plain Newton or Levenberg--Marquardt
         # root-find: a generically singular reaction Jacobian (dormant species
         # under an anaerobic feed, or a density-capped layer, give zero rows) and
-        # Newton overshoot into non-physical states. The per-state scaling weighs
-        # the O(1e3) biomass and O(1) soluble modes comparably. The result is
+        # Newton overshoot into non-physical states. The result is
         # differentiable w.r.t. ``params`` through the implicit function theorem
         # (see :func:`aquakin.integrate.steady.solve_steady_state`).
         # The condition fields go in with the parameters, so the

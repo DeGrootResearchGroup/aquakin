@@ -64,6 +64,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/collapse.py": frozenset({"_unit_order"}),
     # The absent-mineral check perturbs every entry of a solid in the plant's RHS.
     "plant/mineral_check.py": frozenset({"_rhs", "_solve_cache", "_state_layout", "_unit_order"}),
+    # The far-below-zero check reads each unit's part of the saved states.
+    "plant/negative_check.py": frozenset({"_state_layout", "_unit_order"}),
     # Audits: the mass balance and the units check walk units in order and
     # read their layouts and parameter slices; the balance's reaction integral
     # rebuilds each unit's RHS inputs and signals at the saved states.
@@ -88,10 +90,19 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/aeration_history.py": frozenset({"_coerce_params", "_params_for_unit"}),
     "plant/biogas.py": frozenset({"_build_parameter_layout", "_params_for_unit"}),
     # The BSM1 builder sets the benchmark's ASM1 set as the plant's defaults.
-    "plant/bsm/bsm1.py": frozenset({"_parameter_defaults"}),
+    "plant/bsm/bsm1.py": frozenset({"_misread_defaults", "_parameter_defaults"}),
+    # The check that those defaults are read at the temperature they hold at.
+    "plant/misread_constants.py": frozenset(
+        {
+            "_misread_defaults",
+            "_params_for_unit",
+        }
+    ),
     # The BSM evaluation reads the activated-sludge model's composition for its
     # effluent averages.
     "plant/bsm/evaluation.py": frozenset({"_params_for_unit"}),
+    # A fit is sampled on the compiled plant it was made on.
+    "plant/posterior.py": frozenset({"_copied_from"}),
     # Calibration and identifiability address units and endpoints by name.
     "plant/calibrate.py": frozenset(
         {
@@ -101,6 +112,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_named_positions",
             "_ordered_models",
             "_parse_endpoint",
+            "_solution_plant",
             "_state_layout",
             "_unit_or_raise",
         }
@@ -172,6 +184,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_parse_operating",
             "_recycle",
             "_rhs",
+            "_solution_plant",
             "_solve_cache",
             "_split_state",
         }
@@ -189,7 +202,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_colored",
             "_declared_time_unit",
             "_finalize_topology",
-            "_flow_affinity_checked",
+            "_checked_once",
             "_influents_added",
             "_influents_put",
             "_insertion_order",
@@ -197,13 +210,12 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_parameter_defaults",
             "_params_unit_cache",
             "_recycle",
-            "_recycle_convergence_checked",
             "_solve_cache",
             "_structure_settled",
             "_time_unit_key",
         }
     ),
-    # A solution's copy of its plant: every part a later edit could reach.
+    # The copy a compiled plant is built from: every part a later edit could reach.
     "plant/solved_plant.py": frozenset(
         {
             "_clock_inputs",
@@ -243,6 +255,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_derived_units",
             "_influents_added",
             "_insertion_order",
+            "_misread_defaults",
             "_parameter_defaults",
             "_parse_endpoint",
             "_settle_inputs",
@@ -257,6 +270,10 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
         {"_is_concentration_unit", "_params_for_unit", "_split_state", "_unit_order"}
     ),
     "plant/temperature.py": frozenset({"_temperature_units"}),
+    # The right-hand side with the influents held, as a key of the compiled solves.
+    "plant/steady_solve.py": frozenset({"_rhs"}),
+    # Which organisms a steady state has lost, read from the units' states.
+    "plant/washed_out.py": frozenset({"_split_state", "_unit_order"}),
     # The wrong-scale check of the temperatures a parameter vector sets.
     "plant/temperature_check.py": frozenset({"_plant_param_index"}),
     "study/simulate.py": frozenset({"_parse_endpoint"}),
@@ -269,8 +286,10 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_build_jitted_solve",
             "_build_parameter_layout",
             "_build_state_layout",
+            "_checked_once",
             "_coerce_params",
             "_collect_inputs",
+            "_colored",
             "_compute_signals",
             "_declared_time_unit",
             "_default_atol",
@@ -285,6 +304,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_inputs_by_unit",
             "_insertion_order",
             "_is_concentration_unit",
+            "_misread_defaults",
             "_named_positions",
             "_ordered_models",
             "_parameter_defaults",
@@ -293,6 +313,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_parse_endpoint",
             "_parse_operating",
             "_plant_param_index",
+            "_recycle",
             "_recycle_conns",
             "_recycle_keys",
             "_recycle_seeds",
@@ -302,6 +323,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_run_one_time_guards",
             "_signal_order",
             "_slice_unit_params",
+            "_solve_cache",
             "_solve_forward_fast",
             "_solve_jax_adjoint",
             "_solve_stable_adjoint",

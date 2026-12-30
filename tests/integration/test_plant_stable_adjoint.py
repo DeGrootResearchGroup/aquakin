@@ -507,13 +507,14 @@ def test_default_diff_routes_a_gradient_to_the_stable_adjoint(make_cstr_plant, m
     kw = dict(t_span=(0.0, T), t_eval=jnp.array([T]), rtol=1e-8, atol=1e-10)
 
     stable_calls = []
-    real_stable = plant._solve_stable_adjoint
+    compiled = plant.compile()  # what plant.solve runs on
+    real_stable = compiled._solve_stable_adjoint
 
     def recording_stable(*a, **k):
         stable_calls.append(a)
         return real_stable(*a, **k)
 
-    monkeypatch.setattr(plant, "_solve_stable_adjoint", recording_stable)
+    monkeypatch.setattr(compiled, "_solve_stable_adjoint", recording_stable)
 
     def final_b(k, **solve_kw):
         return plant.solve(params=base.at[0].set(k), **kw, **solve_kw).C_named("tank", "B")[-1]

@@ -241,6 +241,25 @@ grid = np.geomspace(low / half, high * half, 11)
 
 Where the Laplace interval is infinite or `nan`, start with a wide grid.
 
+**A fit with a second solution.** By default the profile fits the middle of the grid
+from `n_starts` starts and follows the best one outward, one fit per point. If the fit
+has another solution, such as a fast and a slow pool with their roles exchanged, that
+one can become the better further out. The profile does not notice, and the interval is
+then too narrow, without a warning. Where you suspect it:
+
+- Give a start for each solution, `OptimizerConfig(starts=[{...}, {...}])`. They are
+  tried at every grid point, which costs one more fit per start at each.
+- If you do not know the other solution, fit every point afresh from random starts
+  scattered widely: `sweep=SweepConfig(warm_start=False)` with
+  `OptimizerConfig(n_starts=8, jitter=1.5)`. That costs eight fits at each point. The
+  default `jitter` of 0.5 (a factor of about 1.6 in a rate) can be too small to reach
+  it.
+
+If the profile then lies lower at any point, the first run had missed a solution: use
+the new one. Such a profile can have two dips below the threshold. `prof.ci` is only the
+one around the lowest point, so look at `prof.delta_loss` against `prof.delta` for the
+other values that fit.
+
 Pass the same `priors` and `free_ic` as to the fit. A prior on the profiled quantity
 counts at each grid value, as the priors on the others do, so the profile is that of
 the objective the fit minimized.

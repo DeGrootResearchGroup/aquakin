@@ -55,6 +55,8 @@ def test_the_saved_flowsheet_builds_todays_bsm2():
     np.testing.assert_array_equal(old.default_parameters(), new.default_parameters())
     a, b = old.to_spec(), new.to_spec()
     assert a["models"].keys() == b["models"].keys()
+    # 0.6.0 did not know a plant's design flow, so its file has none and warns of no feed.
+    assert a.pop("design_flow") is None and b.pop("design_flow") > 0
     # The two read their model files from their own folders.
     assert {**a, "models": None} == {**b, "models": None}
     assert spec_inputs(SAVED) == spec_inputs(current)
@@ -68,6 +70,14 @@ def test_a_changed_value_is_refused_by_name(kind, name):
     with pytest.raises(SpecError, match=rf"'{name}' is 0.05 here and .* \({parameter}\)") as error:
         _open(spec)
     assert not [other for other in FORMER - {name} if f"'{other}'" in str(error.value)]
+
+
+@pytest.mark.parametrize(("kind", "name"), [("asm1_to_adm1", "pK_a_ac_base"), ("adm1_to_asm1", "pK_w_base")])
+def test_a_changed_pka_that_never_had_an_effect_is_refused_with_its_default(kind, name):
+    """The file holds these at their defaults, and opens (above)."""
+    with pytest.raises(SpecError, match=rf"{name} has no effect.*restore the default") as error:
+        _open(_saved(kind, **{name: 5.5}))
+    assert "connections[" in str(error.value)
 
 
 def test_a_value_that_is_no_number_is_refused():

@@ -215,7 +215,7 @@ is in [Reading a plant solution](plants.md#reading-a-plant-solution).
 ### Changing it after a solve
 
 Assign a unit's setting or an influent's `Q`, `C` or `T`, or add a unit, at any time: the
-next solve uses it. A solution keeps the plant it was solved on, so it reads the same:
+next solve uses it. A solution keeps the plant it was solved on (`sol.plant`), so it reads the same:
 
 ```python
 before = line.sludge_age(line_sol).SRT
@@ -303,7 +303,7 @@ Every one documents its settings in the [API reference](api.md).
 | `PrimaryClarifier` | a primary clarifier with a flow-dependent removal correlation |
 | `IdealThickener` | an ideal solids separator: thickener or dewatering |
 | `MixerUnit`, `RatioSplitter`, `SetpointSplitter`, `ThresholdSplitter` | joining and splitting streams |
-| `StorageTank`, `HydraulicDelayUnit` | variable-volume storage with an overflow bypass, and a first-order hydraulic lag |
+| `StorageTank`, `HydraulicDelayUnit` | variable-volume storage with an overflow bypass (one that starts empty or nearly so keeps near its initial concentrations until about 0.01 % of its volume has come in), and a first-order hydraulic lag |
 | `DosingUnit` | inline chemical dosing of a `Reagent` (fixed, feedback-controlled, or read from a signal) |
 | `UVUnit`, `ChlorineContactUnit` | disinfection |
 | `PIController` | a proportional-integral controller with anti-windup |

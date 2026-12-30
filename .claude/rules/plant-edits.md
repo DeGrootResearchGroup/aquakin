@@ -36,7 +36,12 @@ follow. The caches themselves: `.claude/rules/plant-solve.md`.
   is warned of, never passed over (`_warn_of_kept_values`). `derived.same_value` counts what it cannot
   compare as different.
 - **Read `_influents_added` only after `adopt_replaced_influents`**, which refuses a deleted entry (#1412).
-- **A solution holds a copy of its plant** (`solved_plant.solved_copy`), and a function taking `(plant,
+- **Every solve runs on the compiled plant**: a function that builds a program or fills a cache starts with
+  `plant = plant._solution_plant()`, or its program closes over a plant that can be edited.
+- **A plant and its compiled plant share their caches** (`_solve_cache`, `_recycle`, `_colored`,
+  `_checked_once`) until an edit; `plant_edited` then gives the plant new ones, so read
+  `plant._solve_cache` again after a call that may find an edit.
+- **A solution holds the compiled plant that solved it**, and a function taking `(plant,
   solution)` starts with `plant = solved_plant(plant, solution)`. What `snapshot` sees changed in place,
   `detach` must copy. A new mutable `Plant` attribute is copied in `solved_plant.copy_plant`, or stated to
   be shared, and given to `CompiledPlant.__init__`.

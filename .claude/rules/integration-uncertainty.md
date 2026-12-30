@@ -34,6 +34,11 @@ paths:
   a profile's from `noise.profiled_dof`, never by counting. Finite
   differences of a solve see a false effect of it (it changes the solver's steps), so
   `_fd_residual_jacobian` takes which ones they are from the Hessian of exact gradients.
+  Decide it with `laplace._unseen`, never with `== 0`: a quantity that cancels in what is
+  measured leaves round-off in the Hessian.
+- **Judge a rule for a profile's interval on a steep-walled profile too**, not only on
+  quadratics: `_profile_floor` checks its parabola against the profile's secant lines,
+  since beside a wall it put the minimum far too deep, on any number of grid points.
 - One output without priors counts fitted quantities; otherwise each output's share
   is `trace(H^-1 F_j)` from the residual Jacobian (finite differences under
   `method="fd"`, so no new AD through the solve). Counting `N - p` over several

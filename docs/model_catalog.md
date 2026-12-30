@@ -122,8 +122,8 @@ The IWA Activated Sludge Models are the standard framework for biological carbon
 and nutrient removal in wastewater treatment. `aquakin` ships the reference
 models and several literature extensions. Concentrations are in `g/m³` of COD, N
 or P, suspended solids in g TSS/m³, and alkalinity in mol/m³ for `asm1` (and
-`asm1_ammonia_limitation`) but kmol/m³ for the ASM2d and ASM3 models. They
-integrate in **days**. Each model's default concentrations are a typical aerated
+`asm1_ammonia_limitation`) but kmol/m³ for the ASM2d and ASM3 models (7 mol/m³ is
+0.007 there; typing 7 warns). They integrate in **days**. Each model's default concentrations are a typical aerated
 mixed liquor (with established bio-P where it has PAOs). Some have [published
 parameter sets](parameter_sets.md) besides their defaults. As published,
 **alkalinity does not limit nitrification** in `asm1`,

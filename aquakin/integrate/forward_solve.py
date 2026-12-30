@@ -132,7 +132,14 @@ import jax
 import jax.numpy as jnp
 import jax.scipy.linalg as jsla
 
-from aquakin.integrate._solver import SolveStatus, StepTimes, recorded_step, sample_times
+from aquakin.integrate._solver import (
+    RESIDUAL_HELD,
+    ROUNDING,
+    SolveStatus,
+    StepTimes,
+    recorded_step,
+    sample_times,
+)
 from aquakin.integrate.exact_zeros import couplings, keep_exact_zeros
 
 # --- Kvaerno3 tableau (Kvaerno 2004; coefficients as in diffrax) -------------
@@ -391,6 +398,17 @@ def _stage_solve(residual, guess, lu, scale):
     with ``_ANDERSON_DEPTH = 0`` (the plain simplified Newton, or chord,
     iteration) the two coincide.
 
+    ``scale`` may be a :class:`_StageTest`, whose ``limit`` is the largest entry of
+    ``residual(x)`` that may be left unsolved. A step ``f`` measures the distance
+    to the root only if the factored ``J`` is near the Jacobian there: where a
+    rate turns on a constant far below the tolerance, ``J`` can hold a slope that
+    exists only within that constant of the present value, and every ``f`` is then
+    tiny while the residual stays large. So a first correction is not accepted
+    alone with an entry above ``limit``, and a later one fails the stage if it
+    left such an entry above :data:`~aquakin.integrate._solver.RESIDUAL_HELD` of
+    itself. An entry whose own correction is below ``rounding`` is not counted: it is the
+    rounding of two fast opposite rates, which no correction reduces. A bare ``scale`` tests ``f`` alone.
+
     Returns
     -------
     x : jnp.ndarray
@@ -403,6 +421,8 @@ def _stage_solve(residual, guess, lu, scale):
     iterations : jax.Array
         The number of iterations taken.
     """
+    test = scale if isinstance(scale, _StageTest) else _StageTest(scale, jnp.inf, 0.0)
+    scale = test.weight
     depth = _ANDERSON_DEPTH
     # The row count is spelled out rather than ``-1``, which is ambiguous for an
     # empty state (a plant of only stateless units).
@@ -431,26 +451,33 @@ def _stage_solve(residual, guess, lu, scale):
         )
         return f - correction.reshape(f.shape), dF, dX
 
+    def held(r, f, r_prev, it):
+        kept = (it == 0) | (r * r_prev > RESIDUAL_HELD * r_prev**2)
+        return jnp.any((jnp.abs(r) > test.limit) & kept & (jnp.abs(f) > test.rounding))
+
     def cond(c):
-        conv, div, it = c[-2], c[-1], c[5]
+        conv, div, it = c[8], c[9], c[5]
         return (~conv) & (~div) & (it < _MAXNEWT)
 
     def body(c):
-        x, f_prev, x_prev, dF, dX, it, dprev, rate, conv, div = c
-        f = precondition(residual(x))
+        x, f_prev, x_prev, dF, dX, it, dprev, rate, conv, div, r_prev = c
+        r = residual(x)
+        f = precondition(r)
         d = _wrms_max_row(f, scale)
         # The first correction has no rate estimate: it is accepted on its own
         # size (eta = 1) and reports no rate, so the step-growth limiter is not
         # fed the ratio of two round-off-level corrections.
         rate = jnp.where(it >= 1, d / (dprev + 1e-30), 0.0)
         eta = jnp.where(it >= 1, rate / jnp.maximum(1.0 - rate, _ETA_RATE_FLOOR), 1.0)
-        conv = (rate < 1.0) & (eta * d < _KAPPA)
-        div = ((it >= 1) & (rate >= 1.0)) | (~jnp.isfinite(d))
+        small = (rate < 1.0) & (eta * d < _KAPPA)
+        unsolved = held(r, f, r_prev, it)
+        conv = small & ~unsolved
+        div = ((it >= 1) & ((rate >= 1.0) | (small & unsolved))) | (~jnp.isfinite(d))
         dx, dF, dX = accelerate(f, x, f_prev, x_prev, dF, dX, it)
-        return x + dx, f, x, dF, dX, it + 1, d, rate, conv, div
+        return x + dx, f, x, dF, dX, it + 1, d, rate, conv, div, r
 
-    init = (guess, guess, guess, history, history, 0, jnp.inf, 0.0, False, False)
-    x, _, _, _, _, it, _, rate, conv, _ = jax.lax.while_loop(cond, body, init)
+    init = (guess, guess, guess, history, history, 0, jnp.inf, 0.0, False, False, guess)
+    x, _, _, _, _, it, _, rate, conv, _, _ = jax.lax.while_loop(cond, body, init)
     return x, rate, conv, it
 
 
@@ -471,6 +498,19 @@ def _stage_weight(scale, h, day):
     unit, so the test is the same on any clock.
     """
     return jnp.minimum(scale / (h * _G), _SLOPE_TOL * scale / day)
+
+
+class _StageTest(NamedTuple):
+    """What a stage iteration on the slope ``k`` is tested against."""
+
+    weight: jnp.ndarray  # the norm scale of a correction (:func:`_stage_weight`)
+    limit: Any  # the residual that would move the state one tolerance over the step
+    rounding: Any  # the largest correction that is only rounding of the state
+
+
+def _stage_test(y, scale, h, day):
+    """The :class:`_StageTest` of a step ``h`` from ``y`` whose error test has ``scale``."""
+    return _StageTest(_stage_weight(scale, h, day), scale / h, ROUNDING * jnp.abs(y) / h)
 
 
 def _stages(k1, solve_stage):
@@ -515,11 +555,11 @@ class _Tolerances(NamedTuple):
     sens_atol: Any = None  # (k, n)
 
 
-def _state_stages(rhs, args, t, y, h, factor, weight, k1):
+def _state_stages(rhs, args, t, y, h, factor, test, k1):
     """The state stage derivatives of one Kvaerno3 step from ``(t, y)``.
 
-    ``k1`` is the slope there and ``weight`` the stage iteration's norm scale
-    (:func:`_stage_weight`).
+    ``k1`` is the slope there and ``test`` the stage iteration's
+    :class:`_StageTest`.
 
     Returns the four stage derivatives, the four stage values ``Y_i`` (``Y_0 =
     y``; the stiffly-accurate ``Y_3`` is the step's solution), the largest
@@ -529,7 +569,7 @@ def _state_stages(rhs, args, t, y, h, factor, weight, k1):
     def solve_stage(i, acc, guess):
         t_i = t + _C[i] * h
         base = y + h * acc
-        return _stage_solve(lambda k: k - rhs(t_i, base + h * _G * k, args), guess, factor, weight)
+        return _stage_solve(lambda k: k - rhs(t_i, base + h * _G * k, args), guess, factor, test)
 
     ks, rate, conv = _stages(k1, solve_stage)
     Ys = [y] + [y + h * (_weighted(_A_ROWS[i], ks) + _G * ks[i]) for i in range(1, 4)]
@@ -557,8 +597,8 @@ def _state_attempt(rhs, jac, args, tol: _Tolerances):
     def attempt(t, y, h, k1):
         factor = _factor(jac, t, y, args, h)
         scale = tol.atol + tol.rtol * jnp.abs(y)
-        weight = _stage_weight(scale, h, tol.day)
-        ks, _, rate, conv = _state_stages(rhs, args, t, y, h, factor, weight, k1)
+        test = _stage_test(y, scale, h, tol.day)
+        ks, _, rate, conv = _state_stages(rhs, args, t, y, h, factor, test, k1)
         y1, err = _advance(y, ks, h)
         conv = conv & jnp.all(jnp.isfinite(y1))
         # k1 (slope at t) and k4 (slope at t+h, the stiffly-accurate endpoint
@@ -591,15 +631,15 @@ def _staggered_attempt(rhs, jac, theta, tangents, tol: _Tolerances, sens_error_c
         k1, K1 = slope
         factor = _factor(jac, t, y, theta, h)
         scale_y = tol.atol + tol.rtol * jnp.abs(y)
-        weight_y = _stage_weight(scale_y, h, tol.day)
-        ks, Ys, rate_y, conv_y = _state_stages(rhs, theta, t, y, h, factor, weight_y, k1)
+        test_y = _stage_test(y, scale_y, h, tol.day)
+        ks, Ys, rate_y, conv_y = _state_stages(rhs, theta, t, y, h, factor, test_y, k1)
         y1, err_y = _advance(y, ks, h)
         conv_y = conv_y & jnp.all(jnp.isfinite(y1))
         en_y = _wrms(err_y, scale_y)
 
         def sensitivity(_):
             scale_S = tol.sens_atol + tol.sens_rtol * jnp.abs(S)
-            weight_S = _stage_weight(scale_S, h, tol.day)
+            test_S = _stage_test(S, scale_S, h, tol.day)
 
             def solve_stage(i, acc, guess):
                 # The sensitivity stage is linear in K: K = J(Y_i)(base + h*G*K)
@@ -608,7 +648,7 @@ def _staggered_attempt(rhs, jac, theta, tangents, tol: _Tolerances, sens_error_c
                 # was factored, and in a few when it does not.
                 F = _tangent_map(rhs, theta, tangents, t + _C[i] * h, Ys[i])
                 base = S + h * acc
-                return _stage_solve(lambda K: K - F(base + h * _G * K), guess, factor, weight_S)
+                return _stage_solve(lambda K: K - F(base + h * _G * K), guess, factor, test_S)
 
             KS, rate_S, conv_S = _stages(K1, solve_stage)
             S1, err_S = _advance(S, KS, h)
@@ -635,23 +675,26 @@ def _staggered_attempt(rhs, jac, theta, tangents, tol: _Tolerances, sens_error_c
 
 
 def _to_boundary(t, t1, step_ts):
-    """The distance from ``t`` to the next time a step must end on.
+    """The distance from ``t`` to the next time a step must end on, and whether a
+    step from ``t`` crosses a jump of the right-hand side's inputs.
 
-    That is ``t1``, or the first of ``step_ts`` (the ascending sample times of
-    the right-hand side's inputs, or ``None``) after ``t`` if it comes sooner. A
-    sample within the save-time slack of ``t`` counts as reached, since a step
-    that lands on it does so only to rounding.
+    That is ``t1``, or the first time after ``t`` that ``step_ts`` (the
+    :func:`~aquakin.integrate._solver.sample_times` of the right-hand side)
+    binds a step to, if it comes sooner. A sample within the save-time slack of
+    ``t`` counts as reached, since a step that lands on it does so only to
+    rounding.
     """
     if step_ts is None:
-        return t1 - t
+        return t1 - t, jnp.asarray(False)
+    crossing = jnp.asarray(False)
     if isinstance(step_ts, StepTimes):
-        slack = _SAVE_TIME_RTOL * jnp.maximum(1.0, jnp.abs(t))
-        t1, step_ts = jnp.minimum(t1, step_ts.next_repeat(t, slack)), step_ts.ts
+        boundary, crossing = step_ts.next_boundary(t)
+        t1, step_ts = jnp.minimum(t1, boundary), step_ts.ts
         if step_ts.shape[0] == 0:
-            return t1 - t
-    i = jnp.searchsorted(step_ts, t + _SAVE_TIME_RTOL * jnp.maximum(1.0, jnp.abs(t)), side="right")
+            return t1 - t, crossing
+    i = jnp.searchsorted(step_ts, t + _save_slack(t), side="right")
     upcoming = jnp.where(i < step_ts.shape[0], step_ts[jnp.minimum(i, step_ts.shape[0] - 1)], t1)
-    return jnp.minimum(upcoming, t1) - t
+    return jnp.minimum(upcoming, t1) - t, crossing
 
 
 def _finish(zs, sidx, stats, last, max_steps, switches):
@@ -679,6 +722,40 @@ def _finish(zs, sidx, stats, last, max_steps, switches):
         R.where(incomplete, R.dt_min_reached, R.successful),
     )
     return jax.tree.map(mark, zs), stats, SolveStatus(result, last, True, switches)
+
+
+def _save_slack(t):
+    """How far from a save time ``t`` counts as at it."""
+    return _SAVE_TIME_RTOL * jnp.maximum(1.0, jnp.abs(t))
+
+
+def _record(zs, i, z):
+    """The saved values ``zs`` with ``z`` in row ``i``, leaf by leaf."""
+    return jax.tree.map(lambda buf, a: buf.at[i].set(a), zs, z)
+
+
+def _saves_in_step(zs, sidx, t_eval, t, t_new, h, accept, ends):
+    """Dense output: on an accepted step, record EVERY save time in ``(t, t_new]``
+    by interpolating within the step (a step may span several saves at a sparse
+    grid, or none at a dense one).
+
+    ``ends`` holds the values at the step's start and end and their slopes.
+    Returns the saved values and the index of the next save time.
+    """
+    n_save = t_eval.shape[0]
+
+    def in_step(c):
+        _, i = c
+        upcoming = t_eval[jnp.minimum(i, n_save - 1)]
+        return accept & (i < n_save) & (upcoming <= t_new + _save_slack(t_new))
+
+    def save(c):
+        saved, i = c
+        theta = (t_eval[i] - t) / h
+        z = jax.tree.map(lambda a0, a1, s0, s1: _hermite(a0, a1, s0, s1, h, theta), *ends)
+        return _record(saved, i, z), i + 1
+
+    return jax.lax.while_loop(in_step, save, (zs, sidx))
 
 
 def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, slope0=None):
@@ -711,12 +788,6 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, 
     def cap(h):
         return h if control.dtmax is None else jnp.minimum(h, control.dtmax)
 
-    def record(zs, i, z):
-        return jax.tree.map(lambda buf, a: buf.at[i].set(a), zs, z)
-
-    def _tol(s):
-        return _SAVE_TIME_RTOL * jnp.maximum(1.0, jnp.abs(s))
-
     # carry: t, z, slope (at (t, z), or None), h_ctrl (unclipped proposal),
     #        save_idx, zs, en_prev (last accepted error, for the PI term), failed
     #        (the last attempt failed), dead, stats, last (the next step proposed,
@@ -732,7 +803,7 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, 
         def record_only():
             # already at this save time (e.g. t_eval[0] == t0): record, advance,
             # do not take a (zero-width) step.
-            saved = record(zs, sidx, z)
+            saved = _record(zs, sidx, z)
             return (t, z, slope, h_ctrl, sidx + 1, saved, en_prev, failed, dead, stats, last)
 
         def do_step():
@@ -743,10 +814,15 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, 
             # plant an extra boundary on every t_eval point (the step-clipping
             # cost at a dense save grid -- issue #386). It is clipped to the
             # inputs' samples, so no step spans a feature between two of them.
-            h = jnp.minimum(h_ctrl, _to_boundary(t, t1, step_ts))
+            # A jump of the inputs is crossed in a step of its own, kept
+            # whatever its error estimate, which leaves the controller as it was.
+            to_boundary, crossing = _to_boundary(t, t1, step_ts)
+            h = jnp.minimum(h_ctrl, to_boundary)
             a = attempt(t, z, h) if slope is None else attempt(t, z, h, slope)
-            accept = a.conv & (a.en <= 1.0)
+            crossed = crossing & a.conv
+            accept = a.conv & (crossed | (a.en <= 1.0))
             fac = control.factor(a.en, en_prev, a.rate, a.conv, failed)
+            fac = jnp.where(crossed, 1.0, fac)
             h_ctrl_new = cap(h_ctrl * fac)
             t_new = jnp.where(accept, t + h, t)
             z_new, slope_new = jax.tree.map(
@@ -755,37 +831,18 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, 
                 (z, slope),
             )
             # The PI memory is updated only on accept.
-            en_prev_new = jnp.where(accept, jnp.maximum(a.en, 1e-30), en_prev)
+            en_prev_new = jnp.where(accept & ~crossed, jnp.maximum(a.en, 1e-30), en_prev)
 
-            # Dense output: on an accepted step, record EVERY save time in
-            # (t, t_new] by interpolating within the step (a step may span several
-            # saves at a sparse grid, or none at a dense one).
-            def rec_cond(rc):
-                zs_, si_ = rc
-                in_range = si_ < n_save
-                tsi = t_eval[jnp.minimum(si_, n_save - 1)]
-                return accept & in_range & (tsi <= t_new + _tol(t_new))
-
-            def rec_body(rc):
-                zs_, si_ = rc
-                theta = (t_eval[si_] - t) / h
-                zsave = jax.tree.map(
-                    lambda a0, a1, s0, s1: _hermite(a0, a1, s0, s1, h, theta),
-                    z,
-                    z_new,
-                    a.f0,
-                    a.f1,
-                )
-                return record(zs_, si_, zsave), si_ + 1
-
-            zs_new, sidx_new = jax.lax.while_loop(rec_cond, rec_body, (zs, sidx))
+            zs_new, sidx_new = _saves_in_step(
+                zs, sidx, t_eval, t, t_new, h, accept, (z, z_new, a.f0, a.f1)
+            )
             # A step below the spacing of t no longer moves it.
             stuck = h_ctrl_new < jnp.maximum(_HALF_EPS * jnp.abs(t_new), _H_TINY * control.day)
             stats_new = SolveStats(
                 stats.attempted + 1,
                 stats.accepted + accept.astype(int),
                 stats.nonconverged + (~a.conv).astype(int),
-                stats.error_rejected + (a.conv & (a.en > 1.0)).astype(int),
+                stats.error_rejected + (a.conv & ~accept).astype(int),
             )
             return (
                 t_new,
@@ -803,7 +860,7 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, 
                 recorded_step(t_new, jnp.minimum(h_ctrl_new, t1 - t_new), a.z, z_new),
             )
 
-        already = (next_save - t) <= _tol(next_save)
+        already = (next_save - t) <= _save_slack(next_save)
         return jax.lax.cond(already, record_only, do_step)
 
     zero = jnp.array(0)

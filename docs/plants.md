@@ -47,10 +47,10 @@ bsm1_feed = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
 bsm1.add_influent("feed", model.influent(bsm1_feed, Q=18446.0))
 
 # build_bsm1 runs ASM1 with the benchmark's own parameter set, not the model's
-# 20 °C defaults (pass params=model.default_parameters() to a solve for those).
+# 20 °C defaults (pass params=model.default_parameters() to a solve for those). The set
+# holds at 15 °C: for a feed with a temperature, load_model("asm1", parameter_set="bsm").
 
-# Integrate until the plant settles: the solve stops itself once the plant is at
-# steady state (here by the strict test described below), so there is no horizon to guess.
+# Integrate until the plant is at steady state (here by the strict test described below).
 ss = bsm1.run_to_steady_state(tol=1e-7)
 print("converged:", ss.converged, "after", round(ss.time), "days")
 # converged: True after 145 days
@@ -85,8 +85,9 @@ dewatering, and the reject-water recycle. Three things differ from BSM1:
 - BSM2 runs ASM1 with its temperature corrections referenced to 15 °C. Use
   `bsm2_asm1_model()` for the plant and its influent; `build_bsm2()` uses it by
   default, while passing the plain `load_model("asm1")` runs the 20 °C reference.
-- The benchmark parameter set is `bsm2_parameters(asm1, adm1)`; pass it to every
-  solve and evaluation.
+- The benchmark parameter set is `bsm2_parameters(asm1, adm1)`; pass it to every solve
+  and evaluation. Without it, BSM2 runs on `asm1`'s general parameters, of which eight
+  differ, and the result is not a benchmark result. Nothing warns you.
 - Warm-start with `bsm2_warm_start(plant)`: the digester's retention time of
   about 19 days makes a cold start slow and stiff.
 
@@ -235,7 +236,7 @@ grow on); and `use_takacs=False` swaps its ten-layer `TakacsClarifier` for the
 
 `run_to_steady_state()` integrates forward in time until the plant settles.
 For design sweeps you can instead find the steady state **algebraically**, by
-pseudo-transient continuation (PTC: a damped Newton iteration on `dy/dt = 0`).
+pseudo-transient continuation (PTC: coarse steps in time that become Newton steps).
 It is typically several times faster, and it is **differentiable**: `jax.grad`
 of a loss on the steady state flows to the plant parameters.
 
@@ -259,15 +260,14 @@ reports `converged` only when `root.residual` meets that `tol`;
 options for the forward run go in `fallback_kwargs`.
 
 Both methods report and stop on `residual`, the scaled residual
-`max_i |dy_i/dt| / max(|y_i|, scale_floor)`, with the same default `tol` and
-`scale_floor`, so a forward run cross-checks the algebraic root:
+`max_i |dy_i/dt| / max(|y_i|, scale_floor)`, with the same default `tol`.
 
-```python
-fwd = bsm1.run_to_steady_state(tol=1e-7)
-root = bsm1.steady_state(tol=1e-7)
-print(root.method, fwd.residual <= 1e-7, root.residual <= 1e-7)
-# ptc True True
-```
+**`steady_state()` follows the plant's path from `y0`, but coarsely.** Of several steady
+states, it can still find one the plant would not reach, with `converged` `True`. If an
+organism `y0` held is lost, it runs the plant forward to check (seconds to minutes) and warns
+(`WashedOutWarning`) unless that run loses it too; `check_washout=False` skips this. Not checked:
+a model without a `populations:` block, an organism the feed keeps above 1/1000 of `y0`, any other
+wrong state, calls under `jit` or `grad`, and `steady_state` of a reactor. A long solve settles it.
 
 `criterion="norm"` (the norm of `dy/dt`) stops sooner, but not at steady
 state: on BSM1, at day 36 with effluent SNH 1.82 g N/m³ rather than 1.73.
@@ -548,7 +548,7 @@ It checks that, on a plant created without `time_unit`, the kinetic models
 agree on their time unit; that a unit with a fixed concentration basis gets it
 from its model; and that each model passes its own `model.check_units()`.
 Comparisons account for scale (`mg/L` matches `g/m3`; `kg/m3` does not).
-`plant.check()` adds wiring problems (an unconnected port), [missing solids](influents.md#suspended-solids-in-a-feed), a particulate that a clarifier or separator does not list (it leaves with the water) and a unit that counts the model's solids state (`XTSS`) with its parts (set its `tss_factors`).
+`plant.check()` adds wiring problems (an unconnected port), and in `.warnings` what a solve would warn about, [missing solids](influents.md#suspended-solids-in-a-feed), a particulate that a clarifier or separator does not list (it leaves with the water) and a unit that counts the model's solids state (`XTSS`) with its parts (set its `tss_factors`).
 
 In brief, the conversions are:
 

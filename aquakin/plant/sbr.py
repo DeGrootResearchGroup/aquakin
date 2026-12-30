@@ -53,6 +53,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.kernels import at_least
 from aquakin.core.phases import particulate_species
 from aquakin.core.temperature import T_REF_20C
 from aquakin.integrate.events import Event
@@ -809,7 +810,7 @@ class SBRUnit(
         band = STORAGE_BAND * capacity
         draw = limited_release(V_s, band, band, demand, inflow)
         full = jnp.clip((V_s - (capacity - band)) / band, 0.0, 1.0)
-        overflow = full * jnp.maximum(inflow - draw, 0.0)
+        overflow = full * at_least(inflow - draw, 0.0)
         return {"draw": draw, "overflow": overflow, "shortfall": demand - draw}
 
     def _tank_feed(self, t, state: jnp.ndarray, inlet: Stream, params):

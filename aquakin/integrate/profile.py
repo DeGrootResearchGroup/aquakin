@@ -62,7 +62,9 @@ class SweepConfig:
     warm_start : bool, optional
         If ``True`` (default), run a cold multistart only at the ``anchor`` grid
         point and warm-start each subsequent point from its neighbour's fit, so
-        consecutive points stay in one local minimum (a continuation sweep). If
+        consecutive points stay in one local minimum (a continuation sweep): a
+        second one that becomes the lower further out is missed, and the interval
+        is then too narrow, unless ``OptimizerConfig(starts=...)`` reaches it. If
         ``False``, run an independent multistart at every grid point.
     polish : bool, optional
         If ``True`` (default), after the sweep re-fit any grid point whose loss
@@ -132,6 +134,10 @@ class ProfileResult:
 
 #: Fewest grid points below the threshold that place the interval's bounds.
 _MIN_LOW_POINTS = 3
+#: How many times the threshold the profile may reach at the grid point beyond a bound.
+#: With three points below, one of ordinary shape stays under 4; past 10 the bound was off
+#: by 10 to 40 % of the interval's width, up to one cell of the grid.
+_MAX_STEP_OVER = 10.0
 
 
 def _lin_cross(x0, y0, x1, y1, yt):
@@ -350,10 +356,13 @@ def profile_likelihood(
         :class:`~aquakin.PriorConfig`, ``optimizer`` an
         :class:`~aquakin.OptimizerConfig`; the profiled parameter/species is
         removed from ``free_ic`` for the inner fits). ``optimizer.n_starts``
-        (or an explicit ``optimizer.starts`` list, with the profiled parameter
-        dropped from dict starts) applies to the cold anchor (and to every
-        point when ``warm_start=False``); warm-started points use a single
-        start. The inner
+        applies to the cold anchor only (and to every point when
+        ``warm_start=False``); an explicit ``optimizer.starts`` list, with the
+        profiled parameter dropped from dict starts, is tried at every point,
+        beside the start from its neighbour. For a fit with a second minimum give
+        a start for each, or use ``SweepConfig(warm_start=False)`` with starts
+        scattered widely, such as ``OptimizerConfig(n_starts=8, jitter=1.5)``;
+        the default sweep can miss it without a warning. The inner
         fits force ``laplace=False`` (the profile, not the Laplace posterior, is
         the identifiability estimate here).
     progress : callable, optional
@@ -798,11 +807,14 @@ def _cold_starts(optimizer: OptimizerConfig, profile_param: str | None):
 
 def _point_optimizer(optimizer: OptimizerConfig, warm, cold_starts) -> OptimizerConfig:
     """The optimiser for one grid point. A cold (anchor) point uses the full
-    multistart or the explicit start list; a warm-continued point starts from
-    its neighbour's optimum, so one start suffices."""
+    multistart or the explicit start list. A warm-continued point starts from its
+    neighbour's optimum (the empty start, which leaves every parameter there) and
+    from each explicit start too, since another minimum than the neighbour's can be
+    the lower one at this point."""
     if warm is None:
         return replace(optimizer, starts=cold_starts)
-    return replace(optimizer, n_starts=1, starts=None)
+    starts = None if cold_starts is None else [{}, *cold_starts]
+    return replace(optimizer, n_starts=1, starts=starts)
 
 
 def _guarded(fit_point, profiled: str):
@@ -915,21 +927,50 @@ def _profile_sweep(grid, fit_point, sweep: SweepConfig):
 
 
 def _warn_coarse_grid(profiled: str, grid: np.ndarray, delta_loss, delta: float, ci) -> None:
-    """Warn when an interval was found from too few grid points to be right.
+    """Warn when an interval was found from too coarse a grid to be right.
 
     Each bound is interpolated on a parabola through grid points, which needs three of
     them where the profile is low. With three below the threshold a bound is off by at
     most about 2 % of the interval's width for profiles of ordinary shape; with one or
-    two, by 10 to 60 % in the worst case.
+    two, by 10 to 60 % in the worst case. A profile that leaps far over the threshold
+    between two points does not say where in between it crossed, however many points lie
+    below (:data:`_MAX_STEP_OVER`).
     """
-    low = np.flatnonzero(delta_loss < delta)
-    if len(low) >= _MIN_LOW_POINTS or ci == (None, None):
+    if ci == (None, None):
         return
-    start, end = grid[max(low[0] - 1, 0)], grid[min(low[-1] + 1, len(grid) - 1)]
+    low = np.flatnonzero(delta_loss < delta)
+    first, last = low[0], low[-1]
+    start, end = grid[max(first - 1, 0)], grid[min(last + 1, len(grid) - 1)]
+    if len(low) < _MIN_LOW_POINTS:
+        why = (
+            f"only {len(low)} of its points lie below the threshold, and fewer than "
+            f"{_MIN_LOW_POINTS} cannot place the bounds {ci} well"
+        )
+    else:
+        # The grid point beyond each bound, and the one on its other side.
+        beyond = []
+        if ci[0] is not None:
+            k = int(np.searchsorted(grid, ci[0], side="right")) - 1
+            beyond.append((k, k, k + 1))
+        if ci[1] is not None:
+            k = int(np.searchsorted(grid, ci[1], side="left"))
+            beyond.append((k, k - 1, k))
+        leaps = [
+            (grid[i], grid[j], delta_loss[k] / delta)
+            for k, i, j in beyond
+            if delta_loss[k] > _MAX_STEP_OVER * delta
+        ]
+        if not leaps:
+            return
+        why = "; ".join(
+            f"between {a:.6g} and {b:.6g} the profile rises to {times:.3g} times the threshold, "
+            "so the bound there is uncertain by that distance"
+            for a, b, times in leaps
+        )
+        start, end = leaps[0][0], leaps[-1][1]
     warnings.warn(
-        f"The grid is too coarse for the interval of {profiled}: only {len(low)} of its points "
-        f"lie below the threshold, and fewer than {_MIN_LOW_POINTS} cannot place the bounds "
-        f"{ci} well. Run the profile again on a grid between {start:.6g} and {end:.6g}.",
+        f"The grid is too coarse for the interval of {profiled}: {why}. Run the profile again "
+        f"on a grid between {start:.6g} and {end:.6g}.",
         RuntimeWarning,
         stacklevel=4,
     )

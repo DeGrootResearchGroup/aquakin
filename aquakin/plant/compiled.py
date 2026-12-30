@@ -7,11 +7,15 @@ its own copy of the units and influents, on the plant's clock, with the controll
 they need, the evaluation order and the layouts worked out once. No edit of the
 plant reaches it, and an edit of the compiled plant itself is refused.
 
-``Plant.solve`` does not use it yet: it still solves the plant itself.
+``Plant.solve`` and the plant's other solves compile the plant and run on the
+result, which the solution then holds, so a solution is read with the plant that
+solved it.
 
 What it holds besides its structure are caches, which cost a recomputation when
 dropped and never change an answer: the compiled programs, the coloured-Jacobian
-patterns and the recycle maps' verdicts, reached by its first solve.
+patterns and the recycle maps' verdicts, reached by its first solve. The plant
+shares them until it is edited, when it gets new ones and the programs of the
+compiled plant are dropped.
 
 How a unit is copied
 --------------------
@@ -31,9 +35,9 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import functools
 import inspect
 import warnings
-from functools import partial
 from typing import TYPE_CHECKING, NamedTuple
 
 import jax
@@ -54,9 +58,9 @@ from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant import stream_reading as _stream_reading
 from aquakin.plant.clock_defaults import setting_record
-from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.derived import (
     Same,
+    builds_from_settings,
     detach,
     is_cached_property,
     public_attributes,
@@ -67,14 +71,16 @@ from aquakin.plant.derived import (
 )
 from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import parameter_owners
-from aquakin.plant.recycle import RecycleResolver
-from aquakin.plant.solve_cache import SolveCache, adopt_replaced_influents, plant_inputs
+from aquakin.plant.solve_cache import adopt_replaced_influents, plant_edited, plant_inputs
 from aquakin.plant.solved_plant import copy_plant, deep_copy_unit
 from aquakin.plant.unit_group import refuse_lost_group_edits
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from aquakin.plant.plant import Plant
+    from aquakin.plant.units import Unit
 
 # What the library itself keeps on a unit besides its fields: the plant's clock,
 # told by ``set_time_unit``, and the caches ``derived`` and the setpoints fill.
@@ -98,8 +104,8 @@ def compile_plant(self: Plant) -> CompiledPlant:
     ``__slots__``, a read-only array or an array of Python objects (assign a new one
     instead), nor in a private attribute (``unit._x``).
 
-    ``Plant.solve`` does not use it yet: it solves the plant itself, and keeps its
-    own compiled programs.
+    ``Plant.solve`` and the other solves call it, so calling it yourself is only
+    needed to keep a plant as it stands and go on editing the ``Plant``.
 
     Returns
     -------
@@ -127,7 +133,14 @@ def compile_plant(self: Plant) -> CompiledPlant:
     self._build_state_layout()  # settles the controllers and the clock's defaults
     inputs = plant_inputs(self)
     held = self._compiled
-    if held is None or held[0] != inputs or _was_added_to(self, held[1]):
+    if (
+        held is None
+        or held[0] != inputs
+        or held[1]._solve_cache is not self._solve_cache
+        or _was_added_to(self, held[1])
+    ):
+        if self._solve_cache.taken:
+            plant_edited(self)  # another compiled plant holds its caches
         held = (inputs, CompiledPlant(self))
         for name, kept in held[1]._copied_units.items():
             _warn_of_kept_values(name, self.units[name], kept, self._units_as_built.get(name))
@@ -137,9 +150,66 @@ def compile_plant(self: Plant) -> CompiledPlant:
         # A traced setting must not outlive its trace.
         self._compiled = None if _holds_tracer(inputs) else held
     compiled = held[1]
+    self._parameter_layout = compiled._parameter_layout  # the plant's own reads take it
     compiled.influent_endpoint = self.influent_endpoint
+    compiled.design_flow = self.design_flow
     compiled.effluent_endpoint = self.effluent_endpoint
+    _name_own_methods(compiled, _own_methods(self))
     return compiled
+
+
+def _own_methods(plant: Plant) -> dict:
+    """``{name: method}`` of the caller's own methods that the compiled plant has too:
+    those a subclass of ``Plant`` overrides, and those assigned on the plant."""
+    package = __name__.partition(".")[0]
+    held = dict(vars(plant))
+    for cls in type(plant).__mro__:
+        if cls.__module__.partition(".")[0] not in (package, "builtins"):
+            held = {**vars(cls), **held}
+    return {
+        n: method
+        for n, method in held.items()
+        if n[:2] != "__" and callable(getattr(CompiledPlant, n, None))
+    }
+
+
+def _name_own_methods(compiled: CompiledPlant, own: dict) -> None:
+    """Warn at the first call on ``compiled`` of each method in ``own``.
+
+    It has the package's functions, so a method that a subclass of ``Plant``
+    overrides, or that was assigned on the plant, is not the one a solve calls. Only
+    a call shows that it mattered: a ``solve`` of the caller's own is used when they
+    call it, and not when a fit does.
+    """
+    if own == compiled._own_methods:
+        return
+    for name in compiled._own_methods:
+        del compiled.__dict__[name]
+    compiled._own_methods = own
+    for name in own:
+        method = getattr(compiled, name)
+        compiled.__dict__[name] = _named_when_called(compiled.name, name, method)
+
+
+def _named_when_called(plant_name: str, name: str, method):
+    """``method``, with a warning at its first call that the caller's own is not used."""
+    told = False
+
+    @functools.wraps(method)
+    def called(*args, **kwargs):
+        nonlocal told
+        if not told:
+            told = True
+            warnings.warn(
+                f"plant '{plant_name}' has its own '{name}', which is not used here: a solve or "
+                f"a fit runs on a CompiledPlant, which has Plant's own. Give it what the method "
+                f"changes as an argument instead, such as y0= or params=",
+                UserWarning,
+                skip_file_prefixes=USER_CALL_SKIP,
+            )
+        return method(*args, **kwargs)
+
+    return called
 
 
 class CompiledPlant:
@@ -164,7 +234,7 @@ class CompiledPlant:
     def __init__(self, plant: Plant) -> None:
         # The units that keep a value their settings do not give.
         self._copied_units: dict[str, _Kept] = {}
-        work = copy_plant(plant, partial(_rebuilt_unit, self._copied_units))
+        work = copy_plant(plant, functools.partial(_rebuilt_unit, self._copied_units))
         # The structure, derived once on the private copy.
         work._structure_changed()
         work._build_state_layout()
@@ -172,7 +242,7 @@ class CompiledPlant:
         self._copied_from = plant
 
         self.name = work.name
-        self.units = _layout.ReadOnlyMapping(work.units)
+        self.units: Mapping[str, Unit] = _layout.ReadOnlyMapping(work.units)
         self.connections = tuple(work.connections)
         self.influents = _layout.ReadOnlyMapping(work.influents)
         self.temperature_model = work.temperature_model
@@ -181,11 +251,13 @@ class CompiledPlant:
         self.recycle_max_passes = work.recycle_max_passes
         self._declared_time_unit = work._declared_time_unit
         self._parameter_defaults = _layout.ReadOnlyMapping(work._parameter_defaults)
+        self._misread_defaults = work._misread_defaults
         self._COLORED_MIN_STATES = work._COLORED_MIN_STATES
 
         self.named_streams = plant.named_streams
         self.labels = plant.labels
         self.influent_endpoint = plant.influent_endpoint
+        self.design_flow = plant.design_flow
         self.effluent_endpoint = plant.effluent_endpoint
 
         self._insertion_order = tuple(work._insertion_order)
@@ -201,12 +273,16 @@ class CompiledPlant:
         self._inputs_by_unit = work._inputs_by_unit
         self._signal_order = work._signal_order
 
-        self._recycle = RecycleResolver(self)
-        self._colored = ColoredJacobianManager(self)
-        self._solve_cache = SolveCache()
+        # The plant's caches, which it shares until its next edit gives it new ones.
+        self._recycle = plant._recycle
+        self._recycle.plant = self
+        self._colored = plant._colored
+        self._colored.plant = self
+        self._solve_cache = plant._solve_cache
+        self._solve_cache.taken = True
+        self._checked_once = plant._checked_once
         self._params_unit_cache = None
-        self._flow_affinity_checked = False
-        self._recycle_convergence_checked = False
+        self._own_methods: dict = {}
         self._built_from = plant_inputs(self)
 
     def __deepcopy__(self, memo: dict) -> CompiledPlant:
@@ -215,9 +291,27 @@ class CompiledPlant:
         self._refuse_edits()
         out = object.__new__(type(self))
         memo[id(self)] = out
-        out.__dict__.update({k: copy.deepcopy(v, memo) for k, v in vars(self).items()})
+        own = self._own_methods
+        kept = {k: v for k, v in vars(self).items() if k not in own and k != "_own_methods"}
+        out.__dict__.update({k: copy.deepcopy(v, memo) for k, v in kept.items()})
         out._built_from = plant_inputs(out)
+        out._own_methods = {}
+        _name_own_methods(out, own)
         return out
+
+    def __getattr__(self, name: str):
+        """Say where a plant is edited, for a method that only a ``Plant`` has."""
+        plant = self.__dict__.get("_copied_from")
+        if not name.startswith("_") and callable(getattr(type(plant), name, None)):
+            raise AttributeError(
+                f"a CompiledPlant has no '{name}', since it is never changed: call it on the "
+                f"Plant it was compiled from, and solve or compile that again",
+                name=name,
+                obj=self,
+            )
+        raise AttributeError(
+            f"'{type(self).__name__}' object has no attribute '{name}'", name=name, obj=self
+        )
 
     def _refuse_edits(self) -> None:
         """Refuse a compiled plant one of whose parts was changed in place.
@@ -258,7 +352,7 @@ class CompiledPlant:
         self._refuse_edits()
 
     def _solution_plant(self) -> CompiledPlant:
-        """The plant its solutions hold: itself, since it never changes."""
+        """The plant its solves run on and its solutions hold: itself, since it never changes."""
         return self
 
     # ----- the plant's own functions, on this structure
@@ -428,13 +522,16 @@ def _build_again(copied: dict[str, _Kept], name: str, unit):
 
 
 def _is_built_from_its_settings(unit) -> bool:
-    """Whether ``unit``'s class is called with its fields: a dataclass, unless it has an
-    ``__init__`` of its own that takes other arguments, as a subclass of a shipped unit
-    may."""
-    if not dataclasses.is_dataclass(unit):
+    """Whether ``unit``'s constructor takes its settings and nothing else.
+
+    Stricter than :func:`~aquakin.plant.derived.builds_from_settings`, which allows a
+    further argument with a default: the unit does not keep what it was given there,
+    so one built again could differ from it.
+    """
+    if not builds_from_settings(unit):
         return False
     init = {f.name for f in dataclasses.fields(unit) if f.init}
-    return inspect.signature(type(unit)).parameters.keys() == init
+    return inspect.signature(type(unit)).parameters.keys() <= init
 
 
 def _warn_of_kept_values(name: str, unit, kept: _Kept, before: AsBuilt | None) -> None:

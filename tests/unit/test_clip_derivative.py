@@ -12,13 +12,13 @@ import numpy as np
 import pytest
 
 import aquakin
-from aquakin.core.kernels import nonnegative
+from aquakin.core.kernels import at_least
 
 
-def test_nonnegative_is_the_clip_with_the_derivative_from_above():
+def test_at_least_is_the_clip_with_the_derivative_from_above():
     x = jnp.array([-2.0, -0.0, 0.0, 3.0, jnp.nan])
-    np.testing.assert_array_equal(nonnegative(x), jnp.maximum(x, 0.0))
-    slope = jax.vmap(jax.grad(nonnegative))(x[:4])
+    np.testing.assert_array_equal(at_least(x, 0.0), jnp.maximum(x, 0.0))
+    slope = jax.vmap(jax.grad(lambda v: at_least(v, 0.0)))(x[:4])
     np.testing.assert_array_equal(slope, [0.0, 1.0, 1.0, 1.0])
 
 

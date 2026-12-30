@@ -527,13 +527,14 @@ def test_plant_sensitivity_compiles_once(cstr_plant):
     plant right-hand side is not traced again. A new parameter set does build a
     new solve (the counter's positive control)."""
     traces = []
-    rhs = cstr_plant._rhs
+    compiled = cstr_plant.compile()  # what cstr_plant.solve_sensitivity runs on
+    rhs = compiled._rhs
 
     def counted(*args, **kwargs):
         traces.append(1)  # runs on tracing only, not per compiled call
         return rhs(*args, **kwargs)
 
-    cstr_plant._rhs = counted
+    compiled._rhs = counted
     base = cstr_plant.default_parameters()
     wrt = ["simple_decay.A_to_B.k"]
 
