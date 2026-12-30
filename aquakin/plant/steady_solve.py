@@ -16,6 +16,7 @@ plant's methods, as in :mod:`aquakin.plant.dynamic_solve`.
 
 from __future__ import annotations
 
+import math
 import warnings
 from dataclasses import dataclass, field
 from typing import Any
@@ -24,11 +25,12 @@ import diffrax
 import jax
 import jax.numpy as jnp
 
+from aquakin.core.tolerance import default_atol
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly_solve_errors
 from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
 from aquakin.integrate.seam import _run_diffeqsolve
-from aquakin.integrate.steady import steady_scale_floor
+from aquakin.integrate.steady import root_growth_rate, steady_scale_floor
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import check_start_finite
@@ -497,7 +499,9 @@ def _steady_arclength_fallback(
     does not exist there). Returns a converged result (``method="arclength"``,
     ``operating_point_exists=True``), a past-fold result (``method="past_fold"``,
     ``operating_point_exists=False`` -- a screen should *exclude* it), or
-    ``None`` if inconclusive (the caller falls through to the forward backstop).
+    ``None`` if inconclusive (the caller falls through to the forward backstop), as
+    where the branch leads to an unstable state at the target: from a washed-out known
+    point it leads to the washed-out state, which the plant leaves there.
     Kernels are cached per settings and per value of the scales they close
     over (the known-solution-derived ``scale`` and ``scale_floor``), so a sweep
     from one known point compiles once and a different known point compiles
@@ -537,6 +541,8 @@ def _steady_arclength_fallback(
         **(arclength_kwargs or {}),
     )
     if res.status == "converged":
+        if _growth_at(self, rhs, params, res.state, yk, scale_floor) > tol:
+            return None
         return SteadyStateResult(
             state=res.state,
             converged=True,
@@ -659,14 +665,70 @@ def _forward_fallback(self, rhs, params, y0, design, tol, scale_floor, fallback_
     the effective ``tol``, so a run stopped by an overriding ``criterion="norm"``
     above that tolerance is not reported as converged. The result carries
     ``method="ptc->forward"``.
+
+    A run that stops at an unstable state, or ends at one after time enough to leave it (its
+    error tolerance lost the trace that grows), is taken past it (:func:`_run_past_unstable`).
     """
     kwargs = {"criterion": "scaled_residual", "tol": tol, "scale_floor": scale_floor}
     kwargs.update(fallback_kwargs or {})
     theta = params if design is None else (params, design)
     fb = self._steady_forward_frozen(rhs, theta, y0, **kwargs)
+    growth = _growth_at(self, rhs, theta, fb.state, y0, scale_floor)
+    if growth > kwargs["tol"] and (fb.converged or growth * fb.time >= _FULL_GROWTH):
+        fb = _run_past_unstable(self, rhs, theta, y0, growth, kwargs)
     fb.converged = bool(fb.converged and fb.residual <= kwargs["tol"])
     fb.method = "ptc->forward"
     return fb
+
+
+#: Growth times time after which a mode at the rounding error of a state has its size
+#: (``-log(eps)`` for float64).
+_FULL_GROWTH = 36.0
+
+
+def _growth_at(self, rhs, theta, state, start, scale_floor) -> float:
+    """:func:`~aquakin.integrate.steady.root_growth_rate` of ``rhs`` at a run's end ``state``.
+
+    A trace that the run's error tolerance took to zero or just below it, where a rate no
+    longer depends on it, is judged at a positive value: ``start`` held it.
+    """
+
+    def growth(y, theta_, start_, floor_):
+        lost = (jnp.abs(y) <= floor_) & (y <= 0.0) & (start_ > 0.0)
+        y = jnp.where(lost, jnp.minimum(start_, floor_), y)
+        J = jax.jacfwd(lambda v: rhs(v, theta_))(y)
+        return root_growth_rate(J, y, floor_, start=start_)
+
+    if isinstance(rhs, _FrozenRhs):
+        compiled = self._solve_cache.get("steady_jit", ("growth", rhs))
+        if compiled is None:
+            compiled = jax.jit(growth)
+            self._solve_cache.put("steady_jit", ("growth", rhs), compiled)
+        growth = compiled
+    return float(growth(state, theta, jnp.asarray(start), jnp.asarray(scale_floor)))
+
+
+def _run_past_unstable(self, rhs, theta, y0, growth, kwargs) -> SteadyStateResult:
+    """The forward run from ``y0`` to a steady state beyond an unstable one.
+
+    Near an unstable steady state every rate is small, so the run's stopping test is
+    met although the plant leaves it: from a plant whose nitrifiers washed out down to
+    a trace, they grow back over months once the conditions allow it. The plant is first
+    run for the time in which a trace at rounding error grows to full size at the rate
+    ``growth`` (at most ``max_time``) without a stopping test, holding traces to their
+    own size, since long steps would lose them; then on to its steady state.
+    """
+    max_time = float(kwargs.get("max_time", 1000.0))
+    atol = default_atol(y0, atol_factor=1e-3, floor_frac=float(jnp.finfo(y0.dtype).eps))
+    # A scaled residual is never negative, so this run does not stop early.
+    # The time is rounded up to a power of 2: a run is compiled for its length.
+    away = 2.0 ** math.ceil(math.log2(_FULL_GROWTH / growth))
+    held = {"max_time": min(away, max_time), "atol": atol}
+    leave = kwargs | held | {"tol": -1.0, "criterion": "scaled_residual"}
+    left = self._steady_forward_frozen(rhs, theta, y0, **leave)
+    result = self._steady_forward_frozen(rhs, theta, left.state, **kwargs)
+    result.time += left.time
+    return result
 
 
 def _steady_forward_frozen(

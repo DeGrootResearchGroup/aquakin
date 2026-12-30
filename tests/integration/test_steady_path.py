@@ -11,7 +11,11 @@ import pytest
 
 import aquakin
 from aquakin.plant import ADM1DigesterUnit, InfluentSeries, Plant
-from aquakin.plant.bsm import build_bsm1_closed_loop
+from aquakin.plant.bsm import bsm1_warm_start, build_bsm1, build_bsm1_closed_loop
+
+BSM1_FEED = dict(
+    SI=30.0, SS=69.5, XI=51.2, XS=202.32, XB_H=28.17, SNH=31.56, SND=6.95, XND=10.59, SALK=7.0
+)
 
 
 def _moved(start, share, seed):
@@ -45,8 +49,7 @@ def test_bsm1_with_two_step_nitrification_keeps_its_nitrifiers():
     """In tank 5, both nitrifiers and little ammonia, against none and 40 g N/m3."""
     model = aquakin.load_model("asmn_n2o")
     plant = build_bsm1_closed_loop(model)
-    feed = dict(SI=30.0, SS=69.5, XI=51.2, XS=202.32, XB_H=28.17, SNH=31.56, SND=6.95, XND=10.59, SALK=7.0)
-    plant.add_influent("feed", model.influent(feed, Q=18446.0))
+    plant.add_influent("feed", model.influent(BSM1_FEED, Q=18446.0))
     start = plant.initial_state()
     healthy = _search(plant, start)
     tank5 = plant.named_state(healthy)["tank5"]
@@ -54,3 +57,28 @@ def test_bsm1_with_two_step_nitrification_keeps_its_nitrifiers():
     for seed in range(6):
         found = _search(plant, _moved(start, 0.5, seed))
         np.testing.assert_allclose(found, healthy, rtol=1e-6, atol=1e-6)
+
+
+@pytest.mark.slow
+def test_bsm1_regrows_its_nitrifiers_in_a_sweep_from_the_last_answer(asm1):
+    """At 0.4 of their usual growth rate the nitrifiers wash out, down to a trace. A search
+    at the usual rate from that answer must end where the plant does, with 150 g COD/m3 of
+    them in tank 5, and not stay washed out: with the default fallback, and by the
+    continuation from the last answer."""
+    plant = build_bsm1(asm1)
+    plant.add_influent("feed", asm1.influent(BSM1_FEED, Q=18446.0))
+    usual = plant.default_parameters()
+    index = plant.parameter_index("asm1.muA")
+    slow = usual.at[index].multiply(0.4)
+    lost = plant.steady_state(slow, y0=bsm1_warm_start(plant))
+    in_time = plant.solve((0.0, 1000.0), t_eval=jnp.array([1000.0]), y0=lost.state, params=usual).state[-1]
+
+    def nitrifiers(state):
+        return plant.named_state(state)["tank5"]["XB_A"]
+
+    assert lost.converged and nitrifiers(lost.state) < 1e-3
+    assert nitrifiers(in_time) == pytest.approx(150.0, abs=1.0)
+    for more in ({}, {"continuation_from": (slow, lost.state)}):
+        back = plant.steady_state(usual, y0=lost.state, **more)
+        assert back.converged
+        np.testing.assert_allclose(back.state, in_time, rtol=1e-3, atol=1e-3)
