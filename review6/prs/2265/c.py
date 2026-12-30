@@ -1,0 +1,16 @@
+exec(open("2265/a.py").read().split('if __name__')[0]); import subprocess,inspect
+z=mk("zero",{"A":1.,"B":0.},[("z","k",.1,"A: -1, B: 1")]); C=z.default_conditions(); c=z.default_concentrations(); T=np.array([5.,50.]); q=z.default_parameters()
+for rt in (1e-2,9e-3,1e-3,1e-6): run(f"zero order rtol {rt}",lambda:aquakin.BatchReactor(z,C,settings=aquakin.SolverSettings(rtol=rt,atol=1e-6)).solve(c,(0.,50.),T))
+r=aquakin.BatchReactor(z,C)
+run("events",lambda:r.solve(c,(0.,50.),T,events=[aquakin.Event(at_times=[4.],apply=lambda t,s,p:s*1.1)])); run("no t_eval",lambda:r.solve(c,(0.,50.))); run("sensitivity",lambda:r.solve_sensitivity(c,q,(0.,50.),T,sens_params=[z.parameter_names()[0]] if hasattr(z,"parameter_names") else None))
+run("ends before",lambda:r.solve(c,(0.,5.),np.array([5.])))
+for n in ("monte_carlo","integrate_ensemble","run_ensemble","simulate_many","uncertainty_analysis"): print(n,hasattr(aquakin,n),end="; ")
+print()
+try: print(inspect.signature(aquakin.monte_carlo))
+except Exception as e: print(e)
+try: print(inspect.signature(aquakin.integrate_ensemble))
+except Exception as e: print(e)
+D=np.asarray(r.solve(c,(0.,5.),np.linspace(.5,5,6)).C); f=run("calibrate that ends below zero",lambda:aquakin.calibrate(r,c,np.vstack([D[:,:1]*0-np.linspace(.1,3,6)[:,None],]),np.linspace(5,50,6),[z.parameter_names()[0]],observed_species=["A"]))
+# CFD: cost and repetition
+from aquakin.integrate.cfd import CFDReactor; a=aquakin.load_model("ozone_bromate")
+print(inspect.signature(CFDReactor.__init__)); print(inspect.signature(CFDReactor.step) if hasattr(CFDReactor,"step") else [k for k in dir(CFDReactor) if k[0]!="_"])
