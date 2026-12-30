@@ -38,7 +38,6 @@ RECORDED_LINES = {
     "aquakin/integrate/fit.py::fit": 103,
     "aquakin/integrate/forward_solve.py::_integrate": 103,
     "aquakin/integrate/steady.py::arclength_continuation_solve": 111,
-    "aquakin/plant/plant.py::Plant.__init__": 106,
 }
 RECORDED_PARAMS = {
     # The four public conservation checks: an exception the owner approved
