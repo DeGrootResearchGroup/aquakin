@@ -57,6 +57,7 @@ from typing import NamedTuple
 
 import jax
 
+from aquakin.integrate.trace_release import program_added
 from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.derived import (
     Same,
@@ -189,8 +190,16 @@ class SolveCache:
         Returns
         -------
         object or None
-            The cached value, or ``None`` on a miss.
+            The cached value, or ``None`` on a miss: the caller then builds a
+            program, which is counted (:func:`program_added`) here, since a
+            solve inside a caller's trace (a gradient) keeps none.
         """
+        found = self._find(store, key)
+        if found is None:
+            program_added()
+        return found
+
+    def _find(self, store: str, key):
         if key is None:
             return None
         own_store = getattr(self, store)

@@ -86,6 +86,7 @@ from aquakin.integrate._solver import (
     with_controller_state,
     with_switches_passed,
 )
+from aquakin.integrate.trace_release import program_added
 
 # Shared forward-solve defaults for both discrete-adjoint solvers.
 _DEFAULT_RTOL = 1e-6  # PID controller relative tolerance
@@ -391,6 +392,7 @@ def _discrete_adjoint_solve(forward, step_adjoint, y0, params, t_eval, jacobian_
         The final state ``(n,)`` when ``t_eval`` is ``None``, else the states
         at ``t_eval``, ``(len(t_eval), n)``.
     """
+    program_added()  # traced, and outside ``jax.jit`` compiled, on every call
     teval = forward.save_times(t_eval)
 
     @jax.custom_vjp
