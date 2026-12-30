@@ -1400,7 +1400,11 @@ def _with_hidden_growth(solver, terms, t0, t1, y0, args, out):
     small = size == 0.0 if __import__("os").environ.get("ZERO") else size <= atol
 
     def looked_at():
-        _, change = jax.jvp(lambda v: terms.vf_prod(end, v, params, terms.contr(t0, t1)), (y,), (small.astype(y.dtype),))
+        _, change = jax.jvp(
+            lambda v: terms.vf_prod(end, v, params, terms.contr(t0, t1)),
+            (y,),
+            (small.astype(y.dtype),),
+        )
         growth = jnp.where(small, jnp.maximum(change, 0.0), 0.0)
         order = solver.order(terms)
         reach = (float(__import__("os").environ["HIDDEN"]) * rtol) ** (1.0 / order)
