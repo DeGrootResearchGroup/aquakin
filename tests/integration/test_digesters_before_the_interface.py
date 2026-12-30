@@ -13,6 +13,7 @@ import pytest
 from aquakin.plant import (
     ADM1DigesterUnit,
     ADM1toASM1,
+    ASM1toADM1,
     HydraulicDelayUnit,
     MixerUnit,
     Plant,
@@ -310,3 +311,120 @@ def test_a_translator_from_a_model_without_pH_is_given_none(asm1):
     out = plant.outputs_at(0.0, plant.initial_state())[("reject", "out")]
     assert float(out.C[asm1.species_index["SS"]]) == pytest.approx(60.0)
     assert given and all(pH is None for pH in given)
+
+
+def _held_at(adm1, asm1, T, sludge_alkalinity=7.0):
+    """A digester held at ``T`` (K) between the two interfaces, fed ASM1 sludge."""
+    plant = Plant("held", time_unit="d")
+    plant.add_unit(ADM1DigesterUnit("d0", adm1, volume=3400.0, conditions={"T": T}))
+    plant.add_unit(MixerUnit("reject", ["in"], asm1))
+    sludge = asm1.influent({"XS": 20000.0, "SNH": 30.0, "SALK": sludge_alkalinity}, Q=Q, T=FEED_T)
+    plant.add_influent("sludge", sludge, to="d0", translator=ASM1toADM1(asm1, adm1))
+    plant.connect("d0", "reject.in", translator=ADM1toASM1(adm1, asm1))
+    return plant
+
+
+HELD = (293.15, 310.15, 328.15)
+
+
+@pytest.mark.parametrize("T", HELD)
+def test_a_digesters_temperature_does_not_change_the_rejects_alkalinity(adm1, asm1, T):
+    """The same liquid held at another temperature has another pH and the same
+    alkalinity (#2207)."""
+    liquid = _digested(adm1, S_cat=0.06)
+    benchmark, _ = _reject(_held_at(adm1, asm1, 308.15), {"d0": liquid})
+    assert benchmark == pytest.approx(153.081, abs=1e-3)
+    assert _reject(_held_at(adm1, asm1, T), {"d0": liquid})[0] == pytest.approx(benchmark, rel=1e-12)
+
+
+@pytest.mark.parametrize("T", HELD)
+def test_a_digesters_temperature_does_not_change_the_carbon_it_is_fed(adm1, asm1, T):
+    """``ASM1toADM1`` gives the digester the carbon that carries the sludge's
+    alkalinity. Read from what 10 mol/m3 more alkalinity adds to the digester,
+    which leaves out the gas transfer, whose rate does follow the temperature."""
+    carbon = adm1.species_index["S_IC"]
+
+    def fed(held_at):
+        rates = []
+        for alkalinity in (10.0, 20.0):
+            plant = _held_at(adm1, asm1, held_at, alkalinity)
+            rates.append(float(plant.derivative(_state(plant, {"d0": _digested(adm1)}))[carbon]))
+        return (rates[1] - rates[0]) * 3400.0 / Q
+
+    # kmol/m3: the 0.010 of alkalinity, and the dissolved CO2 that goes with it.
+    assert 0.010 < fed(308.15) < 0.012
+    assert fed(T) == pytest.approx(fed(308.15), rel=1e-9)
+
+
+def test_the_rejects_alkalinity_has_no_derivative_by_the_digesters_temperature(adm1, asm1):
+    """Also at 35 °C, where the value alone was right."""
+    plant = _held_at(adm1, asm1, 308.15)
+    y = _state(plant, {"d0": _digested(adm1, S_cat=0.06)})
+    params, at = plant.default_parameters(), plant.parameter_index("d0.T")
+
+    def alkalinity(T):
+        out = plant.outputs_at(0.0, y, params.at[at].set(T))[("reject", "out")]
+        return out.C[asm1.species_index["SALK"]]
+
+    assert float(jax.grad(alkalinity)(308.15)) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_digester_gives_its_liquids_pH_at_another_temperature(adm1):
+    """``operating_pH`` stays the pH at the digester's own temperature."""
+    params, liquid = adm1.default_parameters(), _digested(adm1, S_cat=0.01)
+    cool, warm = (ADM1DigesterUnit("d", adm1, volume=3400.0, conditions={"T": T}) for T in (298.15, 328.15))
+    assert float(cool.operating_pH(liquid, params)) > float(warm.operating_pH(liquid, params)) + 0.3
+    assert float(warm.pH_at(liquid, params, 298.15)) == pytest.approx(
+        float(cool.operating_pH(liquid, params)), rel=1e-12)
+
+
+@pytest.mark.parametrize("T_op", [None, 298.15])
+def test_a_translator_on_a_digester_gets_the_pH_its_constants_hold_at(adm1, asm1, T_op):
+    """At its ``T_op``, or at the digester's own temperature when it states none."""
+    given = []
+
+    class Recording:
+        source_model = adm1
+        target_model = asm1
+        needs_src_pH = True
+
+        def translate(self, C, digester_pH=None):
+            given.append(float(digester_pH))
+            return jnp.ones(asm1.n_species)
+
+    interface = Recording()
+    if T_op is not None:
+        interface.T_op = T_op
+    plant = Plant("recorded", time_unit="d")
+    plant.add_unit(ADM1DigesterUnit("d0", adm1, volume=3400.0, conditions={"T": 328.15}))
+    plant.add_unit(MixerUnit("reject", ["in"], asm1))
+    plant.add_influent("f", adm1.influent({"X_ch": 5.0}, Q=Q, T=FEED_T), to="d0")
+    plant.connect("d0", "reject.in", translator=interface)
+    plant.outputs_at(0.0, plant.initial_state())
+    digester = plant.units["d0"]
+    expected = digester.pH_at(adm1.default_concentrations(), adm1.default_parameters(), T_op or 328.15)
+    assert given[-1] == pytest.approx(float(expected), rel=1e-12)
+
+
+def test_the_pH_a_subclass_states_is_the_one_the_interfaces_get(adm1, asm1):
+    """A digester class of the user's own that overrides only ``operating_pH``; one that
+    overrides ``pH_at`` too is asked at the interface's ``T_op``."""
+
+    class Measured(ADM1DigesterUnit):
+        def operating_pH(self, state, params):
+            return jnp.asarray(6.5)
+
+    class Both(Measured):
+        def pH_at(self, state, params, T):
+            return jnp.asarray(6.5 + (T - 308.15))
+
+    interface = ADM1toASM1(adm1, asm1)
+    liquid = adm1.default_concentrations()
+    expected = interface.translate(liquid, digester_pH=6.5)[asm1.species_index["SALK"]]
+    for kind in (Measured, Both):
+        plant = Plant("own", time_unit="d")
+        plant.add_unit(kind("d0", adm1, volume=3400.0))
+        plant.add_unit(MixerUnit("reject", ["in"], asm1))
+        plant.add_influent("f", adm1.influent({"X_ch": 5.0}, Q=Q, T=FEED_T), to="d0")
+        plant.connect("d0", "reject.in", translator=interface)
+        assert _reject(plant, {})[0] == pytest.approx(float(expected), rel=1e-12)
