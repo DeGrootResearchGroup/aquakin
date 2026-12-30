@@ -222,7 +222,9 @@ of the largest concentration beside it is passed over.
 
 Charge balances (an alkalinity, or a species with `composition: {charge: ...}` alone)
 may be negative, and are not checked. Nor is a solve inside `jax.jit` or `jax.grad`,
-whose states have no values yet: check the solve itself outside it. Only the last saved
+whose states have no values yet, and that includes the solves of `calibrate`,
+`sample_posterior` and `monte_carlo`: solve once yourself with the fitted or a sampled
+parameter vector. Only the last saved
 state is judged, so look yourself for a dip in between, as when a plant starts far from
 where it settles.
 

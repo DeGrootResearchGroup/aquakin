@@ -25,9 +25,9 @@ from aquakin.utils.user_frames import USER_CALL_SKIP
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
 
-#: How far below zero, in the solve's own tolerances (``atol + rtol |y|``), a state is
-#: reported. Over every shipped model and the benchmark plants a state that is really
-#: zero ended at most 1 below; one that ran away, at least 9,998.
+#: How far below zero, in the solve's own tolerances (``atol + rtol y``, ``y`` its largest
+#: value), a state is reported. Over every shipped model and the benchmark plants a state
+#: that is really zero ended at most 1 below; one that ran away, at least 2e5.
 FAR_BELOW_ZERO = 100.0
 
 #: The amount below zero that is too small to report, over the largest concentration in
@@ -93,7 +93,8 @@ def _deep_states(group: SavedStates, rtol: float) -> list[_Deep]:
     end = values[-1]
     if not (end < 0.0).any():
         return []
-    size = np.maximum(np.abs(values).max(axis=0), np.abs(start))
+    # Not the negative values: a depth measured against itself could not pass 1/rtol.
+    size = np.maximum(values.max(axis=0), np.maximum(start, 0.0))
     reference = np.abs(np.asarray(group.model.default_concentrations())).max(initial=0.0)
     negligible = NEGLIGIBLE * np.maximum(size.max(axis=-1, keepdims=True), reference)
     atol = np.asarray(group.atol, dtype=float)

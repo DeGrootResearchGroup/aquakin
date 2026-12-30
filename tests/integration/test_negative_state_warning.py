@@ -165,6 +165,17 @@ def test_a_fit_and_a_sweep_do_not_repeat_it(greedy):
     assert sum(w.category is NegativeStateWarning for w in told) <= 2
 
 
+def test_a_cfd_loop_is_told_once(greedy):
+    """Each step has its deepest cell elsewhere, so the text does not name it."""
+    reactor, rng = CFDReactor(greedy), np.random.default_rng(0)
+    with warnings.catch_warnings(record=True) as told:
+        warnings.simplefilter("default")
+        for _ in range(5):
+            C = np.stack([rng.uniform(0.0, 1.0, 20), np.zeros(20)], axis=1)
+            reactor.step(C, {"T": np.full(20, 293.15)}, 3.0)
+    assert sum(w.category is NegativeStateWarning for w in told) == 1
+
+
 def test_a_delays_loads_are_not_judged(simple_model):
     """Its states are loads. One that ends as its first water arrives holds -8e-10 of
     them, 750 of its tolerances."""

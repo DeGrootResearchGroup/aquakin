@@ -34,6 +34,13 @@ def test_the_limit_is_in_the_solves_own_tolerances(simple_model, tolerances, war
     assert bool(_warned(simple_model, [[500.0, 1.0], [low, 1.0]])) is warns
 
 
+@pytest.mark.parametrize("rtol", [1e-6, 1e-3, 1e-2, 0.1])
+def test_a_loose_rtol_does_not_excuse_the_depth_itself(simple_model, rtol):
+    """The tolerance is of the largest value, 1, not of the negative one, against which
+    no depth passes ``1/rtol``."""
+    assert _warned(simple_model, [[1.0, 0.0], [-999.0, 0.0]], rtol=rtol)
+
+
 def test_a_dip_that_recovers_is_not_reported(simple_model):
     """The equations can take a species below zero for a while; a state that ran away
     does not come back."""
