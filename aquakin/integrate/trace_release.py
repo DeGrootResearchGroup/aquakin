@@ -25,11 +25,11 @@ from __future__ import annotations
 
 import gc
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import equinox as eqx
 import jax
-from jax._src import util as jax_util
 
 #: How many programs plants compile between two releases.
 PROGRAMS_BETWEEN = 20
@@ -59,7 +59,23 @@ def release_traces() -> None:
     global _added
     _added = 0
     eqx.clear_caches()
-    jax_util.clear_all_caches()
+    clear_traces = _jax_trace_clearer()
+    if clear_traces is not None:
+        clear_traces()
+
+
+def _jax_trace_clearer() -> Callable[[], None] | None:
+    """JAX's function that clears its tracing caches alone, or ``None``.
+
+    It is private, so a JAX release may move it. Solves then still work, and
+    memory grows between the last resorts of :func:`program_added`; a test
+    fails, so the new place is found.
+    """
+    try:
+        from jax._src.util import clear_all_caches
+    except ImportError:
+        return None
+    return clear_all_caches
 
 
 def _maps_run_low() -> bool:

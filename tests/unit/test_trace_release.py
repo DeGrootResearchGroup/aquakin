@@ -1,6 +1,7 @@
 """When the traces of dropped programs are released, and what a release keeps."""
 
 import jax
+import jax._src.util
 import jax.numpy as jnp
 import pytest
 
@@ -78,3 +79,16 @@ def test_a_release_keeps_a_compiled_function(xla_compiles):
     assert float(f(x)) == before
     assert len(traced) == 1
     assert xla_compiles == []
+
+
+def test_jax_still_has_the_private_function_that_clears_only_its_traces():
+    """If this fails after an update of jax, find where the function went: without
+    it a sweep over plants grows again (``trace_release._jax_trace_clearer``)."""
+    assert callable(trace_release._jax_trace_clearer())
+
+
+def test_a_release_works_without_that_function(monkeypatch):
+    monkeypatch.delattr(jax._src.util, "clear_all_caches")
+
+    assert trace_release._jax_trace_clearer() is None
+    trace_release.release_traces()
