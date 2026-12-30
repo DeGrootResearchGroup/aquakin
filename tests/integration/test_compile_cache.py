@@ -440,7 +440,7 @@ def test_a_gradient_of_a_plant_solve_counts_as_a_program(make_cstr_plant, monkey
     plant = make_cstr_plant()
 
     def loss(params):
-        return plant.solve((0.0, 5.0), params=params).state[-1].sum()
+        return plant.solve((0.0, 5.0), params=params).state[-1, 0]  # A alone: A + B is conserved
 
     params = plant.default_parameters()
     gradient = jax.grad(loss)(params)
@@ -448,6 +448,7 @@ def test_a_gradient_of_a_plant_solve_counts_as_a_program(make_cstr_plant, monkey
 
     # Along the vector of the parameters themselves, as a central difference.
     difference = (loss(1.001 * params) - loss(0.999 * params)) / 0.002
+    assert abs(difference) > 1e-3
     np.testing.assert_allclose(gradient @ params, difference, rtol=1e-4)
 
 
