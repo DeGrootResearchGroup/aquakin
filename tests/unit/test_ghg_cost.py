@@ -15,6 +15,7 @@ import pytest
 import yaml
 
 import aquakin as ak
+from aquakin.plant.cost import DEFAULT_PRICES_NOTE, default_prices
 from aquakin.plant.ghg import _N2O_PER_N, GWP_CH4, GWP_N2O
 
 # --- GHG kernels -------------------------------------------------------------
@@ -125,6 +126,20 @@ def _rows(text):
                 continue
         rows[label] = values
     return rows
+
+
+def test_the_warming_potentials_given_are_the_ones_counted():
+    """1 kg N/d as N2O at 300, and 2 % of 100 kg CH4/d at 30: ``44/28 x 300`` and
+    ``2 x 30`` kg CO2e/d, in the parts and in the total."""
+    fp = ak.carbon_footprint(
+        energy_kwh_per_d=0.0, n2o_emission=1.0, methane_production=100.0,
+        ch4_fugitive_fraction=0.02, gwp_n2o=300.0, gwp_ch4=30.0,
+    )  # fmt: skip
+    n2o = _N2O_PER_N * 300.0
+    assert fp.direct_n2o_co2e == pytest.approx(n2o, rel=1e-12)
+    assert fp.ch4_fugitive_co2e == pytest.approx(60.0, rel=1e-12)
+    assert fp.total_co2e == pytest.approx(n2o + 60.0, rel=1e-12)
+    assert (fp.gwp_n2o, fp.gwp_ch4) == (300.0, 30.0)
 
 
 def test_the_footprint_report_and_kpis_subtract_the_biogas_credit():
@@ -286,6 +301,48 @@ def test_the_cost_report_lists_every_item_and_the_credit_as_negative():
     assert "Total =        1980.00  USD/d (722,700 USD/yr)" in oc.report()
     without = _rows(ak.operating_cost(**flows, factors=ak.CostFactors(**prices)).report())
     assert "CAPEX (annualised)" not in without and without["OPEX subtotal"] == [980.0]
+
+
+def test_the_default_prices_are_listed_with_what_each_is_per():
+    assert default_prices() == {
+        "energy_price": (0.12, "kWh"),
+        "carbon_price": (0.50, "kg_COD"),
+        "sludge_disposal_price": (0.35, "kg_TSS"),
+        "biogas_value": (0.20, "kg_CH4"),
+        "ghg_price": (0.0, "kg_CO2e"),
+        "capex_annual": (0.0, "yr"),
+    }
+
+
+def test_the_cost_report_as_it_is_printed():
+    """The whole text, in another currency, of 1000 kWh at 0.10, 20 kg COD at the
+    default 0.50 and 5 kg CH4 at the default 0.20: 100 + 10 - 1 = 109 a day, and
+    365 times that a year."""
+    oc = ak.operating_cost(
+        energy_kwh_per_d=1000.0, carbon_kg_cod_per_d=20.0, methane_kg_per_d=5.0,
+        factors=ak.CostFactors(currency="CAD", energy_price=0.1),
+    )  # fmt: skip
+    oc = replace(oc, prices={name: oc.prices[name] for name in ("energy_price", "carbon_price")})
+    assert oc.report().splitlines() == [
+        "Operating cost (CAD)",
+        "====================",
+        "  Total =         109.00  CAD/d (39,785 CAD/yr)",
+        "",
+        "  item                        CAD/d",
+        "  Energy                     100.00",
+        "  External carbon             10.00",
+        "  Sludge disposal              0.00",
+        "  Biogas credit               -1.00",
+        "  GHG carbon charge            0.00",
+        "  OPEX subtotal              109.00",
+        "",
+        "  Prices used",
+        "  Energy price                  0.1 CAD/kWh",
+        "  External carbon price         0.5 CAD/kg_COD  (default)",
+        "",
+        f"  {DEFAULT_PRICES_NOTE}",
+    ]
+    assert list(oc.kpis()) == ["OPEX (CAD/d)", "Total cost (CAD/d)", "Annual cost (CAD/yr)"]
 
 
 # --- KPI comparison ----------------------------------------------------------
