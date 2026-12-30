@@ -14,7 +14,15 @@ import numpy as np
 import pytest
 
 from aquakin import OptimizerConfig
-from aquakin.plant import Aeration, CSTRUnit, Plant, RatioSplitter, SBRPhase, SetpointSplitter
+from aquakin.plant import (
+    Aeration,
+    CSTRUnit,
+    Plant,
+    RatioSplitter,
+    SBRPhase,
+    SetpointSplitter,
+    plant_profile_likelihood,
+)
 from aquakin.plant.calibrate import _hold_to_unit_limits, _PlantParamNamespace
 from aquakin.plant.derived import settings
 from aquakin.plant.flow_setpoint import setting_limits
@@ -161,8 +169,11 @@ def test_a_compiled_plant_has_the_limits_of_the_plant(simple_model):
             use()
 
 
-def _split_fit(model, free, truth, **options):
-    """A feed split three ways, fitted to the flows of two outlets."""
+OBSERVED = [("tank_a.out", "A"), ("tank_b.out", "A")]
+
+
+def _split_data(model, truth, noise=0.0):
+    """A feed split three ways, and what two of its outlets hold: ``(plant, data, t, y0)``."""
     plant = Plant("p", time_unit="s")
     plant.add_unit(RatioSplitter("split", model, {"a": 0.3, "b": 0.3, "c": 0.4}))
     for port in ("a", "b", "c"):
@@ -171,14 +182,18 @@ def _split_fit(model, free, truth, **options):
     plant.add_influent("feed", model.influent({"A": 1.0}, Q=50.0), to="split.in")
     t = np.linspace(1.0, 10.0, 6)
     y0 = jnp.zeros(plant.initial_state().shape)
-    names = ["split.a", "split.b"]
-    observed = {"observables": [("tank_a.out", "A"), ("tank_b.out", "A")]}
-    params = plant.parameter_values(dict(zip(names, truth, strict=True)))
+    params = plant.parameter_values(dict(zip(["split.a", "split.b"], truth, strict=True)))
     sol = plant.solve((0.0, 10.0), t_eval=t, params=params, y0=y0)
     data = np.stack([np.asarray(sol.C_named(u, "A")) for u in ("tank_a", "tank_b")], axis=1)
-    fit = plant.calibrate(data, t, free, t_span=(0.0, 10.0), y0=y0, **observed,
+    return plant, data + np.random.default_rng(0).normal(0.0, noise, data.shape), t, y0
+
+
+def _split_fit(model, free, truth, **options):
+    """The fractions fitted to the flows of two outlets."""
+    plant, data, t, y0 = _split_data(model, truth)
+    fit = plant.calibrate(data, t, free, t_span=(0.0, 10.0), y0=y0, observables=OBSERVED,
                           optimizer=OptimizerConfig(**options))
-    return [float(fit.params[plant.parameter_index(n)]) for n in names]
+    return [float(fit.params[plant.parameter_index(n)]) for n in ["split.a", "split.b"]]
 
 
 @pytest.mark.parametrize("bounds", [None, {"split.a": (0.0, 1.0), "split.b": (0.0, 1.0)}])
@@ -250,6 +265,76 @@ def test_fractions_past_1_are_brought_within_what_those_held_leave(simple_model)
     assert within({"split.a": 0.9}, split__b=0.4) == pytest.approx({"split.a": 0.6})
     for fitted in ({"split.a": 0.5, "split.b": 0.5}, {plant.parameter_names()[0]: 50.0}):
         assert within(fitted) is fitted
+
+
+def test_a_fit_that_estimates_the_noise_ends_past_1_as_one_that_is_given_it(simple_model):
+    """It warns and gives its result, with the noise it found (#2246)."""
+    plant, data, t, y0 = _split_data(simple_model, (0.75, 0.1), noise=0.01)
+    bounds = OptimizerConfig(bounds={"split.a": (0.0, 1.0), "split.b": (0.3, 1.0)})
+
+    def fit(sigma):
+        with pytest.warns(RuntimeWarning, match="cannot run at: RatioSplitter 'split'.*past 1"):
+            return plant.calibrate(data, t, ["split.a", "split.b"], t_span=(0.0, 10.0), y0=y0,
+                                   observables=OBSERVED, loss="nll", sigma=sigma, optimizer=bounds)
+
+    assert sum(fit(0.01).params_named.values()) > 1.0
+    estimated = fit("estimate")
+    ended = estimated.params_named
+    assert sum(ended.values()) > 1.0
+    # The scatter of the data about what the splitter runs at there, by hand.
+    params = plant.parameter_values({name: v / sum(ended.values()) for name, v in ended.items()})
+    sol = plant.solve((0.0, 10.0), t_eval=t, params=params, y0=y0)
+    fitted = np.stack([np.asarray(sol.C_named(u, "A")) for u in ("tank_a", "tank_b")], axis=1)
+    np.testing.assert_allclose(estimated.sigma_estimate, np.sqrt(np.mean((data - fitted) ** 2, axis=0)), rtol=1e-4)
+
+
+def test_a_profile_over_one_fraction_starts_the_other_within_what_it_leaves(simple_model):
+    """0.76 is past 1 beside a ``b`` that starts at 0.3, which each fit finds anew (#2245).
+    Beside a ``b`` that is held there, it is refused."""
+    plant, data, t, y0 = _split_data(simple_model, (0.75, 0.1))
+    options = {"profile_param": "split.a", "grid": np.array([0.74, 0.75, 0.76]), "sigma": 0.01,
+               "t_span": (0.0, 10.0), "y0": y0, "observables": OBSERVED}
+    profile = plant_profile_likelihood(plant, data, t, ["split.a", "split.b"], **options)
+    assert profile.mle == pytest.approx(0.75, abs=1e-3)
+    assert [f.params_named["split.b"] for f in profile.fits] == pytest.approx([0.1] * 3, abs=1e-3)
+    with pytest.raises(ValueError, match=r"sum to 1\.0.*past 1"):
+        plant_profile_likelihood(plant, data, t, ["split.a", plant.parameter_names()[0]], **options)
+
+
+@pytest.mark.parametrize("transform", ["none", "positive_log", "logit"])
+def test_a_profile_near_the_limit_keeps_the_fraction_it_pins(simple_model, transform):
+    """Past 1 the splitter scales every fraction, the pinned one too, and the curve went
+    flat at 0.13: no upper bound. Held within what is left, each point fits as well as a
+    split with that ``a`` can, which from 0.85 on is with all the rest to ``b``."""
+    plant, data, t, y0 = _split_data(simple_model, (0.75, 0.2), noise=0.05)
+    grid = np.array([0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 1.0])
+    profile = plant_profile_likelihood(
+        plant, data, t, ["split.a", "split.b"], profile_param="split.a", grid=grid, sigma=0.05,
+        t_span=(0.0, 10.0), y0=y0, observables=OBSERVED, transforms={"split.b": transform})
+
+    def loss(a, b):
+        params = plant.parameter_values({"split.a": a, "split.b": b})
+        sol = plant.solve((0.0, 10.0), t_eval=t, params=params, y0=y0)
+        fitted = np.stack([np.asarray(sol.C_named(u, "A")) for u in ("tank_a", "tank_b")], axis=1)
+        return 0.5 * np.sum(((data - fitted) / 0.05) ** 2) + data.size * np.log(0.05)
+
+    np.testing.assert_allclose(profile.loss[4:], [loss(a, 1.0 - a) for a in grid[4:]], rtol=1e-6)
+    assert 0.65 < profile.ci[0] < 0.7 and 0.8 < profile.ci[1] < 0.85
+    for a, fit in zip(grid, profile.fits, strict=True):
+        assert fit.params_named["split.b"] <= 1.0 - a + 1e-11
+
+
+def test_a_profile_leaves_a_gap_where_a_fit_ends_on_a_split_the_plant_cannot_run(simple_model):
+    """Beside a ``b`` of at least 0.3 no ``a`` above 0.7 is allowed; the point at 0.76 ran
+    at 0.72, fitted best, and was the estimate."""
+    plant, data, t, y0 = _split_data(simple_model, (0.75, 0.1))
+    with pytest.warns(RuntimeWarning, match=r"split\.a=0\.76 ended on settings.*recorded as a gap"):
+        profile = plant_profile_likelihood(
+            plant, data, t, ["split.a", "split.b"], profile_param="split.a",
+            grid=np.array([0.6, 0.7, 0.76]), sigma=0.01, t_span=(0.0, 10.0), y0=y0,
+            observables=OBSERVED, optimizer=OptimizerConfig(bounds={"split.b": (0.3, 1.0)}))
+    assert profile.mle == 0.7
+    assert profile.fits[2] is None and np.isnan(profile.loss[2])
 
 
 @pytest.mark.parametrize("least_a", [0.8, 0.0])
