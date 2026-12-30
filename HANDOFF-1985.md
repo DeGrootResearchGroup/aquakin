@@ -4,12 +4,12 @@ A backup, not a pull request. Delete this file before opening one.
 
 **In `main`:** steps 1 and 3 of the plan (#2069, #2126, #2156, #2183).
 
-**Not on GitHub:** the unmerged prototypes of the plan's PRs 2 to 4, one on top of the other, untested since 2026-12-26:
+**On the branch `handoff-1985`:** the unmerged prototypes of the plan's PRs 2 to 4, one on top of the other, untested since 2026-12-26:
 - PR 2, declare the unit of every catalogue setting: `1b6853d7..05048a1b`.
 - PR 3, declare the units of the reporting functions: `b503995c`.
 - PR 4, results on any plant clock: `cde1322c..1dad619f`. #2183 brought much of this to `main` in another form; keep only what `main` lacks.
 
-The pre-push hook refused them (test-weakening findings), so they are only in the container of session VV, branch `handoff-1985`. They start from a `main` older than #2183 and #1964, so expect conflicts. Copy the ideas onto a new branch from `main` rather than merging them.
+The pre-push hook reports three test-weakening findings on that branch; the owner allowed it once as a backup, so settle them before any pull request. They start from a `main` older than #2183 and #1964, so expect conflicts. Copy the ideas onto a new branch from `main` rather than merging them.
 
 **Left to do:** a design of step 4 for the owner (the last two sections below), then PRs 2 to 4. The owner has not approved PRs 5 to 7.
 
