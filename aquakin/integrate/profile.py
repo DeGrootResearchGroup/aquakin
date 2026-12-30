@@ -802,11 +802,14 @@ def _cold_starts(optimizer: OptimizerConfig, profile_param: str | None):
 
 def _point_optimizer(optimizer: OptimizerConfig, warm, cold_starts) -> OptimizerConfig:
     """The optimiser for one grid point. A cold (anchor) point uses the full
-    multistart or the explicit start list; a warm-continued point starts from
-    its neighbour's optimum, so one start suffices."""
+    multistart or the explicit start list. A warm-continued point starts from its
+    neighbour's optimum (the empty start, which leaves every parameter there) and
+    from each explicit start too, since another minimum than the neighbour's can be
+    the lower one at this point."""
     if warm is None:
         return replace(optimizer, starts=cold_starts)
-    return replace(optimizer, n_starts=1, starts=None)
+    starts = None if cold_starts is None else [{}, *cold_starts]
+    return replace(optimizer, n_starts=1, starts=starts)
 
 
 def _guarded(fit_point, profiled: str):
