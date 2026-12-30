@@ -827,7 +827,12 @@ is what production simulators use to snap to steady state on any topology.
   BSM2 32 of 40 → all; a digester fed acetate 45 of 61 → all. A common step with the SER
   ramp was not enough: with the ramp's factor held above 1/5 it stalled where a fast
   state's relative rate jumps (UV/H₂O₂, 400 iterations), and held above 1/2 it washed the
-  PAOs out of a `plantwide_bio_p` A²O. The error estimate gets both right. The next two
+  PAOs out of a `plantwide_bio_p` A²O. The error estimate gets both right. **Do not
+  loosen the tolerance of 6 %** (`PTC_ERROR_TOL`) to save steps: from about 8 % the A²O
+  search stops converging (starts not converged: 0 of 160 at 5 % and at 7 %, 1 of 320 at
+  6 %, 3 of 160 at 8 %, 99 of 160 at 10 %, 230 of 320 at 12 %, 21 of 320 at 25 %), though no
+  start ended in a wrong state and BSM1 on `asmn_n2o` took 30 to 50 % fewer steps at 12 %
+  and 25 %. The next two
   entries and the per-state scaling after them describe the old iteration.
 - **Step-acceptance guard (the robustness lever, `divergence_factor`).** PTC is
   legitimately **non-monotone** — a healthy step can spike the scaled residual

@@ -318,7 +318,8 @@ def scaled_residual_event(tol: float, scale_floor):
 
 
 #: The error a step may make, as a share of each state's size (the root mean square
-#: over the states; see :func:`_euler_step`).
+#: over the states; see :func:`_euler_step`). Not to be loosened for speed: from about
+#: 0.08 the search on the A2O plant stops converging (docs/plant_performance.md).
 PTC_ERROR_TOL = 0.06
 # The step controller's fixed factors.
 _PTC_SAFETY = 0.64  # share of the step length the error estimate allows
