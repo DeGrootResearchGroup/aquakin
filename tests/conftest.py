@@ -100,6 +100,18 @@ def _release_compiled_programs_after_each_module(request):
         pytest.fail(problem, pytrace=False)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _no_release_inside_a_module():
+    """Turn off the release of traces a plant's compiles set off
+    (``aquakin/integrate/trace_release.py``): it would fall in whichever test
+    made the twentieth program, and a test that nothing compiles again would
+    fail now and then. Every module's end releases them instead."""
+    from aquakin.integrate import trace_release
+
+    trace_release.PROGRAMS_BETWEEN = float("inf")
+    trace_release.MAPS_SHARE = float("inf")
+
+
 # The duration event JAX records for every XLA compilation.
 _BACKEND_COMPILE = "/jax/core/compile/backend_compile_duration"
 

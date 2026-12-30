@@ -1,0 +1,80 @@
+"""When the traces of dropped programs are released, and what a release keeps."""
+
+import jax
+import jax.numpy as jnp
+import pytest
+
+from aquakin.integrate import trace_release
+
+
+@pytest.fixture
+def releases(monkeypatch):
+    """Counts the releases instead of making them, from a count of zero programs."""
+    made = []
+
+    def record():
+        made.append(trace_release._added)
+        trace_release._added = 0
+
+    monkeypatch.setattr(trace_release, "_added", 0)
+    monkeypatch.setattr(trace_release, "release_traces", record)
+    monkeypatch.setattr(jax, "clear_caches", lambda: made.append("everything"))
+    return made
+
+
+def test_the_traces_are_released_after_every_so_many_programs(releases, monkeypatch):
+    monkeypatch.setattr(trace_release, "PROGRAMS_BETWEEN", 3)
+    monkeypatch.setattr(trace_release, "_maps_run_low", lambda: False)
+
+    for _ in range(7):
+        trace_release.program_added()
+
+    assert releases == [3, 3]
+
+
+@pytest.mark.parametrize(("still_low", "made"), [(False, [1]), (True, [1, "everything"])])
+def test_low_maps_release_early_and_clear_everything_only_if_that_is_not_enough(
+    releases, monkeypatch, still_low, made
+):
+    answers = iter([True, still_low])
+    monkeypatch.setattr(trace_release, "_maps_run_low", lambda: next(answers))
+
+    trace_release.program_added()
+
+    assert releases == made
+
+
+@pytest.mark.skipif(trace_release._held_maps() is None, reason="only Linux limits the maps")
+def test_the_maps_run_low_past_the_share_of_the_limit(monkeypatch):
+    held, limit = trace_release._held_maps()
+    assert 0 < held < limit
+
+    monkeypatch.setattr(trace_release, "MAPS_SHARE", 0.5 * held / limit)
+    assert trace_release._maps_run_low()
+    monkeypatch.setattr(trace_release, "MAPS_SHARE", 2.0 * held / limit)
+    assert not trace_release._maps_run_low()
+
+
+def test_a_system_that_gives_no_limit_never_runs_low(monkeypatch):
+    monkeypatch.setattr(trace_release.sys, "platform", "darwin")
+    assert trace_release._held_maps() is None
+    assert not trace_release._maps_run_low()
+
+
+def test_a_release_keeps_a_compiled_function(xla_compiles):
+    """A user's own jitted function is neither traced nor compiled again."""
+    traced = []
+
+    @jax.jit
+    def f(x):
+        traced.append(None)
+        return jnp.sin(x) * 2.0
+
+    x = jnp.asarray(0.5)
+    before = float(f(x))
+    trace_release.release_traces()
+    xla_compiles.clear()
+
+    assert float(f(x)) == before
+    assert len(traced) == 1
+    assert xla_compiles == []
