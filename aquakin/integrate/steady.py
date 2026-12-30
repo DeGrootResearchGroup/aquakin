@@ -328,6 +328,9 @@ _PTC_RETRY = (0.1, 0.5)  # least and largest factor on dt after a rejected one
 _PTC_DT_MIN = 1e-14  # floor so a rejected dt cannot underflow to zero
 _PTC_REFINE = 2  # Newton steps taken from a converged state
 _PTC_LARGEST_FALL = 0.95  # share of its value a clamped state may lose in a step
+#: The least a clamped state falls to, as a share of its scaling floor: a thousand times
+#: the rounding error below which a population counts as absent.
+_PTC_TRACE = 1e3 * float(jnp.finfo(jnp.float64).eps)
 #: The pseudo-time term of a state is kept at least this many times its
 #: Jacobian diagonal where that is positive (a growing population), so the
 #: step's diagonal stays positive and the step follows the growth instead of
@@ -366,14 +369,22 @@ class _PTCProblem:
     growth_cap: float
 
 
-def _moved_state(y: jnp.ndarray, dy: jnp.ndarray, mask: jnp.ndarray | None) -> jnp.ndarray:
-    """``y + dy``, clamped where ``mask`` says so, a positive clamped state falling by at
-    most ``_PTC_LARGEST_FALL`` of its value: a population at exactly zero never returns."""
+def _moved_state(
+    y: jnp.ndarray, dy: jnp.ndarray, mask: jnp.ndarray | None, floor: float | jnp.ndarray
+) -> jnp.ndarray:
+    """``y + dy``, clamped where ``mask`` says so.
+
+    A positive clamped state falls by at most ``_PTC_LARGEST_FALL`` of its value, and not
+    below ``_PTC_TRACE`` of its ``floor`` (or its present value, where that is lower). A
+    population at exactly zero never returns, and one below the rounding error of its
+    floor counts as absent (:func:`root_growth_rate`): lowered a little in each of several
+    searches that start from the last answer, it would be lost for good.
+    """
     if mask is None:
         return y + dy
     falls = mask & (y > 0.0)
-    dy = jnp.where(falls, jnp.maximum(dy, -_PTC_LARGEST_FALL * y), dy)
-    return clamp_nonneg(y + dy, mask)
+    least = jnp.maximum((1.0 - _PTC_LARGEST_FALL) * y, jnp.minimum(y, _PTC_TRACE * floor))
+    return jnp.where(falls, jnp.maximum(y + dy, least), clamp_nonneg(y + dy, mask))
 
 
 def _euler_step(carry, problem: _PTCProblem):
@@ -416,7 +427,7 @@ def _euler_step(carry, problem: _PTCProblem):
     J = problem.jac(y)
     A = jnp.diag(jnp.maximum(1.0 / dt, _PTC_GROWTH_GUARD * jnp.diagonal(J))) - J
     dy = problem.solve(A, Fy)
-    y_trial = _moved_state(y, dy, problem.nonneg)
+    y_trial = _moved_state(y, dy, problem.nonneg, problem.scale_floor)
     F_trial = problem.F(y_trial)
     size = jnp.maximum(jnp.maximum(jnp.abs(y), jnp.abs(y_trial)), problem.scale_floor)
     local = problem.solve(A, 0.5 * (F_trial - Fy)) / size
@@ -592,7 +603,7 @@ def _ptc_solve(rhs, params, y0, options: dict, *, refine: bool):
         return y, r, k, root & settled
     fine, F_fine, r_fine = y, Fy, r
     for _ in range(_PTC_REFINE):
-        y_next = _moved_state(fine, -solve(J, F_fine), mask)
+        y_next = _moved_state(fine, -solve(J, F_fine), mask, scale_floor)
         F_next = F(y_next)
         r_next = scaled_resnorm(F_next, y_next, scale_floor)
         better = root & (r_next < r_fine)

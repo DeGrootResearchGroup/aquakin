@@ -244,6 +244,30 @@ def test_a_washed_out_population_is_left_above_zero():
     np.testing.assert_allclose(np.asarray(back), [10.0, 45.0], rtol=1e-6)
 
 
+@pytest.mark.parametrize("scale", [1.0, 1e-3, 1e-6], ids=["g_m3", "kg_m3", "t_m3"])
+def test_a_population_washed_out_many_times_is_still_present(scale):
+    """Twelve searches at washout conditions, each from the last answer, in g/m3 and in
+    units a thousand and a million times larger. The biomass was lowered further by each,
+    until it counted as absent: back at conditions where it grows, washout was then
+    reported converged. It is kept above that, and washout is refused."""
+
+    def rhs(y, D):
+        S, X = y / scale
+        mu = MUMAX * S / (KS + S)
+        return jnp.array([D * (S0 - S) - mu * X / Y, (mu - D) * X]) * scale
+
+    y = jnp.array([10.0, 40.0]) * scale
+    for _ in range(12):
+        y, _, _, converged = ptc_forward(rhs, 4.0, y)
+        assert bool(converged)
+    assert 0.0 < float(y[1]) < 1e-12 * float(y[0])
+    _, _, _, converged = ptc_forward(rhs, D, y)
+    assert not bool(converged)
+    # One that is exactly zero is absent, and stays so.
+    y, _, _, converged = ptc_forward(rhs, D, y.at[1].set(0.0))
+    assert bool(converged) and float(y[1]) == 0.0
+
+
 @pytest.mark.parametrize("ends_at, converged", [(1e-6, True), (0.0, False)])
 def test_a_root_beside_a_switch_is_judged_on_both_sides_of_it(ends_at, converged):
     """``z`` stays at 1 while ``s`` dies out, and a displacement of ``z`` grows while ``s``
