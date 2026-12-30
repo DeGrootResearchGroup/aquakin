@@ -427,7 +427,8 @@ def _default_atol(self, y0: jnp.ndarray, atol_factor: float = 1e-6) -> jnp.ndarr
         Per-component absolute tolerance, shape ``(total_state_size,)``.
     """
     with jax.ensure_compile_time_eval():
-        return default_atol(y0, self.initial_state(), atol_factor=atol_factor)
+        # The units' own scales, also where the plant has an ``initial_state`` of its own.
+        return default_atol(y0, initial_state(self), atol_factor=atol_factor)
 
 
 def initial_state(self, overrides: dict[str, jnp.ndarray] | None = None) -> jnp.ndarray:

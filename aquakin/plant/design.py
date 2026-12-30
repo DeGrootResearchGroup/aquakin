@@ -47,6 +47,7 @@ from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.units import SettledSolidsUnit, unit_model
 
 if TYPE_CHECKING:  # pragma: no cover
+    from aquakin.plant.compiled import CompiledPlant
     from aquakin.plant.plant import Plant, PlantSolution
 
 
@@ -594,7 +595,7 @@ def _solids_reactors(plant, reactor_units) -> dict:
 
 
 def sludge_metrics(
-    plant: Plant,
+    plant: Plant | CompiledPlant,
     solution: PlantSolution,
     params: jnp.ndarray | None = None,
     *,

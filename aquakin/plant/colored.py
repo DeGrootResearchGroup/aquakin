@@ -53,6 +53,7 @@ from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import NEWTON_TOL_FACTOR, build_implicit_solver, default_atol
 from aquakin.integrate.pattern_miss import PatternedJacobian
+from aquakin.plant.addressing import default_parameters, initial_state
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.input_times import input_sample_times, repeating_switches, switch_times
 from aquakin.plant.signal_bus import signals_published, signals_required
@@ -426,8 +427,8 @@ class ColoredJacobianManager:
             if unit_model(u) is not None and u.state_size > 0 and list(u.output_ports)
         ]
         t = jnp.asarray(0.0)
-        params = plant._coerce_params(plant.default_parameters())  # builds the layout
-        states = plant._split_state(plant.initial_state())
+        params = plant._coerce_params(default_parameters(plant))  # builds the layout
+        states = plant._split_state(initial_state(plant))
         inputs_by_unit, signals_by_unit, _ = plant._unit_inputs_and_signals(t, states, params)
         return {
             nm: (
@@ -627,8 +628,8 @@ class ColoredJacobianManager:
         # ``ensure_compile_time_eval`` keeps the concrete probe from being staged
         # into the enclosing gradient computation.
         with jax.ensure_compile_time_eval():
-            y0 = plant.initial_state()
-            params = plant.default_parameters()
+            y0 = initial_state(plant)
+            params = default_parameters(plant)
             t0f = float(t0)
             primal, _ = plant._recycle.cached_rhs(jnp.asarray(t0f), plant._split_state(y0), params)
 
