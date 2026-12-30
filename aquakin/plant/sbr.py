@@ -53,6 +53,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.kernels import at_least
 from aquakin.core.phases import particulate_species
 from aquakin.core.temperature import T_REF_20C
 from aquakin.integrate.events import Event
@@ -74,7 +75,7 @@ from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.storage import STORAGE_BAND, limited_release
-from aquakin.plant.streams import Stream, at_least, mixed_scalars
+from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit, context_state
 
 if TYPE_CHECKING:  # pragma: no cover

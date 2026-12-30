@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
+from aquakin.core.kernels import at_least
 from aquakin.core.phases import particulate_species
 from aquakin.plant._constants import check_not_negative, check_positive
 from aquakin.plant.coupling import CouplingAware
@@ -37,7 +38,7 @@ from aquakin.plant.cstr import Aeration, AerationUnit
 from aquakin.plant.derived import derived
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
-from aquakin.plant.streams import Stream, at_least, mixed_scalars
+from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover

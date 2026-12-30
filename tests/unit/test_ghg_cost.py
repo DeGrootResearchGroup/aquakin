@@ -345,6 +345,16 @@ def test_the_cost_report_as_it_is_printed():
     assert list(oc.kpis()) == ["OPEX (CAD/d)", "Total cost (CAD/d)", "Annual cost (CAD/yr)"]
 
 
+def test_a_plant_without_biogas_has_no_credit_of_minus_zero():
+    """The credit is subtracted; with none, both reports and the KPIs say 0."""
+    cost = ak.operating_cost(energy_kwh_per_d=1000.0)
+    footprint = ak.carbon_footprint(energy_kwh_per_d=1000.0)
+    for report in (cost.report(), footprint.report()):
+        line = next(line for line in report.splitlines() if "Biogas credit" in line)
+        assert "-" not in line and "0" in line
+    assert math.copysign(1.0, footprint.kpis()["Biogas credit (kgCO2e/d)"]) == 1.0
+
+
 # --- KPI comparison ----------------------------------------------------------
 
 def test_kpi_comparison_union_columns_and_blanks():

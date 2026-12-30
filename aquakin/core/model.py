@@ -12,6 +12,7 @@ from aquakin.core import introspect, petersen
 from aquakin.core.declared_composition import DeclaredComposition
 from aquakin.core.gases import ModelGases
 from aquakin.core.hints import did_you_mean
+from aquakin.core.kernels import at_least
 from aquakin.core.nodes import ASTNode, RateCallable
 from aquakin.core.parameter_set import ParameterSet
 from aquakin.core.plausibility import warn_implausible
@@ -613,7 +614,7 @@ class CompiledModel:
         if self.clip_negative_states:
             # Clamp to >= 0 for rate evaluation only; the reactor's transport
             # term and the unit outputs still use the raw, un-clamped state.
-            C = jnp.maximum(C, 0.0)
+            C = at_least(C, 0.0)
         if self.derived_condition_fn is not None:
             condition_arrays = self._augment_conditions(C, params, condition_arrays, loc_idx)
         if self.temperature_corrections:
