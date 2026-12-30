@@ -28,6 +28,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.negative_states import charge_only_species
 from aquakin.core.provenance import Source
 from aquakin.core.temperature import ZERO_CELSIUS, refuse_temperature_on_other_scale
 from aquakin.core.time_expr import (
@@ -139,19 +140,6 @@ _SOLVE_DIP = 0.01
 #: in the absolute tolerances a solve gives it (:func:`~aquakin.integrate._solver.default_atol`,
 #: a millionth of a millionth of the model's largest reference value).
 _TRACE_DIP = 100.0
-
-
-#: The charge balances the shipped models hold, whose composition is empty.
-_CHARGE_BALANCES = frozenset({"SALK", "SHCO", "S_cat", "S_an"})
-
-
-def charge_only_species(model: CompiledModel) -> set[str]:
-    """The species of ``model`` that are a balance of charge and no material, so that an
-    acid stream has them below zero: the shipped models' alkalinities and strong ions,
-    and any species declared with ``composition: {charge: ...}`` alone. A species that
-    declares nothing is taken for a material."""
-    declared = {s for s, held in model.species_composition.items() if set(held) == {"charge"}}
-    return declared | (_CHARGE_BALANCES & set(model.species))
 
 
 def _check_concentrations(t, C, model: CompiledModel) -> None:
