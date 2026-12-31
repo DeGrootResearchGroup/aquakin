@@ -87,6 +87,7 @@ from aquakin.integrate._solver import (
     with_controller_state,
     with_switches_passed,
 )
+from aquakin.integrate.exact_zeros import solve_transposed
 from aquakin.integrate.reused_jacobian import ReusedJacobianKvaerno3
 from aquakin.integrate.trace_release import program_added
 
@@ -573,7 +574,7 @@ def implicit_euler_adjoint_solve(
         # df/dtheta vjp from ``rhs`` (recomputes any params-derived sub-term).
         Jf = jax.jacfwd(lambda y: primal(0.0, y, params_))(y_k)
         M = jnp.eye(n, dtype=y_k.dtype) - dt * Jf
-        mu = jnp.linalg.solve(M.T, lam_k)
+        mu = solve_transposed(M, lam_k, y_k)
         _, vjp = jax.vjp(lambda q: rhs(0.0, y_k, q), params_)
         dpar = dt * vjp(mu)[0]
         return mu, dpar, pattern_miss.PatternMiss.none(mu.dtype)
@@ -751,7 +752,8 @@ class _EsdirkStages:
         of the state's cotangent and the cotangent that multiplies its rate.
 
         Sweeps the stages in reverse applying the per-stage bounded transposed solve
-        (I - dt*gamma_i J_i^T)^{-1}. The df/dy stage Jacobians are from ``primal``
+        (I - dt*gamma_i J_i^T)^{-1}, an absent organism's part apart (its cotangent
+        is no bound: :func:`~aquakin.integrate.exact_zeros.solve_transposed`). The df/dy stage Jacobians are from ``primal``
         (cached sub-computation) by ``builder``, dense without one."""
         A, b, diag, n, s = self.A, self.b, self.diag, self.n, self.s
         f = lambda y: self.primal(0.0, y, params_)
@@ -764,8 +766,8 @@ class _EsdirkStages:
             for j in range(i + 1, s):
                 rhs_i = rhs_i + dt * A[j, i] * Ybar[j]
             Ji = Js[i]
-            M = jnp.eye(n) - dt * diag[i] * Ji.T
-            Ybar[i] = jnp.linalg.solve(M, Ji.T @ rhs_i)
+            M = jnp.eye(n) - dt * diag[i] * Ji
+            Ybar[i] = solve_transposed(M, Ji.T @ rhs_i, Ys[i])
             kappas[i] = rhs_i + dt * diag[i] * Ybar[i]
         return Js, Ybar, kappas
 
