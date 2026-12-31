@@ -13,6 +13,7 @@ from scipy.optimize import least_squares, minimize
 from aquakin.integrate._solver import StepBudgetError
 from aquakin.integrate._transforms import stack_scalars, to_unconstrained
 from aquakin.integrate.calibration.loss import _objective_scale
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:
     from aquakin.integrate.calibration.objective import _FitConfig, _ObjectiveBundle
@@ -115,7 +116,7 @@ def _clip_start(problem: _CalibrationProblem, theta0, opt_bounds):
             f"calibrate: the starting value of {outside} lies outside its bounds; "
             "the optimiser starts from the nearest bound instead.",
             RuntimeWarning,
-            stacklevel=4,  # past _initial_point and the calibrate entry point
+            skip_file_prefixes=USER_CALL_SKIP,
         )
     return jnp.asarray(clipped)
 
@@ -340,9 +341,7 @@ def _report_failures(failures, n_run: int, result: _OptOut | None, *, explicit: 
     best start's result, which is then there.
 
     ``failures`` holds ``(start index, exception)`` pairs; ``explicit`` says
-    the starts were ``OptimizerConfig.starts``. The warning names the caller of
-    :func:`calibrate` (as it did when this was inline in
-    :func:`_run_multistart`, one frame shallower).
+    the starts were ``OptimizerConfig.starts``.
     """
     if result is None:
         what = "the optimiser run" if n_run == 1 else f"all {n_run} optimiser starts"
@@ -359,7 +358,7 @@ def _report_failures(failures, n_run: int, result: _OptOut | None, *, explicit: 
             f"optimiser starts (start index {idx}; {which}); "
             f"they were skipped and the best remaining start was kept. {_SOLVE_FAILURE_HINT}",
             RuntimeWarning,
-            stacklevel=4,
+            skip_file_prefixes=USER_CALL_SKIP,
         )
     return result
 
