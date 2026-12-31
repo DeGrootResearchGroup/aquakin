@@ -118,12 +118,12 @@ clarifier's overflow, whether or not a bypass rejoins it. A polishing tank there
 does not count in the hydraulic retention time either. A tank fed with mixed liquor,
 or whose water or sludge goes back to the reactors or into the wastage, does count.
 A second-stage MBR, which wastes its own sludge, counts as well.
-Two layouts give a figure that is too low, without a message. Where two trains and
-a bypass join in one mixer ahead of a polishing tank, join the trains in a mixer of
-their own first, and the bypass after it. Where a bypass passes a tertiary settler
-whose sludge joins the wastage, name both ports ahead of it:
-`plant.sludge_age(sol, effluent_port="clarifier.overflow", waste_port=...)`, with the
-wastage before the tertiary sludge joins it. A plant with digesters also gets their methane and heating
+Two layouts are refused: `plant.sludge_age` stops with an error, and `evaluate`
+reports no sludge age and says why in a note. Where two trains and a bypass join in one
+mixer, join the trains in a mixer of their own first, and the bypass after it. Where a
+bypass passes a tertiary settler whose sludge joins the wastage, name both ports ahead
+of it: `plant.sludge_age(sol, effluent_port="clarifier.overflow", waste_port=...)`, with
+the wastage before the tertiary sludge joins it. The effluent port alone is not enough. A plant with digesters also gets their methane and heating
 (`ev.digester`), added up over all of them; `plant.digester_gas(sol,
 digester="name")` gives the biogas of one. A digester cooler than its feed needs
 no heating, and the heat it gives off is not credited. A plant with dosing units

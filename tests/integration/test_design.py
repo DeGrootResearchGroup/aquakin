@@ -442,16 +442,21 @@ def test_a_pipe_on_a_train_keeps_both_trains_in_the_effluent(asm1, piped):
 
 @pytest.mark.parametrize("polished", [False, True])
 def test_joining_the_trains_first_gives_the_sludge_age_with_a_bypass(asm1, polished):
-    """What the refusal and ``evaluate``'s note tell the user to do: with the two
-    trains joined in a mixer of their own and the raw sewage after it, the sludge
-    age is both tanks' solids over what leaves both clarifiers, by hand."""
+    """Two trains and raw sewage joined in one mixer are refused, a polishing tank
+    after it or not, and ``evaluate`` notes it. Doing what both say, joining the
+    trains in a mixer of their own and the raw sewage after it, gives both tanks'
+    solids over what leaves both clarifiers, by hand."""
     from aquakin.plant import MixerUnit
 
     refused = _trains(asm1, bypass=True)
-    notes = refused.evaluate(held_solution(refused, 2)).notes
-    assert [n for n in notes if "join the trains in a mixer of their own" in n and "effluent_port" not in n]
-    with pytest.raises(ValueError, match="join the trains in a mixer of their own first"):
-        sludge_metrics(refused, held_solution(refused, 2))
+    if polished:
+        _follow(refused, _polishing_tank(asm1))
+    held = held_solution(refused, 2)
+    with pytest.raises(ValueError, match=r"'effmix\.out' mixes .* none does: join the trains in a mixer of their own"):
+        sludge_metrics(refused, held)
+    ev = refused.evaluate(held)
+    assert "SRT" not in ev.sludge and ev.sludge["production"] > 0.0
+    assert [n for n in ev.notes if "join the trains in a mixer of their own" in n and "effluent_port" not in n]
 
     after = [MixerUnit("final", ["x", "raw"], asm1), *([_polishing_tank(asm1)] if polished else [])]
     plant = _raw_into(_follow(_trains(asm1), *after), asm1, "final.raw")
@@ -462,22 +467,67 @@ def test_joining_the_trains_first_gives_the_sludge_age_with_a_bypass(asm1, polis
     assert plant.evaluate(sol).sludge["SRT"] == pytest.approx(held / leaving, rel=1e-9)
 
 
-def test_tertiary_sludge_in_the_wastage_needs_both_ports_named(asm1):
-    """The user guide's advice for raw sewage that passes a tertiary settler whose
-    sludge joins the wastage: both ports ahead of it give the age by hand."""
+def _tertiary_sludge_wasted(asm1, *after, bypass=True):
+    """One train, a tertiary settler after the mixer where the bypass rejoins, its
+    sludge joining the wastage, and the units ``after`` the settler."""
     from aquakin.plant import MixerUnit
 
-    plant = _after_the_clarifier(asm1, "tertiary settler")
+    plant = _trains(asm1, trains=("a",), bypass=bypass)
+    _follow(plant, TakacsClarifier("tertiary", asm1, area=300.0, height=3.0, underflow_Q=50.0,
+                                    composition_mode="lumped_tss"), port="overflow")
     plant.add_unit(MixerUnit("sludge", ["secondary", "tertiary"], asm1))
     plant.connect("wmix.out", "sludge.secondary")
     plant.connect("tertiary.underflow", "sludge.tertiary")
     plant.register_stream("wastage", "sludge.out")
+    return _follow(plant, *after)
+
+
+@pytest.mark.parametrize("polished", [False, True])
+def test_tertiary_sludge_in_the_wastage_needs_both_ports_named(asm1, polished):
+    """Raw sewage that passes a tertiary settler whose sludge joins the wastage is
+    refused, and ``evaluate`` notes it. Naming both ports ahead of the settler, as
+    both say, gives the age by hand; the effluent port alone does not."""
+    plant = _tertiary_sludge_wasted(asm1, *([_polishing_tank(asm1)] if polished else []))
     sol = held_solution(plant, 2)
+    with pytest.raises(ValueError, match="the sludge 'tertiary' takes from both joins the wastage; name both ports"):
+        sludge_metrics(plant, sol)
+    ev = plant.evaluate(sol)
+    assert "SRT" not in ev.sludge
+    assert [n for n in ev.notes if n.startswith("sludge: ") and "call plant.sludge_age with both ports" in n]
 
     held = 1000.0 * float(_tss_by_hand(sol.unit_state("aer_a"), asm1)[-1])
     by_hand = held / (_solids_flow(plant, sol, "clarifier.overflow", asm1) + _solids_flow(plant, sol, "ras_a.waste", asm1))
     m = sludge_metrics(plant, sol, effluent_port="clarifier.overflow", waste_port="wmix.out")
     assert pytest.approx(by_hand, rel=1e-9) == m.SRT
+    alone = sludge_metrics(plant, sol, effluent_port="clarifier.overflow")
+    assert abs(alone.SRT / by_hand - 1.0) > 0.01
+
+
+def test_tertiary_sludge_in_the_wastage_is_accepted_without_a_bypass(asm1):
+    """No untreated solids reach the settler, so all it wastes and loses is
+    activated sludge: the tank's and the settler's solids, over those in the
+    settler's overflow and the wastage, by hand."""
+    plant = _tertiary_sludge_wasted(asm1, bypass=False)
+    sol = held_solution(plant, 2)
+    layers = np.asarray(sol.unit_state("tertiary"))[-1][: plant.units["tertiary"].n_layers]
+    held = 1000.0 * float(_tss_by_hand(sol.unit_state("aer_a"), asm1)[-1])
+    held += layers.sum() * 300.0 * 3.0 / plant.units["tertiary"].n_layers
+    leaving = _solids_flow(plant, sol, "tertiary.overflow", asm1) + _solids_flow(plant, sol, "sludge.out", asm1)
+    assert pytest.approx(held / leaving, rel=1e-9) == sludge_metrics(plant, sol).SRT
+
+
+def test_two_trains_into_one_polishing_tank_are_accepted(asm1):
+    """Without an untreated stream nothing is mixed in: the polishing tank's outlet
+    carries both trains' sludge, and the tank is counted with the reactors."""
+    from aquakin.plant.design import _srt_ports
+
+    plant = _trains(asm1)
+    plant.connections[:] = [c for c in plant.connections if c.to_unit != "effmix"]
+    plant.add_unit(_polishing_tank(asm1, ports=("a", "b")))
+    plant.connect("clarifier.overflow", "polish.a")
+    plant.connect("clar_b.overflow", "polish.b")
+    plant.effluent_endpoint = "polish.out"
+    assert _srt_ports(plant)[0] == "polish.out"
 
 
 def test_a_second_stage_membrane_reactor_counts(asm1):
@@ -522,10 +572,8 @@ def test_a_membranes_permeate_is_traced_through_a_polishing_tank(asm1):
 
 
 def test_a_tank_inside_the_system_is_not_taken_for_a_polishing_tank(asm1):
-    """The effluent is not traced through a tank that holds activated sludge or
-    whose sludge comes back into the figure: one fed mixed liquor, one whose
-    water returns to the reactors, and one whose sludge joins the wastage."""
-    from aquakin.plant import MixerUnit
+    """The effluent is not traced through a tank that holds activated sludge: one fed
+    mixed liquor, and one whose water returns to the reactors."""
     from aquakin.plant.design import _srt_ports
 
     chain = Plant("chain", time_unit="d")
@@ -552,23 +600,12 @@ def test_a_tank_inside_the_system_is_not_taken_for_a_polishing_tank(asm1):
     reused.connect("split.back", "tank.reuse")
     assert _srt_ports(reused)[0] == "split.river"
 
-    joined = _trains(asm1, trains=("a",), bypass=True)
-    _follow(joined, TakacsClarifier("tertiary", asm1, area=300.0, height=3.0, underflow_Q=50.0), port="overflow")
-    joined.add_unit(MixerUnit("sludge", ["secondary", "tertiary"], asm1))
-    joined.connect("wmix.out", "sludge.secondary")
-    joined.connect("tertiary.underflow", "sludge.tertiary")
-    joined.register_stream("wastage", "sludge.out")
-    assert _srt_ports(joined)[0] == "tertiary.overflow"
 
-
-def test_a_polishing_tank_no_single_port_stands_ahead_of_is_read_as_before(asm1):
-    """Two trains and a bypass joined ahead of a polishing tank: no one stream
-    is the sludge that leaves, so the tank's outlet is still the effluent. An
-    SBR's polishing tank also stays, the only reactor of a fixed volume."""
+def test_an_sbrs_polishing_tank_stays_the_only_reactor_with_a_volume(asm1):
+    """An SBR has no fixed volume to count, so its effluent is not traced: the
+    sludge age would have no inventory (#2013)."""
     from aquakin.plant import InterfaceSettling, SBRPhase, SBRUnit
-    from aquakin.plant.design import _srt_ports, activated_sludge_effluent
-
-    assert _srt_ports(_follow(_trains(asm1, bypass=True), _polishing_tank(asm1)))[0] == "polish.out"
+    from aquakin.plant.design import activated_sludge_effluent
 
     sbr = Plant("sbr", time_unit="d")
     phases = [SBRPhase("fill", 0.1, feed=True), SBRPhase("settle", 0.1, settle=True),

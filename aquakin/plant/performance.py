@@ -49,7 +49,12 @@ from aquakin.plant.biogas import (
 )
 from aquakin.plant.calibrate import PlantObservable
 from aquakin.plant.cost import CostFactors, OperatingCost, operating_cost
-from aquakin.plant.design import activated_sludge_effluent, main_influent, sludge_metrics
+from aquakin.plant.design import (
+    UntracedEffluentError,
+    activated_sludge_effluent,
+    main_influent,
+    sludge_metrics,
+)
 from aquakin.plant.dosing import dosed_cod
 from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.ghg import CarbonFootprint, carbon_footprint
@@ -1183,13 +1188,8 @@ def _sludge_age(run: _SolvedRun) -> dict:
         return {}
     try:
         effluent = activated_sludge_effluent(plant, roles["effluent"], roles["wastage"])
-    except ValueError as exc:
-        # The rest of the message names an argument `evaluate` does not take.
-        reason = str(exc).partition(";")[0]
-        notes.append(
-            f"sludge: {reason}; join the trains in a mixer of their own, ahead of the "
-            "untreated stream, to report its age"
-        )
+    except UntracedEffluentError as exc:
+        notes.append(f"sludge: {exc.in_evaluate}")
         return {}
     m = sludge_metrics(
         plant,

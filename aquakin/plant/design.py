@@ -425,55 +425,58 @@ def activated_sludge_effluent(plant, effluent: str, wastage: str | None = None) 
     -------
     str
         The endpoint whose solids are the activated sludge the effluent
-        carries. ``effluent`` itself when nothing after the clarifier changes
-        them, and when a unit after the clarifier takes several streams that no
-        single endpoint separates.
+        carries: ``effluent`` itself when nothing after the clarifier changes
+        them.
 
     Raises
     ------
-    ValueError
-        If the effluent mixes more than one treated stream with an untreated
-        one, which no single endpoint separates: name the effluent port.
+    UntracedEffluentError
+        A ``ValueError``, if the effluent mixes more than one treated stream
+        with an untreated one, here or ahead of a unit after the clarifiers, or
+        an untreated stream passes a settler after the clarifier whose sludge
+        joins the wastage. No single endpoint separates either.
     """
     if wastage is None:
         wastage = plant.named_streams.get("wastage")
     reactors = set(plant.activated_sludge_reactors(require_volume=False))
-    past = _past_clarifier(plant, reactors, wastage)
-    try:
-        return _trace_effluent(plant, effluent, reactors, past)
-    except _AheadOfUnitError:
-        # The streams no one port separates join ahead of a unit after the
-        # clarifier: the effluent is read as if those units were in the system.
-        return _trace_effluent(plant, effluent, reactors, frozenset())
+    past, rejoining = _past_clarifier(plant, reactors, wastage)
+    return _trace_effluent(plant, effluent, reactors, past, rejoining)
 
 
-class _AheadOfUnitError(ValueError):
-    """No single port separates the sludge ahead of a unit after the clarifier."""
+class UntracedEffluentError(ValueError):
+    """No single port holds the activated sludge an effluent carries.
 
-
-def _trace_effluent(plant, effluent: str, reactors, past) -> str:
-    """:func:`activated_sludge_effluent`, traced back through the units ``past``
-    the clarifier and through mixers.
-
-    Raises
-    ------
-    _AheadOfUnitError
-        If no single port stands for the sludge ahead of a unit after the clarifier.
-    ValueError
-        If none does at a mixer with no such unit behind it.
+    Parameters
+    ----------
+    reason : str
+        What the effluent mixes.
+    remedy : str
+        What to do, for :func:`sludge_metrics`.
+    in_evaluate : str
+        What to do, for ``plant.evaluate``, which takes no ports.
     """
-    unit = plant.units.get(effluent.split(".", 1)[0])
-    try:
-        return _trace_inlets(plant, effluent, reactors, past)
-    except ValueError as exc:
-        if isinstance(unit, MixerUnit):
-            raise
-        raise _AheadOfUnitError(str(exc)) from exc
+
+    def __init__(self, reason: str, remedy: str, in_evaluate: str):
+        super().__init__(f"{reason}; {remedy}")
+        self.in_evaluate = f"{reason}; {in_evaluate}"
 
 
-def _trace_inlets(plant, effluent: str, reactors, past) -> str:
-    """One step of :func:`_trace_effluent`: from a unit's outlet to its inlets."""
+def _trace_effluent(plant, effluent: str, reactors, past, rejoining) -> str:
+    """:func:`activated_sludge_effluent`, traced back through the units ``past``
+    the clarifier and through mixers, and refused at one of the ``rejoining``
+    (:func:`_past_clarifier`)."""
     unit_name = effluent.split(".", 1)[0]
+    if unit_name in rejoining:
+        ports = (
+            "effluent_port= the clarified effluent and waste_port= the wastage, both ahead of "
+            f"{unit_name!r} and the untreated stream"
+        )
+        raise UntracedEffluentError(
+            f"the effluent {effluent!r} mixes activated sludge with untreated streams, and the "
+            f"sludge {unit_name!r} takes from both joins the wastage",
+            f"name both ports: {ports} (one alone is not enough)",
+            f"for its age call plant.sludge_age with both ports: {ports}",
+        )
     is_mixer = isinstance(plant.units.get(unit_name), MixerUnit)
     if not is_mixer and unit_name not in past:
         return effluent
@@ -485,43 +488,55 @@ def _trace_inlets(plant, effluent: str, reactors, past) -> str:
         # An inlet that mixes both is separated by the mixer it comes from (the
         # bypass's, ahead of this one), or the one ahead of the units it comes from.
         mixed_here = treated[c] is None and isinstance(plant.units[c.from_unit], MixerUnit)
-        if c.from_unit in past or mixed_here:
-            return _trace_effluent(plant, source, reactors, past)
+        if c.from_unit in past or c.from_unit in rejoining or mixed_here:
+            return _trace_effluent(plant, source, reactors, past, rejoining)
         return source if treated[c] else None
 
     carrying = [c for c, t in treated.items() if t is not False]
     traced = [ahead(c) for c in carrying]
     sources = [f"{c.from_unit}.{c.from_port}" for c in carrying]
-    joined = is_mixer and all(t is True for t in treated.values())
-    if joined and (traced == sources or len(set(traced)) > 1):
+    joined = all(t is True for t in treated.values())
+    if joined and ((is_mixer and traced == sources) or len(set(traced)) > 1):
         return effluent  # joined trains, a unit after the clarifier on one or none
     if len(set(traced)) == 1 and traced[0] is not None:
         return traced[0]
-    raise ValueError(
+    join = "join the trains in a mixer of their own, ahead of the untreated stream"
+    raise UntracedEffluentError(
         f"the effluent {effluent!r} mixes activated sludge with untreated streams in a way "
-        "no single port separates; name the clarified effluent as effluent_port=, or, where "
-        "several trains join the untreated stream in one mixer, join the trains in a mixer "
-        "of their own first"
+        "no single port separates",
+        "name the clarified effluent as effluent_port= if one stream carries all of it; where "
+        f"several trains join the untreated stream in one mixer, none does: {join}",
+        f"to report its age, {join}",
+    )
+
+
+def _led_to(plant, name: str) -> set[str]:
+    """The units the outlets of unit ``name`` lead to."""
+    return set().union(
+        *(_downstream(plant, c.to_unit) for c in plant.connections if c.from_unit == name)
     )
 
 
 def _outside(plant, name: str, inside) -> bool:
     """Whether the outlets of unit ``name`` lead neither back to it nor to any of
     the units ``inside`` the activated-sludge system, and it is none of them."""
-    led_to = set().union(
-        *(_downstream(plant, c.to_unit) for c in plant.connections if c.from_unit == name)
-    )
-    return name not in inside and led_to.isdisjoint({name, *inside})
+    return name not in inside and _led_to(plant, name).isdisjoint({name, *inside})
 
 
-def _past_clarifier(plant, reactors, wastage: str | None) -> frozenset[str]:
+def _past_clarifier(plant, reactors, wastage: str | None) -> tuple[frozenset[str], frozenset[str]]:
     """The units the clarified effluent passes on its way out, which hold no
     activated sludge: fed with water a clarifier (or a membrane) has separated
     from mixed liquor and with no mixed liquor, and leading neither back to
     themselves (a recycle) nor to the ``wastage`` endpoint. Any other tank is
     part of the system, and so is a reactor that separates and wastes its own
-    sludge (a second-stage MBR). Empty when no reactor of fixed volume is left ahead of
-    them (an SBR's effluent), since the sludge age then has no inventory."""
+    sludge (a second-stage MBR).
+
+    Beside them, the settlers after the clarifier that also take untreated flow
+    and whose sludge joins the wastage: what they waste is partly untreated
+    solids, which no choice of effluent port alone leaves out.
+
+    Both are empty when no reactor of fixed volume is left ahead of the first
+    (an SBR's effluent), since the sludge age then has no inventory."""
     waste_unit = wastage.split(".", 1)[0] if wastage else None
     own_sludge = {n for n in reactors if isinstance(plant.units[n], SolidsSeparatingUnit)}
     once = {n for n in plant.units if _outside(plant, n, {waste_unit, *own_sludge})}
@@ -549,8 +564,17 @@ def _past_clarifier(plant, reactors, wastage: str | None) -> frozenset[str]:
         return "clarified" in fed and "liquor" not in fed
 
     past = frozenset(n for n in once if passes(entering(n, {n})))
-    held = plant.activated_sludge_reactors(require_volume=True)
-    return past if set(held) - past else frozenset()
+    if not set(plant.activated_sludge_reactors(require_volume=True)) - past:
+        return frozenset(), frozenset()
+    rejoining = set()
+    for name, unit in plant.units.items():
+        if isinstance(unit, SolidsSeparatingUnit) and name not in reactors:
+            led_to = _led_to(plant, name)
+            if waste_unit in led_to and name not in led_to:
+                fed = entering(name, {name})
+                if passes(fed) and "raw" in fed:
+                    rejoining.add(name)
+    return past, frozenset(rejoining)
 
 
 def _past_effluent(plant, effluent: str, wastage: str) -> set[str]:
@@ -767,7 +791,8 @@ def sludge_metrics(
     ValueError
         If ``substrate`` is not recognized, a ``reactor_units`` name is not a
         unit, the first reactor carries no model, or no reactor can be
-        auto-detected.
+        auto-detected; or if no ``effluent_port`` is given and none can be
+        traced (:class:`UntracedEffluentError`): the message says what to do.
     TypeError
         If a ``reactor_units`` entry has no fixed volume.
 

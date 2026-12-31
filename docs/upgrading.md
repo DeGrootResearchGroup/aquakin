@@ -410,3 +410,8 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   shipped benchmark plants give the same figures. To count a polishing tank as
   before, name it with the others in `plant.sludge_age(sol, reactor_units=[...],
   effluent_port="polishing.out")`.
+  Two layouts are now refused, where they gave a wrong figure without a message: two
+  trains and a bypass that join in one mixer ahead of such a unit (7.4 d for 10.4 d
+  on a small plant), and a bypass through a tertiary settler whose sludge joins the
+  wastage (5.7 d for 7.1 d). `plant.sludge_age` stops with an error that says what to
+  do, and `plant.evaluate` leaves the four figures out and says why in a note.
