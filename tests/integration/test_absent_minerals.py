@@ -247,7 +247,8 @@ def test_the_check_of_a_copied_reactor_keeps_its_settings(bounded_model, build, 
         params = bounded_model.default_parameters()
         fields = reactor.conditions.fields
         with warnings.catch_warnings(record=True) as told:
-            warnings.simplefilter("always")
+            warnings.simplefilter("ignore")
+            warnings.simplefilter("always", AbsentMineralWarning)
             if build is _film:
                 reactor._check_minerals("check", [1.0], bare, params, fields)
             else:
