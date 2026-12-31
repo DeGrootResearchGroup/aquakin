@@ -7,12 +7,14 @@ import numpy as np
 import pytest
 
 from aquakin.integrate.banded import BlockTridiagonalLU, _blocks
+from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve, implicit_euler_adjoint_solve
 from aquakin.integrate.exact_zeros import (
     BandCoupling,
     ExactZeros,
     couplings,
     exact_zeros,
     keep_exact_zeros,
+    solve_transposed,
 )
 
 #: Unknowns 1 and 3 couple only to each other; 2 has a zero right-hand side too but
@@ -135,3 +137,62 @@ def test_the_conjugate_system_keeps_them_too():
     np.testing.assert_allclose(x, [1.0 / (2.0 - 1.0j), 0.0], rtol=1e-14)
     assert x[1] == 0.0
     assert solver.assume_full_rank() == lx.LU().assume_full_rank()
+
+
+def test_a_backward_solve_keeps_an_absent_state_out_of_the_others():
+    """Unknowns 1 and 3 of ``MATRIX`` are absent and carry a cotangent of 1e25. The
+    others are the solution of their own 2 x 2 system, which the plain transposed solve
+    misses by 1e8 and more; the absent ones follow from them (#2159)."""
+    state, b = jnp.array([1.0, 0.0, 2.0, 0.0]), jnp.array([1.0, 1e25, 2.0, -2e25])
+    M, others, absent = np.asarray(MATRIX), [0, 2], [1, 3]
+    x = np.asarray(solve_transposed(MATRIX, b, state))
+    alone = np.linalg.solve(M[np.ix_(others, others)].T, np.asarray(b)[others])
+    np.testing.assert_allclose(x[others], alone, rtol=1e-13)
+    assert np.abs(np.linalg.solve(M.T, b)[others] - alone).max() > 1e6
+    source = np.asarray(b)[absent] - M[np.ix_(others, absent)].T @ alone
+    np.testing.assert_allclose(
+        x[absent], np.linalg.solve(M[np.ix_(absent, absent)].T, source), rtol=1e-13
+    )
+
+
+def test_a_backward_solve_is_the_transposed_solve():
+    """With and without an absent state, against the matrix's inverse, at right-hand
+    sides of one size. A state at 0 that something feeds is not an absent one."""
+    b = jnp.array([1.0, 0.5, -2.0, 3.0])
+    inverse = np.linalg.inv(np.asarray(MATRIX))
+    for state in ([1.0, 0.0, 2.0, 0.0], [1.0, 2.0, 3.0, 4.0], [0.0, 1.0, 1.0, 1.0]):
+        x = solve_transposed(MATRIX, b, jnp.array(state))
+        np.testing.assert_allclose(x, inverse.T @ np.asarray(b), rtol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "solve",
+    [implicit_euler_adjoint_solve, esdirk_adjoint_solve],
+    ids=["implicit Euler", "ESDIRK"],
+)
+def test_the_stable_adjoint_is_right_with_an_absent_organism(solve):
+    """A substrate fed at ``D Sf`` and lost at ``k``, and the organism that would grow
+    on it but is absent. The substrate relaxes at ``a = D + k`` from ``Sf`` to
+    ``D Sf / a``, which gives its derivative by ``k`` in closed form. The organism's
+    cotangent grows backward past 1e25, and a plain transposed solve left its round-off
+    in the substrate's: -1e5 and -9e18 for -61.2 (#2159)."""
+    D, feed, k, t = 0.25, 30.0, 0.1, 30.0
+
+    def rhs(_, y, params):
+        substrate, organism = y
+        growth = params[1] * substrate / (1.0 + substrate) * organism
+        return jnp.array(
+            [D * (feed - substrate) - params[0] * substrate - 10.0 * growth, growth - D * organism]
+        )
+
+    def end(y0, params):
+        return solve(rhs, y0, params, (0.0, t), rtol=1e-6, atol=1e-8)[0]
+
+    by_seed, by_params = jax.grad(end, argnums=(0, 1))(
+        jnp.array([feed, 0.0]), jnp.array([k, 2.0])
+    )
+    a, left = D + k, np.exp(-(D + k) * t)
+    exact = -D * feed / a**2 * (1.0 - left) - (feed - D * feed / a) * t * left
+    assert abs(by_seed[1]) > 1e25
+    assert by_params[0] == pytest.approx(exact, rel=1e-4)
+    assert by_params[1] == 0.0
