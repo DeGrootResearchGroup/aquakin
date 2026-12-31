@@ -157,13 +157,17 @@ atol   = model.atol({"SO": 1e-8}, default=1e-6)   # tighter tolerance on oxygen
 There is **no global time unit**. `t_span` and `t_eval` are in whatever unit the
 model's rate constants use, and it differs by model — the ozone and UV models
 are in **seconds**, the biological models (the activated sludge models ASM1–ASM3, the anaerobic
-digestion model ADM1, and the WATS sewer models) and the mineral
+digestion model ADM1, and the WATS sewer model) and the mineral
 precipitation models in **days**. Check
 before choosing an integration window:
 
 ```python
 model.time_unit          # "d" for asm1; "s" for ozone_bromate / uv_h2o2
 ```
+
+% invisible-code-block: python
+%     assert model.time_unit == "d"
+%     assert {aquakin.load_model(n).time_unit for n in ("ozone_bromate", "uv_h2o2")} == {"s"}
 
 If you would rather work in another unit, pass `time_unit=` to `solve`: the
 input times are converted to the model's native unit for the integration, and
@@ -175,6 +179,9 @@ sol = reactor.solve(C0, t_span=(0.0, 48.0),
                     t_eval=jnp.linspace(0.0, 48.0, 49), time_unit="h")
 sol.time_unit            # "h"
 ```
+
+% invisible-code-block: python
+%     assert sol.time_unit == "h"
 
 ## Reading results
 
@@ -189,6 +196,10 @@ sol.final                          # every species' last value -> {name: float}
 sol.final_named("SNH")             # a single name -> the same one-entry dict
 ```
 
+% invisible-code-block: python
+%     assert sol.C_named("SNH").shape == sol.t.shape and sol.C.shape == (len(sol.t), model.n_species)
+%     assert sol.final_named("SNH") == {"SNH": sol.final["SNH"]}
+
 Species units and descriptions are carried from the model to the solution, so
 results can be labelled without looking anything up:
 
@@ -197,6 +208,10 @@ sol.units_named("SNH")             # "g_N/m³"
 model.units_of("SNH")              # the same, from the model
 model.description_of("SNH")        # "Ammonia + ammonium nitrogen"
 ```
+
+% invisible-code-block: python
+%     assert sol.units_named("SNH") == model.units_of("SNH") == "g_N/m³"
+%     assert model.description_of("SNH") == "Ammonia + ammonium nitrogen"
 
 To read results in another unit, pass `units=`. It takes one unit for every
 species read, or a `{species: unit}` dict for some of them; the rest stay in
@@ -245,6 +260,9 @@ model.conditions_required   # condition fields the model needs: ["T"] for asm1
 model.references            # literature the model is built from
 ```
 
+% invisible-code-block: python
+%     assert list(model.conditions_required) == ["T"]
+
 Two **opt-in, advisory** checks help validate a model. Each returns a list of
 findings rather than raising on one:
 
@@ -252,6 +270,9 @@ findings rather than raising on one:
 model.check_units()          # dimensional consistency of the rate expressions: []
 model.check_conservation()   # mass / electron balance of the stoichiometry
 ```
+
+% invisible-code-block: python
+%     assert model.check_units() == []
 
 `check_units()` checks that every rate expression has consistent dimensions,
 and that a rate is in the concentration-per-time units of a species whose
