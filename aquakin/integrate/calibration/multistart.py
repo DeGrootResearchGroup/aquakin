@@ -254,7 +254,7 @@ def minimize_lbfgsb(loss_and_gradient, coords, x_start, **options) -> _OptOut:
 # L-BFGS-B's first trial is one unit long in its coordinates. Divided by its whole size,
 # an untransformed parameter would be tried at zero, where a period or a yield cannot be
 # solved, so its unit is this part of its size.
-_FIRST_STEP = 0.3
+_FIRST_STEP = 0.5
 
 
 def _lbfgsb_from(cfg: _FitConfig, bundle: _ObjectiveBundle, coords, tick, x_start) -> _OptOut:

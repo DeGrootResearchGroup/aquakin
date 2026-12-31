@@ -301,5 +301,5 @@ def test_the_first_step_leaves_a_parameter_most_of_its_size(unit):
     bundle = _ObjectiveBundle(value_and_grad, None, None, False, untransformed=np.array([True, False]))
     out = _run_multistart(cfg, bundle, np.array([3.05 * unit, 0.1]), (None, None, None, (None, None), False))
     first = next(x for x in tried if x[0] != 3.05)
-    assert first[0] == pytest.approx(0.7 * 3.05, rel=1e-9)
+    assert first[0] == pytest.approx(0.5 * 3.05, rel=1e-9)
     assert out.x[0] / unit == pytest.approx(2.7, rel=1e-4)
