@@ -694,3 +694,31 @@ def test_a_reloaded_plant_s_instrument_follows_a_later_edit(tmp_path, asm1):
     assert float(_reading(plant)) == pytest.approx(_tkn(SHIPPED), rel=1e-12)
     plant.units["tank"].model = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED})
     assert float(_reading(plant)) == pytest.approx(_tkn(EDITED), rel=1e-12)
+
+
+@pytest.mark.parametrize("instrument", INSTRUMENTS)
+def test_an_instrument_moved_to_its_own_model_with_its_link_keeps_it(tmp_path, asm1, instrument):
+    """The instrument and the link into it are both given another model after
+    they were connected, so the link names the instrument's."""
+    plant = _metered(asm1, instrument)
+    probe = _copy(tmp_path, "asm1", "probe", values={"i_XB": 0.1})
+    plant.units["meter"].model = probe
+    link = dataclasses.replace(plant.connections[-1], translator=translators.IdentityTranslator(probe))
+    plant.connections[-1] = link
+    assert float(_reading(plant)) == pytest.approx(_tkn(0.1), rel=1e-12)
+
+
+def test_a_link_built_on_another_instance_of_the_model_follows_the_tank(tmp_path, asm1):
+    """The two units shared a model, whatever instance the link was given."""
+    plant = _tank_and_meter(asm1, asm1, "control law")
+    other = dataclasses.replace(asm1)
+    plant.connect("tank", "meter.measured", translator=translators.IdentityTranslator(other))
+    plant.units["tank"].model = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED})
+    assert float(_reading(plant)) == pytest.approx(_tkn(EDITED), rel=1e-12)
+
+
+def test_the_model_a_connection_was_made_with_is_not_shown_or_compared(asm1):
+    link = _metered(asm1, "sensor").connections[-1]
+    assert link.shared_model is asm1
+    bare = dataclasses.replace(link, shared_model=None)
+    assert link == bare and repr(link) == repr(bare)

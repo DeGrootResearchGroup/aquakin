@@ -623,8 +623,9 @@ class Plant:
         """
         src_unit, src_port = self._parse_endpoint(source, role="source")
         dst_unit, dst_port = self._parse_endpoint(dest, role="destination")
+        source_model = self._unit_model(src_unit)
         translator = self._default_translator(
-            self._unit_model(src_unit),
+            source_model,
             dst_unit,
             translator,
             f"{src_unit}.{src_port}",
@@ -639,7 +640,7 @@ class Plant:
                 to_port=dst_port,
                 translator=translator,
                 initial_value=initial_value,
-                one_model=self._unit_model(src_unit) is self._unit_model(dst_unit),
+                shared_model=source_model if source_model is self._unit_model(dst_unit) else None,
             )
         )
         self._structure_changed()

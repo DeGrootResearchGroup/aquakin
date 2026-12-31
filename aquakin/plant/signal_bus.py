@@ -284,9 +284,9 @@ def unit_as_run(plant: Plant, name: str, params_full) -> tuple:
     if not isinstance(unit, SensedModelReader) or unit.model is None:
         return unit, params
     for conn in plant._inputs_by_unit.get(name, ()):
-        if conn.from_unit is None or not conn.one_model or not passes_on_as_is(conn.translator):
+        if conn.from_unit is None or not passes_on_as_is(conn.translator):
             continue
-        if conn.translator.target_model is not unit.model:  # it was given a model since
+        if conn.shared_model is not unit.model:  # it was given a model of its own
             continue
         sensed, _ = end_models(plant, conn)
         if sensed is None or sensed is unit.model or sensed.species != unit.model.species:
