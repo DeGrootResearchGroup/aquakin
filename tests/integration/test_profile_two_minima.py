@@ -222,5 +222,5 @@ def test_a_profile_cut_short_by_unfinished_fits_names_them(reactor):
     assert points and not any(cut.fits[i].converged for i in points)
     assert all(cut.delta_loss[i] > 1.92 for i in points)
     assert all(whole.delta_loss[i] < 1.92 for i in points)
-    assert "max_iter" in str(said[0].message)
+    assert "max_iter" in str(said[0].message) and "gauss_newton" in str(said[0].message)
     assert (cut.ci[1] or 9.0) - (cut.ci[0] or 0.0) < (whole.ci[1] or 9.0) - (whole.ci[0] or 0.0)

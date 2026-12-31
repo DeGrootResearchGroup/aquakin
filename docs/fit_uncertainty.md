@@ -266,9 +266,10 @@ grid can put the lowest point, and so `prof.ci`, in the other. The warning sees 
 grid you gave, so a range outside it, or between two of its points, goes unnoticed.
 
 **An interval cut short.** A fit that did not finish (`prof.fits[i].converged` is
-`False`) is too high, and can end the interval too early. Where the profile is below the
-threshold again beyond such fits, a warning names them: run the profile again with a
-higher `OptimizerConfig(max_iter=...)`.
+`False`) is usually too high, and can end the interval too early. Where the profile is
+below the threshold again beyond such fits, a warning names them. Run the profile again
+with a higher `OptimizerConfig(max_iter=...)`, or with `method="gauss_newton"` if
+`prof.fits[i].message` says that the fit stopped for another reason than the limit.
 
 Pass the same `priors` and `free_ic` as to the fit. A prior on the profiled quantity
 counts at each grid value, as the priors on the others do, so the profile is that of
