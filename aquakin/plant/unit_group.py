@@ -4,7 +4,7 @@ A :class:`~aquakin.plant.units.UnitGroup` (an activated-sludge tank of zones)
 is several ordinary units the plant adds and wires as one. The plant keeps each
 group with the layout it added (``plant._unit_groups``), so the group's own
 endpoints resolve to its members' (:func:`member_endpoint`, called by
-``Plant._parse_endpoint`` and :func:`stream_unit`) and a flowsheet spec writes the group back as one
+``Plant._parse_endpoint`` and :func:`stream_endpoint`) and a flowsheet spec writes the group back as one
 unit (:func:`spec_endpoint`, :func:`is_internal`).
 """
 
@@ -163,21 +163,21 @@ def member_endpoint(plant: Plant | CompiledPlant, endpoint: str, role: str) -> s
     return ports[port]
 
 
-def stream_unit(plant: Plant | CompiledPlant, stream: str) -> str:
-    """The unit whose outlet ``stream`` is, so whose model labels its species.
+def stream_endpoint(plant: Plant | CompiledPlant, stream: str) -> str:
+    """The endpoint ``stream`` stands for, on a unit of the plant.
 
     Parameters
     ----------
     plant : Plant
     stream : str
-        A registered stream name, a ``"unit.port"`` (a group's own port is its
-        member's) or a unit's name.
+        A registered stream name, a ``"unit.port"`` or a unit's name.
 
     Returns
     -------
     str
-        The unit's name as ``stream`` gives it; whether the plant has such a
-        unit or port is not checked, but for a group's.
+        What a registered name was given, or ``stream`` itself; a group's port
+        as its member's. Whether the plant has such a unit or port is not
+        checked, but for a group's.
 
     Raises
     ------
@@ -186,8 +186,13 @@ def stream_unit(plant: Plant | CompiledPlant, stream: str) -> str:
     WiringError
         If a group is named without a port and has several.
     """
-    endpoint = plant.named_streams.get(stream, stream)
-    return member_endpoint(plant, endpoint, "source").partition(".")[0]
+    return member_endpoint(plant, plant.named_streams.get(stream, stream), "source")
+
+
+def stream_unit(plant: Plant | CompiledPlant, stream: str) -> str:
+    """The unit whose outlet ``stream`` is, so whose model labels its species
+    (:func:`stream_endpoint`, which raises for a group)."""
+    return stream_endpoint(plant, stream).partition(".")[0]
 
 
 def group_ports(plant: Plant | CompiledPlant, name: str | None = None) -> list[str]:

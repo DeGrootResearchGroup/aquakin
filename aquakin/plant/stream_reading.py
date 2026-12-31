@@ -17,7 +17,7 @@ from aquakin.plant.results import (
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.streams import StreamSeries
-from aquakin.plant.unit_group import group_ports, name_hint
+from aquakin.plant.unit_group import group_ports, name_hint, stream_endpoint
 from aquakin.plant.units import (
     stream_model,
 )
@@ -159,7 +159,7 @@ def stream(
             f"(plant.list_streams()): {sorted(self.named_streams)}; or pass "
             f"a 'unit.port' (plant.list_ports()).{suffix}"
         )
-    endpoint = resolved if resolved is not None else endpoint
+    endpoint = stream_endpoint(self, endpoint)
     solved = solved_plant(self, solution)
     if solved is not self:
         return solved.stream(solution, endpoint, params)

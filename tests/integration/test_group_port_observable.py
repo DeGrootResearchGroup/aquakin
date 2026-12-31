@@ -18,6 +18,7 @@ from aquakin import OptimizerConfig
 from aquakin.plant import (
     ActivatedSludgeTank,
     Plant,
+    RatioSplitter,
     SensorSet,
     TankZone,
     UnknownPortError,
@@ -25,7 +26,9 @@ from aquakin.plant import (
     plant_profile_likelihood,
     plant_rank_sensor_sets,
 )
+from aquakin.plant.performance import EvaluationSettings, Limit
 from aquakin.plant.saved.index import plant_units
+from aquakin.plant.units import GroupLayout
 from aquakin.study import (
     plant_choices,
     preview_table,
@@ -239,3 +242,53 @@ def test_a_misspelled_tank_is_answered_with_the_tank(tank):
     plant, _, data = tank
     with pytest.raises(KeyError, match=r"Unknown unit 'basn' in target .*Did you mean: basin\b"):
         _fisher(plant, data, "basn.out")
+
+
+def test_a_name_registered_at_the_tank_alone_is_read_by_every_route(chain, tank):
+    """``register_stream("eff", "basin")`` stands for the tank's one outlet in a
+    solution's stream, an observable and a fit alike."""
+    plant = _tank_plant(chain)
+    plant.register_stream("eff", "basin")
+    _, reference, data = tank
+    sol = plant.solve((0.0, 10.0), t_eval=jnp.asarray(TIMES))
+    np.testing.assert_array_equal(
+        np.asarray(plant.stream(sol, "eff").C), np.asarray(tank[0].stream(reference, MEMBER).C)
+    )
+    for call in (_fisher, _fit):
+        np.testing.assert_array_equal(
+            np.asarray(call(plant, data, "eff")), np.asarray(call(plant, data, MEMBER))
+        )
+
+
+class _TwoOutlets:
+    """A group of one splitter, with two outlets."""
+
+    def __init__(self, model):
+        self.model = model
+        self.name = "pair"
+        self.input_ports = ["in"]
+        self.output_ports = ["x", "y"]
+
+    def layout(self):
+        return GroupLayout(
+            units=(RatioSplitter("pair_split", self.model, {"x": 0.5, "y": 0.5}),),
+            connections=(),
+            inputs={"in": "pair_split.in"},
+            outputs={"x": "pair_split.x", "y": "pair_split.y"},
+        )
+
+
+def test_a_group_of_two_outlets_named_alone_has_no_units(chain):
+    """It names no one stream, so it is left out, as a stream the plant lacks is."""
+    plant = Plant("two", time_unit="s")
+    plant.add_unit(_TwoOutlets(chain))
+    assert list(plant_units(plant, ["pair", "pair.y"])[0]) == ["pair.y"]
+
+
+def test_a_limit_is_judged_on_the_tanks_port(tank):
+    """A permit's largest value on ``basin.out`` is that of the stream itself."""
+    plant, sol, _ = tank
+    limits = tuple(Limit(port, "B", 1e-3, basis="max") for port in (GROUP, MEMBER))
+    group, member = plant.evaluate(sol, settings=EvaluationSettings(limits=limits)).compliance
+    assert group.value == member.value == float(plant.stream(sol, MEMBER).C_named("B").max())
+    assert group.passed is False and group.unit == member.unit != ""
