@@ -139,7 +139,8 @@ optional hooks); these are the invariants around it.
 - **Species-indexed access is limited to units whose state leads with a concentration vector**, decided in one
   place, `Plant._is_concentration_unit` (the layout's `species_head`: the model's species, in its units, first).
   Other units (stateless units, the layered Takács settler) are read as streams, with an error that says so.
-- **`plant.activated_sludge_reactors()` is the one definition of "the AS reactors"** (warm start, sizing, evaluation).
+- **`plant.activated_sludge_reactors()` is the one definition of "the AS reactors"** (warm start, sizing, evaluation);
+  the sludge age leaves out those after the clarifier, as every unit there (`design._past_clarifier`).
 - **Streams are recomputed from saved states, never stored in the solution.** `plant.stream`, `plant.outputs_at`,
   `plant.derivative` and the RHS all go through the one `_resolve_streams`, vectorized over the saved times and
   cached on the solution (`Plant._stream_sweep`); do not add a per-stream or per-time loop.

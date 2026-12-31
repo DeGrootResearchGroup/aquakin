@@ -323,6 +323,200 @@ def test_evaluate_and_sludge_metrics_agree_with_the_sludge_age_by_hand(asm1, tra
     assert plant.evaluate(sol).sludge["SRT"] == pytest.approx(held / leaving, rel=1e-6)
 
 
+def _polishing_tank(asm1, name="polish", ports=("in",)):
+    return CSTRUnit(name, asm1, 500.0, list(ports), conditions={"T": 288.15}, aeration=Aeration(kla=50.0))
+
+
+def _follow(plant, *units, port="out"):
+    """``units`` in series after the plant's effluent, the last one's ``port``
+    the new effluent."""
+    for unit in units:
+        plant.add_unit(unit)
+        plant.connect(plant.effluent_endpoint, unit.name if len(unit.input_ports) == 1 else f"{unit.name}.{unit.input_ports[0]}")
+        plant.effluent_endpoint = f"{unit.name}.{port if port in unit.output_ports else unit.output_ports[0]}"
+    plant.register_stream("effluent", plant.effluent_endpoint)
+    return plant
+
+
+def _raw_into(plant, asm1, dest):
+    plant.add_influent("raw", InfluentSeries.constant(asm1, Q=500.0, XI=50.0, XS=200.0), to=dest)
+    return plant
+
+
+def _after_the_clarifier(asm1, layout):
+    """One train with raw sewage rejoining its clarified effluent, and what
+    ``layout`` names on the way out."""
+    from aquakin.plant import HydraulicDelayUnit, MixerUnit, StorageTank
+
+    pipe = HydraulicDelayUnit("pipe", asm1, tau=0.05)
+    tank = _polishing_tank(asm1)
+    bypassed = _trains(asm1, trains=("a",), bypass=True)
+    if layout == "tank":
+        return _follow(bypassed, tank)
+    if layout == "pipe":
+        return _follow(bypassed, pipe)
+    if layout == "tank, tank and pipe":
+        return _follow(bypassed, tank, _polishing_tank(asm1, "second"), pipe)
+    if layout == "tank and a reuse split":
+        return _follow(bypassed, tank, RatioSplitter("reuse", asm1, {"river": 0.7, "reused": 0.3}))
+    if layout == "tertiary settler":
+        tertiary = TakacsClarifier("tertiary", asm1, area=300.0, height=3.0, underflow_Q=50.0)
+        return _follow(bypassed, tertiary, port="overflow")
+    if layout == "storage tank with an overflow":
+        plant = _follow(bypassed, StorageTank("store", asm1, volume=500.0, output_flow=2500.0))
+        plant.add_unit(MixerUnit("final", ["a", "b"], asm1))
+        plant.connect("store.out", "final.a")
+        plant.connect("store.bypass", "final.b")
+        plant.effluent_endpoint = "final.out"
+        plant.register_stream("effluent", "final.out")
+        return plant
+    treated = _trains(asm1, trains=("a",))
+    if layout == "tank before the raw sewage joins":
+        return _raw_into(_follow(treated, tank, MixerUnit("final", ["x", "raw"], asm1)), asm1, "final.raw")
+    if layout == "pipe before the raw sewage joins":
+        return _raw_into(_follow(treated, pipe, MixerUnit("final", ["x", "raw"], asm1)), asm1, "final.raw")
+    assert layout == "tank the raw sewage enters"
+    return _raw_into(_follow(treated, _polishing_tank(asm1, ports=("x", "raw"))), asm1, "polish.raw")
+
+
+@pytest.mark.parametrize("layout", [
+    "tank", "pipe", "tank, tank and pipe", "tank and a reuse split", "tertiary settler",
+    "storage tank with an overflow", "tank before the raw sewage joins",
+    "pipe before the raw sewage joins", "tank the raw sewage enters",
+])  # fmt: skip
+def test_what_follows_the_clarifier_does_not_change_the_sludge_age(asm1, layout):
+    """The sludge age is the aeration tank's solids over those leaving in its
+    clarifier's overflow and the wastage, by hand, whatever the clarified water
+    then passes and wherever raw sewage joins it (#2168). The unit's outlet,
+    with the raw sewage's solids, was taken for the effluent, and a polishing
+    tank for an activated-sludge reactor."""
+    plant = _after_the_clarifier(asm1, layout)
+    sol = held_solution(plant, 2)
+    tss = _tss_by_hand(np.asarray(sol.unit_state("aer_a")), asm1)[-1]
+
+    def solids_flow(endpoint):
+        stream = plant.stream(sol, endpoint)
+        return float(stream.Q[-1]) * float(_tss_by_hand(stream.C, asm1)[-1])
+
+    by_hand = tss * 1000.0 / (solids_flow("clarifier.overflow") + solids_flow("ras_a.waste"))
+    for m in (sludge_metrics(plant, sol), sludge_metrics(plant, sol, effluent_port="clarifier.overflow")):
+        assert pytest.approx(by_hand, rel=1e-9) == m.SRT
+        assert m.reactor_units == ["aer_a"]
+        assert pytest.approx(1000.0 / 3000.0, rel=1e-9) == m.HRT
+    ev = plant.evaluate(sol)
+    assert ev.sludge["SRT"] == pytest.approx(by_hand, rel=1e-9)
+    assert ev.sludge["MLSS"] == pytest.approx(tss, rel=1e-9)
+
+
+def test_a_membranes_permeate_is_traced_through_a_polishing_tank(asm1):
+    """A membrane separates the sludge as a clarifier does, inside the reactor."""
+    from aquakin.plant import MBRUnit
+    from aquakin.plant.design import _srt_ports, activated_sludge_effluent
+
+    plant = Plant("mbr", time_unit="d")
+    plant.add_unit(MBRUnit("mbr", asm1, volume=1000.0, waste_flow=50.0,
+                           conditions={"T": 288.15}, aeration=Aeration(kla=200.0)))  # fmt: skip
+    plant.add_influent("feed", _influent(asm1), to="mbr.feed")
+    plant.effluent_endpoint = "mbr.permeate"
+    plant.register_stream("wastage", "mbr.waste")
+    _follow(plant, _polishing_tank(asm1))
+    assert _srt_ports(plant) == ("mbr.permeate", "mbr.waste")
+    assert activated_sludge_effluent(plant, "polish.out") == "mbr.permeate"  # the registered wastage
+    assert sludge_metrics(plant, held_solution(plant, 2)).reactor_units == ["mbr"]
+
+
+def test_a_tank_inside_the_system_is_not_taken_for_a_polishing_tank(asm1):
+    """The effluent is not traced through a tank that holds activated sludge or
+    whose sludge comes back into the figure: one fed mixed liquor, one whose
+    water returns to the reactors, and one whose sludge joins the wastage."""
+    from aquakin.plant import MixerUnit
+    from aquakin.plant.design import _srt_ports
+
+    chain = Plant("chain", time_unit="d")
+    chain.add_unit(_polishing_tank(asm1, "first"))
+    chain.add_unit(RatioSplitter("split", asm1, {"on": 0.9, "waste": 0.1}))
+    chain.add_influent("feed", _influent(asm1), to="first.in")
+    chain.connect("first", "split")
+    chain.effluent_endpoint = "split.on"
+    chain.register_stream("wastage", "split.waste")
+    _follow(chain, _polishing_tank(asm1, "second"))
+    assert _srt_ports(chain)[0] == "second.out"
+    assert sludge_metrics(chain, held_solution(chain, 2)).reactor_units == ["first", "second"]
+
+    reused = Plant("reused", time_unit="d")
+    reused.add_unit(CSTRUnit("tank", asm1, 1000.0, ["in", "reuse"], conditions={"T": 288.15}, aeration=Aeration(kla=200.0)))
+    from aquakin.plant.clarifier import IdealClarifier
+
+    reused.add_unit(IdealClarifier("clarifier", asm1, underflow_Q=50.0))
+    reused.add_influent("feed", _influent(asm1), to="tank.in")
+    reused.connect("tank", "clarifier")
+    reused.effluent_endpoint = "clarifier.overflow"
+    reused.register_stream("wastage", "clarifier.underflow")
+    _follow(reused, _polishing_tank(asm1), RatioSplitter("split", asm1, {"river": 0.7, "back": 0.3}))
+    reused.connect("split.back", "tank.reuse")
+    assert _srt_ports(reused)[0] == "split.river"
+
+    joined = _trains(asm1, trains=("a",), bypass=True)
+    _follow(joined, TakacsClarifier("tertiary", asm1, area=300.0, height=3.0, underflow_Q=50.0), port="overflow")
+    joined.add_unit(MixerUnit("sludge", ["secondary", "tertiary"], asm1))
+    joined.connect("wmix.out", "sludge.secondary")
+    joined.connect("tertiary.underflow", "sludge.tertiary")
+    joined.register_stream("wastage", "sludge.out")
+    assert _srt_ports(joined)[0] == "tertiary.overflow"
+
+
+def test_a_polishing_tank_no_single_port_stands_ahead_of_is_read_as_before(asm1):
+    """Two trains and a bypass joined ahead of a polishing tank: no one stream
+    is the sludge that leaves, so the tank's outlet is still the effluent. An
+    SBR's polishing tank also stays, the only reactor of a fixed volume."""
+    from aquakin.plant import InterfaceSettling, SBRPhase, SBRUnit
+    from aquakin.plant.design import _srt_ports, activated_sludge_effluent
+
+    assert _srt_ports(_follow(_trains(asm1, bypass=True), _polishing_tank(asm1)))[0] == "polish.out"
+
+    sbr = Plant("sbr", time_unit="d")
+    phases = [SBRPhase("fill", 0.1, feed=True), SBRPhase("settle", 0.1, settle=True),
+              SBRPhase("decant", 0.1, decant=True, waste=True)]  # fmt: skip
+    sbr.add_unit(SBRUnit("sbr", asm1, phases, full_volume=1000.0, feed_flow=1000.0, decant_flow=1000.0,
+                         settling=InterfaceSettling(1.0, 1.0), conditions={"T": 293.15}, feed="batch", waste_flow=100.0))
+    sbr.add_influent("feed", _influent(asm1), to="sbr.feed")
+    sbr.effluent_endpoint = sbr.list_ports("sbr", role="output")[0]
+    sbr.register_stream("wastage", "sbr.waste")
+    _follow(sbr, _polishing_tank(asm1))
+    assert activated_sludge_effluent(sbr, "polish.out", "sbr.waste") == "polish.out"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("last", ["polishing tank", "delay pipe"])
+def test_bsm2s_sludge_age_with_its_bypass_open_and_a_unit_after_it(bsm2_asm1, adm1, last):
+    """BSM2 with its bypass open at the warm start, and a unit after the mixer
+    where the bypass rejoins: the five tanks' and the settler's solids, over
+    those in the settler's overflow and the wastage, by hand (#2168)."""
+    from aquakin.plant import HydraulicDelayUnit
+    from aquakin.plant.bsm import bsm2_warm_start, build_bsm2
+    from aquakin.plant.bsm.bsm2 import InfluentBypass, bsm2_constant_influent
+
+    plant = build_bsm2(bsm2_asm1, adm1, bypass=InfluentBypass(threshold=10000.0))
+    plant.add_influent("feed", bsm2_constant_influent(bsm2_asm1))
+    unit = _polishing_tank(bsm2_asm1) if last == "polishing tank" else HydraulicDelayUnit("pipe", bsm2_asm1, tau=0.05)
+    _follow(plant, unit)
+    sol = held_solution(plant, 2, y0=bsm2_warm_start(plant))
+
+    def solids_flow(endpoint):
+        stream = plant.stream(sol, endpoint)
+        return float(stream.Q[-1]) * float(_tss_by_hand(stream.C, bsm2_asm1)[-1])
+
+    settler = plant.units["settler"]
+    layers = np.asarray(sol.unit_state("settler"))[-1][: settler.n_layers]
+    held = layers.sum() * settler.area * settler.height / settler.n_layers
+    held += sum(plant.units[n].volume * float(_tss_by_hand(sol.unit_state(n), bsm2_asm1)[-1]) for n in _REACTORS)
+    by_hand = held / (solids_flow("settler.overflow") + solids_flow("underflow_split.waste"))
+    assert solids_flow("bypass_split.bypass") > 0.0
+    m = sludge_metrics(plant, sol)
+    assert pytest.approx(by_hand, rel=1e-9) == m.SRT
+    assert m.reactor_units == _REACTORS
+
+
 # ----- Sizing result fields / summary branches (fast, no solve) -----------
 
 

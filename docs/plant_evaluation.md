@@ -112,7 +112,14 @@ solids. The sludge age counts the solids in the reactors and in each settler
 they feed; a thickener on the wasted sludge holds solids that have already left,
 so it is not counted. Nor is a settler fed only from beyond the wastage whose
 sludge returns to the reactors (a reaeration loop): the streams are not traced
-that far. A plant with digesters also gets their methane and heating
+that far. The units after the clarifier (a polishing tank, a delay pipe to the
+outfall, a tertiary settler) are left out too: the sludge lost is what leaves in the
+clarifier's overflow, whether or not a bypass rejoins it. A polishing tank therefore
+does not count in the hydraulic retention time either. A tank fed with mixed liquor,
+or whose water or sludge goes back to the reactors or into the wastage, does count.
+Two trains and a bypass that join ahead of a polishing tank have no single stream
+to trace to, and the figure is then too low: give `plant.sludge_age(sol,
+effluent_port=...)` a port where the trains have joined and the bypass has not. A plant with digesters also gets their methane and heating
 (`ev.digester`), added up over all of them; `plant.digester_gas(sol,
 digester="name")` gives the biogas of one. A digester cooler than its feed needs
 no heating, and the heat it gives off is not credited. A plant with dosing units

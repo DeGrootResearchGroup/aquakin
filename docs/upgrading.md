@@ -402,3 +402,11 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   If you set the interface's `T_op` to the digester's temperature, as 0.7.0's notes
   advised, your results stay as they are. You can take it out: the alkalinity then
   moves by 0.01% for ordinary sludge, and by 1.6% for the more alkaline one.
+- **The sludge age, hydraulic retention time, F:M and MLSS of a plant with a unit
+  after its clarifier.** A polishing tank no longer counts as an activated-sludge
+  reactor, and the sludge lost is what leaves in the clarifier's overflow. With an
+  influent bypass that rejoins ahead of the unit, BSM2's sludge age goes from 14.9 to
+  21.7 d with a 3000 m³ polishing tank, and from 14.7 to 21.7 d with a delay pipe. The
+  shipped benchmark plants give the same figures. To count a polishing tank as
+  before, name it with the others in `plant.sludge_age(sol, reactor_units=[...],
+  effluent_port="polishing.out")`.

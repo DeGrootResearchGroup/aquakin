@@ -1182,7 +1182,7 @@ def _sludge_age(run: _SolvedRun) -> dict:
         )
         return {}
     try:
-        effluent = activated_sludge_effluent(plant, roles["effluent"])
+        effluent = activated_sludge_effluent(plant, roles["effluent"], roles["wastage"])
     except ValueError as exc:
         notes.append(f"sludge: {exc}")
         return {}
