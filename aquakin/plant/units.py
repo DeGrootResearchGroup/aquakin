@@ -768,11 +768,16 @@ class BiogasHeadspaceUnit(Protocol):
     def biogas(self, state: jnp.ndarray, params=None) -> Biogas: ...
 
 
+#: The decimals a :class:`CycleEventSource` may round its switch times to.
+SWITCH_TIME_DECIMALS = 12
+
+
 @runtime_checkable
 class CycleEventSource(Protocol):
     """A unit that schedules located phase-transition events over a time span (an
     SBR's fill / react / settle / decant boundaries); the plant merges them into
-    the integrator's event set so it lands exactly on every phase switch."""
+    the integrator's event set so it lands exactly on every phase switch. Each
+    time is within a rounding to :data:`SWITCH_TIME_DECIMALS` of the switch."""
 
     def cycle_events(self, t0: float, t1: float) -> list: ...
 

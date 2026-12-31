@@ -143,6 +143,10 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   never at the bare `y_star`**, which carries no tangent: otherwise a derivative
   of the derivative drops how the root moves with `params`, and second
   derivatives through a steady state come out wrong with no error.
+- **`steady_state_sensitivity` has its own IFT kernel** (`plant/sensitivity.py`): it releases held
+  states as `_ift_state` does, or one full storage tank makes every entry NaN (#2074). A held
+  state's own derivative is given as 0, which a warning says: what it ended at may depend on
+  the path there. `return_jacobian` returns `dF/dy` as it is, its zero rows included.
 - **Refuse a singular `J` with `eqx.error_if` on `J`**, which the tangent and its
   transpose both read. **Pass what a gradient may reach in `params`** (condition
   fields too): what `rhs` closes over gets a zero derivative.

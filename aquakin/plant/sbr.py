@@ -76,7 +76,12 @@ from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.storage import STORAGE_BAND, limited_release
 from aquakin.plant.streams import Stream, mixed_scalars
-from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit, context_state
+from aquakin.plant.units import (
+    SWITCH_TIME_DECIMALS,
+    DeclaredStateUnit,
+    StateOutletsUnit,
+    context_state,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -1282,7 +1287,7 @@ class SBRUnit(
             if base > t1:
                 break
             k += 1
-        times = sorted({round(t, 12) for t in times})
+        times = sorted({round(t, SWITCH_TIME_DECIMALS) for t in times})
         if not times:
             return []
         return [Event(at_times=times, name=f"{self.name}_phase")]

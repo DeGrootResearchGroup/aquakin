@@ -436,7 +436,9 @@ S_dyn = plant.dynamic_sensitivity(
 - `steady_state_sensitivity` uses the implicit function theorem: no time
   integration, and one factorization serves every output and parameter. Pass
   `state=` to reuse a steady state you already have, and `elasticity=True` for
-  the dimensionless `(dg/dθ)(θ/g)`.
+  the dimensionless `(dg/dθ)(θ/g)`. Nothing at the steady state sets the
+  concentrations in a storage tank that is full and bypassing: an output that
+  reads them gets 0 for their part, and a warning.
 - `dynamic_sensitivity` differentiates a solve. `mode="reverse"` (default)
   uses the plant's cap-free adjoint and suits many parameters;
   `mode="forward"` uses `plant.solve_sensitivity`, whose memory does not grow

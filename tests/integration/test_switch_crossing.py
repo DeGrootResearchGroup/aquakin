@@ -17,6 +17,8 @@ from aquakin.integrate._solver import (
     landing_controller,
     recording_step_controller,
     sample_times,
+    with_jumps,
+    with_sample_times,
 )
 from aquakin.plant import HydraulicDelayUnit, Plant
 from aquakin.plant.mixer import SetpointSplitter
@@ -138,6 +140,27 @@ def test_next_crossing_is_the_first_jump_ahead():
         assert bool(times.next_boundary(start)[1]) and not bool(times.next_boundary(end)[1])
     none = StepTimes(jnp.zeros((0,)), jnp.zeros((0, 2)), jnp.zeros((0,)))
     assert np.isinf(none.next_crossing(jnp.asarray(1.0))[0])
+
+
+@pytest.mark.parametrize("off", [-5e-13, 5e-13])
+def test_a_crossing_covers_the_rounding_of_the_jumps_time(off):
+    """The jump to 1e6 is ``off`` from the time given for it, 50 times further than the
+    crossing of an exact time reaches. Told so, the solve still crosses it in one step,
+    kept beside the jumps and the samples the function had."""
+    def f(t, y, a):
+        return jnp.where(t >= 1.0 + off, 1e6, 0.0) + 0.0 * y
+
+    jumping = with_jumps(f, jnp.asarray([1.0]), rounding=1e-12)
+    assert jumping.repeats is None and jumping.step_ts.shape == (0,)
+    rhs = with_sample_times(with_jumps(jumping, jnp.asarray([0.5])), jnp.asarray([2.0]))
+    np.testing.assert_array_equal(rhs.jumps, [0.5, 1.0])
+    ts, ys = _steps(rhs, 0.0, 3.0)
+    near = ts[np.abs(ts - 1.0) < 2e-12]
+    np.testing.assert_allclose(near - 1.0, [-1.01e-12, 1.01e-12], rtol=1e-3)
+    assert 2.0 in ts
+    assert ys[-1] == pytest.approx(2e6, rel=1e-9)
+    times = sample_times(rhs)
+    assert times.with_times(jnp.asarray([0.1])).jump_rounding == 1e-12
 
 
 def test_samples_alone_are_landed_on_as_before():

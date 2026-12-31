@@ -1578,12 +1578,17 @@ class SampledCallable(eqx.Module):
         Switches of the input that happen once, ascending, shape ``(k,)``. The
         solve crosses these and each occurrence of ``repeats`` in a step of its
         own (:class:`_CrossJumps`).
+    jump_rounding : float, optional
+        How far, at most, a switch may lie from the time given for it, beyond
+        floating-point rounding (times rounded to some decimals). The step that
+        crosses a switch is this much longer either side.
     """
 
     fn: Callable
     step_ts: jax.Array
     repeats: jax.Array | None = None
     jumps: jax.Array | None = None
+    jump_rounding: float = eqx.field(static=True, default=0.0)
 
     def __call__(self, *args):
         """``fn(*args)``."""
@@ -1601,15 +1606,23 @@ class StepTimes(eqx.Module):
     """The times the steps of a solve are bound to: they land on ``ts``,
     ascending, and cross each jump of the input, one of ``jumps`` (once) or an
     occurrence of the ``repeats`` (rows of a time and a period), in a step of its
-    own, from just before it to just after it."""
+    own, from just before it to just after it (``jump_rounding`` further, see
+    :class:`SampledCallable`)."""
 
     ts: jax.Array
     repeats: jax.Array
     jumps: jax.Array = eqx.field(default_factory=lambda: jnp.zeros((0,)))
+    jump_rounding: float = eqx.field(static=True, default=0.0)
+
+    def _gap(self, jump):
+        """How far before and after ``jump`` its crossing starts and ends."""
+        gap = _JUMP_GAP * jnp.abs(jump)
+        return gap + self.jump_rounding if self.jump_rounding else gap
 
     def with_times(self, times: jax.Array) -> StepTimes:
         """These times and ``times``."""
-        return StepTimes(jnp.sort(jnp.concatenate([self.ts, times])), self.repeats, self.jumps)
+        merged = jnp.sort(jnp.concatenate([self.ts, times]))
+        return StepTimes(merged, self.repeats, self.jumps, self.jump_rounding)
 
     def next_crossing(self, t) -> tuple[jax.Array, jax.Array]:
         """Where the crossing of the first jump not yet behind ``t`` starts and
@@ -1618,10 +1631,10 @@ class StepTimes(eqx.Module):
         at, period = self.repeats[:, 0], self.repeats[:, 1]
         nearest = at + period * jnp.round((t - at) / period)
         candidates = jnp.concatenate([self.jumps, nearest, nearest + period])
-        gap = _JUMP_GAP * jnp.abs(candidates)
+        gap = self._gap(candidates)
         ahead = jnp.isfinite(candidates) & (t < candidates + 0.75 * gap)
         jump = jnp.min(jnp.where(ahead, candidates, jnp.inf), initial=jnp.inf)
-        gap = jnp.where(jnp.isfinite(jump), _JUMP_GAP * jnp.abs(jump), 0.0)
+        gap = jnp.where(jnp.isfinite(jump), self._gap(jump), 0.0)
         return jump - gap, jump + gap
 
     def next_boundary(self, t) -> tuple[jax.Array, jax.Array]:
@@ -1666,7 +1679,7 @@ def sample_times(fn) -> jax.Array | StepTimes | None:
     repeats = jnp.zeros((0, 2)) if fn.repeats is None else fn.repeats
     if fn.jumps is None:
         return StepTimes(fn.step_ts, repeats)
-    return StepTimes(fn.step_ts, repeats, fn.jumps)
+    return StepTimes(fn.step_ts, repeats, fn.jumps, fn.jump_rounding)
 
 
 def with_sample_times(fn: Callable, times: jax.Array) -> SampledCallable:
@@ -1689,7 +1702,33 @@ def with_sample_times(fn: Callable, times: jax.Array) -> SampledCallable:
     if not isinstance(fn, SampledCallable):
         return SampledCallable(fn, times)
     times = jnp.sort(jnp.concatenate([fn.step_ts, times]))
-    return SampledCallable(fn.fn, times, fn.repeats, fn.jumps)
+    return SampledCallable(fn.fn, times, fn.repeats, fn.jumps, fn.jump_rounding)
+
+
+def with_jumps(fn: Callable, times: jax.Array, *, rounding: float = 0.0) -> SampledCallable:
+    """``fn`` marked as jumping at ``times``, each crossed in a step of its own.
+
+    Merges ``times`` with the times and jumps ``fn`` already carries.
+
+    Parameters
+    ----------
+    fn : callable
+        A function of time, or a :class:`SampledCallable`.
+    times : jax.Array
+        Ascending times, shape ``(m,)``.
+    rounding : float, optional
+        How far, at most, ``times`` may be from the jumps themselves
+        (``SampledCallable.jump_rounding``).
+
+    Returns
+    -------
+    SampledCallable
+    """
+    if not isinstance(fn, SampledCallable):
+        return SampledCallable(fn, jnp.zeros((0,)), jumps=times, jump_rounding=rounding)
+    jumps = times if fn.jumps is None else jnp.sort(jnp.concatenate([fn.jumps, times]))
+    rounding = max(rounding, fn.jump_rounding)
+    return SampledCallable(fn.fn, fn.step_ts, fn.repeats, jumps, rounding)
 
 
 def outruns_dense_output(solver: diffrax.AbstractSolver) -> bool:
@@ -1861,7 +1900,10 @@ class _CrossJumps(StepRecorder):
     def wrap(self, direction):
         times = self.step_times
         times = StepTimes(
-            times.ts, times.repeats * jnp.array([direction, 1]), times.jumps * direction
+            times.ts,
+            times.repeats * jnp.array([direction, 1]),
+            times.jumps * direction,
+            times.jump_rounding,
         )
         return _CrossJumps(self.controller.wrap(direction), times)
 
@@ -2085,7 +2127,9 @@ def make_chemistry_rhs(
     # The right-hand side is sampled wherever its conditions are.
     if not isinstance(cond_fn, SampledCallable):
         return rhs
-    return SampledCallable(rhs, cond_fn.step_ts, cond_fn.repeats, cond_fn.jumps)
+    return SampledCallable(
+        rhs, cond_fn.step_ts, cond_fn.repeats, cond_fn.jumps, cond_fn.jump_rounding
+    )
 
 
 def solve_chemistry(

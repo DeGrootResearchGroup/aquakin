@@ -124,6 +124,12 @@ whose controller bounds `S`, with the primal uncapped.
   `order=3`): it is the differentiable one and the independent check of the
   staggered result.
 
+- **A unit's phase switches are jumps of its right-hand side** (`with_jumps` over
+  `phase_switches.switches_in`), since this solve is not cut into segments as `plant.solve` is:
+  landed on instead, or not at all, a quiet phase hides the decant after it (#2074). Pass
+  `rounding=`: a `CycleEventSource` rounds its times, by more than a crossing of an exact time
+  covers. Their number is a shape, so a window with another count compiles again.
+
 #### The staggered corrector and the lean loop
 
 `integrate/forward_solve.py::staggered_sensitivity_solve` runs on the lean
