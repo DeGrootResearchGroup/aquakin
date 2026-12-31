@@ -78,6 +78,19 @@ def test_a_substrate_supplied_again_returns_on_time(refed, ks, rtol, atol, order
     np.testing.assert_allclose(np.asarray(sol.C)[:, 0], right, atol=1e-3 * RIGHT)
 
 
+@pytest.mark.parametrize("ks, rtol, atol", [(1e-11, 1e-4, 1e-3), (1e-9, 1e-3, 1e-2), (1e-5, 1e-4, 1e-3)])
+def test_a_jacobian_kept_from_before_the_return_does_not_hide_it(refed, ks, rtol, atol):
+    """``reuse_jacobian`` runs its own stages, with the slope near zero kept over steps."""
+    t = np.linspace(0.0, END, 21)
+    settings = aquakin.SolverSettings(
+        rtol=rtol, atol=atol, integrator=aquakin.IntegratorConfig(reuse_jacobian=True))
+    model = refed(ks)
+    sol = aquakin.BatchReactor(model, model.default_conditions(), settings=settings).solve(
+        [0.0, 0.0], (0.0, END), t)
+    right = np.where(t > ONSET, 0.05 * (t - ONSET) ** 2, 0.0)
+    np.testing.assert_allclose(np.asarray(sol.C)[:, 0], right, atol=1e-3 * RIGHT)
+
+
 @pytest.mark.parametrize("order", [3, 5])
 def test_its_gradient_is_the_closed_form(refed, order):
     """``dA(100)/dV = -(100 - 60)``: each unit of uptake capacity counts from the

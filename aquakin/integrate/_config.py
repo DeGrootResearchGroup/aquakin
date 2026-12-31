@@ -97,11 +97,34 @@ class IntegratorConfig:
         the tolerances. It applies to the canonical solver of ``order``, so it
         cannot be combined with ``solver``, and it reaches every solve that
         honours ``solver`` and a reactor's ``solve_sensitivity``.
+    reuse_jacobian : bool
+        Keep the state Jacobian over many steps, forming it again only when a
+        stage's iteration slows or fails, instead of at every step. ``False``
+        (default) forms it at every step. ``True`` saves time, once compiled,
+        on a long run or a repeated solve of a plant, where forming the
+        Jacobian is much of the cost: about 20 to 40 % on BSM1, BSM2 and A2O
+        at the default ``rtol=1e-6``, with about the default's error. At
+        ``rtol=1e-4`` the average error can double. On a small, very
+        stiff system at ``rtol=1e-8`` the error reached 15 tolerances where
+        the default's was below 1.
+        A model without ``clip_negative_states`` whose rates run away once a
+        state turns negative does so at more tolerances than by default; the
+        solve then gives a :class:`~aquakin.NegativeStateWarning`.
+        Leave it off for a solve under ``jax.vmap``, which forms the Jacobian at
+        every step anyway, and where accuracy matters more than time. It is a
+        form of the third-order method, so it needs ``order=3`` and cannot be
+        combined with ``solver``; nor with ``persistent_newton``, since its
+        stages already iterate while they converge. ``Plant.solve`` (with
+        its gradients and ``events``) and a reactor's ``solve`` take it;
+        ``forward_fast=True``, a reactor's ``solve_sensitivity`` and
+        ``DifferentiationConfig(adjoint_low_memory=True)`` refuse it.
 
     Raises
     ------
     ValueError
-        If ``persistent_newton`` is combined with an explicit ``solver``.
+        If ``persistent_newton`` is combined with an explicit ``solver``, or
+        ``reuse_jacobian`` with a ``solver``, an ``order`` other than 3 or
+        ``persistent_newton``.
 
     Examples
     --------
@@ -118,12 +141,35 @@ class IntegratorConfig:
     rtol: float | None = None
     atol: Any = None
     persistent_newton: bool = False
+    reuse_jacobian: bool = False
 
     def __post_init__(self) -> None:
+        if self.reuse_jacobian:
+            self._check_reuse()
         if self.persistent_newton and self.solver is not None:
             raise ValueError(
                 "persistent_newton applies to the canonical solver of `order`; "
                 "with an explicit `solver`, give its root finder yourself."
+            )
+
+    def _check_reuse(self) -> None:
+        """Refuse what ``reuse_jacobian`` cannot be combined with."""
+        if self.solver is not None:
+            raise ValueError(
+                "reuse_jacobian=True chooses its own solver, a form of the third-order "
+                "method, so an explicit `solver` cannot be given with it. Drop one."
+            )
+        if self.order != 3:
+            raise ValueError(
+                "reuse_jacobian=True works with the third-order method only; "
+                f"got order={self.order!r}. Use order=3, or drop reuse_jacobian."
+            )
+        if self.persistent_newton:
+            raise ValueError(
+                "reuse_jacobian and persistent_newton cannot be combined: with "
+                "reuse_jacobian=True each stage already iterates while it converges. "
+                "Drop one. If a solve with reuse_jacobian=True stopped advancing, use "
+                "persistent_newton=True alone: it forms a new Jacobian at every step."
             )
 
     def tolerances(self, rtol: float, atol: Any) -> tuple[float, Any]:
@@ -320,6 +366,14 @@ PERSISTENT_NEWTON_REACTOR_SETTINGS = (
     "settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(persistent_newton=True))"
 )
 PERSISTENT_NEWTON_PLANT_INTEGRATOR = "integrator=aquakin.IntegratorConfig(persistent_newton=True)"
+#: What follows them, for a solve that runs with the setting they exclude.
+PERSISTENT_NOT_REUSE = "(in place of reuse_jacobian=True, if that is set)"
+#: Why a solve that keeps its Jacobian cannot have the low-memory adjoint.
+LOW_MEMORY_NOT_REUSE = (
+    "adjoint_low_memory=True (low_memory=True) replays each step from its "
+    "start, which reuse_jacobian=True does not allow: a step also depends on "
+    "the Jacobian kept from earlier ones. Drop one of the two."
+)
 #: The reverse-mode setting that differentiates *through* the solve (the JAX
 #: adjoint, which a ``dtmax`` cap applies to), as opposed to the stable method.
 THROUGH_SOLVE_DIFF = 'diff=aquakin.DifferentiationConfig(method="through_solve")'
@@ -426,6 +480,12 @@ class SolverSettings:
     same name, so a settings value always holds the tolerances its reactor
     runs with.
 
+    Raises
+    ------
+    ValueError
+        If ``integrator`` sets ``reuse_jacobian`` and ``diff`` the
+        low-memory stable adjoint.
+
     Examples
     --------
     >>> settings = aquakin.SolverSettings(
@@ -442,6 +502,9 @@ class SolverSettings:
         rtol, atol = self.integrator.tolerances(self.rtol, self.atol)
         object.__setattr__(self, "rtol", rtol)
         object.__setattr__(self, "atol", atol)
+        stable = self.diff.gradient_backend() == "stable_adjoint" and not self.diff.forms_jacfwd()
+        if stable and self.diff.adjoint_low_memory and self.integrator.reuse_jacobian:
+            raise ValueError(LOW_MEMORY_NOT_REUSE)
 
 
 # --- AD-mode helpers (hide the diffrax adjoint plumbing) ---------------------
@@ -614,8 +677,8 @@ class SolverAttributes:
 
         The config the reactor was given (``SolverSettings.integrator``), with
         the step settings it holds now. The solver is the one ``solve`` uses
-        (``self.solver``, already configured, so ``persistent_newton`` is
-        carried in it), so one setting has one value whichever reads it.
+        (``self.solver``, already configured, so ``persistent_newton`` and
+        ``reuse_jacobian`` are carried in it), so one setting has one value whichever reads it.
         While the reactor holds the settings it was given, this is the given
         config itself.
         """
@@ -633,6 +696,7 @@ class SolverAttributes:
             factormax=self.factormax,
             solver=self.solver,
             persistent_newton=False,
+            reuse_jacobian=False,
         )
 
     @property

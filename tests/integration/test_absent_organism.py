@@ -33,8 +33,9 @@ def _tank(asm1, time_unit="d"):
     {"integrator": aquakin.IntegratorConfig(order=5)},
     {"integrator": aquakin.IntegratorConfig(colored_jacobian=True)},
     {"integrator": aquakin.IntegratorConfig(persistent_newton=True)},
+    {"integrator": aquakin.IntegratorConfig(reuse_jacobian=True)},
     {"forward_fast": True},
-], ids=["default", "order 5", "coloured", "persistent", "forward_fast"])
+], ids=["default", "order 5", "coloured", "persistent", "reused", "forward_fast"])
 def test_no_solver_grows_an_unseeded_organism(asm1, options):
     """1,000 d is long enough for round-off to become 4 g/m3 of nitrifiers, which
     took ammonia from 20.9 to 0.65 with ``order=5`` and ``forward_fast``."""
@@ -68,6 +69,24 @@ def test_the_sensitivity_solve_grows_none(asm1, corrector):
         settings=PlantSensitivitySettings(corrector=corrector))
     assert ys[-1, i] == 0.0
     np.testing.assert_array_equal(S[-1], 0.0)
+
+
+def test_the_derivative_with_a_kept_jacobian_grows_none(asm1):
+    """``reuse_jacobian`` differentiates each stage by a linear solve of its own. By the
+    growth rate of the heterotrophs every other state moves, and the absent organism
+    does not."""
+    plant, y0, i, _ = _tank(asm1)
+    params, muH = plant.default_parameters(), plant.parameter_index("asm1.muH")
+
+    def end(value):
+        return plant.solve(
+            (0.0, 1000.0), y0=y0, params=params.at[muH].set(value),
+            integrator=aquakin.IntegratorConfig(reuse_jacobian=True),
+            diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve")).state[-1]
+
+    slope = jax.jacfwd(end)(params[muH])
+    assert slope[i] == 0.0
+    assert abs(slope[asm1.species_index["SS"]]) > 0.1
 
 
 def test_a_recycle_carries_none(asm1):

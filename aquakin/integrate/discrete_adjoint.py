@@ -76,6 +76,7 @@ from aquakin.integrate._common import (
     build_step_controller,
     validate_t_eval,
 )
+from aquakin.integrate._config import LOW_MEMORY_NOT_REUSE
 from aquakin.integrate._solver import (
     StepRecorder,
     check_solve_result,
@@ -86,6 +87,7 @@ from aquakin.integrate._solver import (
     with_controller_state,
     with_switches_passed,
 )
+from aquakin.integrate.reused_jacobian import ReusedJacobianKvaerno3
 from aquakin.integrate.trace_release import program_added
 
 # Shared forward-solve defaults for both discrete-adjoint solvers.
@@ -887,6 +889,8 @@ def _esdirk_problem(rhs, y0, t_span, options: _EsdirkOptions):
             f"which needs an FSAL solver such as Kvaerno3 or Kvaerno5; "
             f"{type(solver).__name__} is not one. Use low_memory=False."
         )
+    if options.low_memory and isinstance(solver, ReusedJacobianKvaerno3):
+        raise ValueError(LOW_MEMORY_NOT_REUSE)
     forward = _ForwardSolve(
         primal,
         _recording_step_start(solver) if options.low_memory else solver,

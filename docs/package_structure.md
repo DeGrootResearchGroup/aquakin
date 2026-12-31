@@ -229,6 +229,8 @@ aquakin/
 │   │   │                            #   (the axial-flow reactors)
 │   │   ├── pattern_miss.py          # the check of each coloured backward step, its
 │   │   │                            #   record and the one warning of a miss
+│   │   ├── reused_jacobian.py       # ReusedJacobianKvaerno3: Kvaerno3 that keeps its
+│   │   │                            #   Jacobian over steps (reuse_jacobian=True)
 │   │   ├── banded.py                # BlockTridiagonalLU: lineax block-tridiagonal LU of a
 │   │   │                            #   banded step matrix; linear_solver_for(pattern)
 │   │   ├── forward_solve.py         # forward_solve: lean non-AD adaptive ESDIRK
