@@ -82,6 +82,7 @@ from aquakin.plant.solids_check import solids_notes
 from aquakin.plant.solids_held import solids_storage_change
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
+from aquakin.plant.unit_group import stream_unit
 from aquakin.plant.units import CycleEventSource, FixedVolumeUnit, ReagentDosingUnit
 from aquakin.utils.unit_convert import per_cubic_metre
 
@@ -913,7 +914,7 @@ def stream_channels(plant, stream_of, params, stream: str, channels, states=None
             channel_name(c): np.asarray(columns[f"{stream}.{channel_name(c)}"]) for c in others
         }
     if _BOD in channels:
-        unit_params = plant._params_for_unit(source_unit(plant, stream), params)
+        unit_params = plant._params_for_unit(stream_unit(plant, stream), params)
         values[_BOD] = np.asarray(s.reading("BOD", params=unit_params))
     values = {channel_name(c): values[channel_name(c)] for c in channels}  # as asked
     units = {
@@ -934,22 +935,6 @@ def _sum_unit(model, channel, clock: str | None) -> str:
         return prettify_units(channel_unit(model, channel, clock))
     except (KeyError, ValueError):
         return ""
-
-
-def source_unit(plant, stream: str) -> str:
-    """The unit a stream (a registered name or a ``"unit.port"``) leaves.
-
-    Parameters
-    ----------
-    plant : Plant
-    stream : str
-
-    Returns
-    -------
-    str
-    """
-    endpoint = plant.list_streams().get(stream, stream)
-    return plant._parse_endpoint(endpoint, role="source")[0]
 
 
 def _available(model, channels, notes) -> list:
@@ -1211,7 +1196,7 @@ def _indices(run: _Run) -> dict:
     if "effluent" in run.ev.roles:
         stream = run.stream(run.ev.roles["effluent"])
         if set(stream.model.species_index) >= BENCHMARK_NITROGEN:
-            unit = source_unit(run.plant, run.ev.roles["effluent"])
+            unit = stream_unit(run.plant, run.ev.roles["effluent"])
             unit_params = run.plant._params_for_unit(unit, run.params)
             out["EQI"] = effluent_quality_index(
                 stream, params=unit_params, time_unit=run.plant.time_unit
