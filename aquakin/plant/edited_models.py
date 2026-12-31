@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING
 import jax
 import numpy as np
 
-from aquakin.core.tracing import is_traced
 from aquakin.plant.control_law import ControlLawError
 from aquakin.plant.signal_bus import followed_model
 from aquakin.plant.translators import passes_on_as_is
@@ -157,9 +156,7 @@ def differing_contents(plant: Plant, params) -> str | None:
 
 def warn_differing_contents(plant: Plant, params) -> None:
     """Warn what :func:`differing_contents` finds in a run with ``params``, from
-    the user's own line. Nothing for traced parameters."""
-    if is_traced(params):
-        return
+    the user's own line. ``params`` are concrete, as ``check_solve_start`` hands them."""
     with jax.ensure_compile_time_eval():  # also for a solve inside a caller's jit
         message = differing_contents(plant, params)
     if message:

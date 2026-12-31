@@ -232,10 +232,8 @@ An edit of the controller made from a tank's `aeration`, or of an `ActivatedSlud
 after `add_unit`, is refused, saying where to make it. But if a later plant takes the tank
 first, the edit is lost to the earlier one: use a tank per plant. Two more are not seen:
 
-- **A change inside a model, or an object of your own class,** that a unit holds.
-  Assign a changed copy instead: the next solve uses it, or refuses one a connection or an
-  instrument cannot read. Give it to every unit the water passes: a solve warns where a stream
-  goes, untranslated, between two models that give its species different contents.
+- **A change inside a model, or an object of your own class,** that a unit holds. Assign a changed
+  copy to every unit: a solve refuses one it cannot read, and warns where units' contents differ.
 - **A `params` or `y0` vector you keep across an edit** that adds or reorders
   units. Build it again (`plant.parameter_values`, `plant.state_from_named`).
 
