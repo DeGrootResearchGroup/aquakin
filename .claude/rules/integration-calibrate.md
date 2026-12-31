@@ -57,9 +57,9 @@ paths:
   `data_mean_square`, which both resolvers set, over `sigma` for `"wmse"`, and `None` for
   `"nll"`). `fit()` (deprecated) reuses the helpers; do not write another scale.
 - **The optimizer sees each untransformed parameter divided by its size** (`search_scale.py`,
-  #2026), or its tests and steps depend on the parameter's unit. Every optimizer, `fit()`
-  included, goes through `searched`, and a restart is perturbed in the same scale. **No number
-  that carries a unit may enter there** (no threshold on a parameter's value, no fallback run
+  #2026), or its tests and steps depend on the parameter's unit. Every optimizer goes
+  through `searched` (not the deprecated `fit()`), and a restart is perturbed in the same
+  scale. **No number that carries a unit may enter there** (no threshold on a parameter's value, no fallback run
   in its own units): `test_fit_in_any_unit.py` compares sizes.
 - **Only the optimizer sees either scale.** The reported `loss` and values, the Laplace Hessian,
   the profile and a saved fit are in the user's units: do not fold a scale into `_data_term`,

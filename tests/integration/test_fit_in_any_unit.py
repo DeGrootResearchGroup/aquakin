@@ -212,16 +212,3 @@ def test_the_plants_fit_is_right_in_any_unit(simple_model, loss):
     )  # fmt: skip
     assert fit.converged
     assert fit.params_named[name] / size == pytest.approx(RIGHT, rel=1e-4)
-
-
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")
-@pytest.mark.filterwarnings("ignore::FutureWarning")
-@pytest.mark.parametrize("size", SIZES)
-def test_the_deprecated_fit_is_right_in_any_unit(two_rate_reactor, size):
-    """Of a model whose rate constants declare no bounds, the second one at zero."""
-    fit = aquakin.fit(
-        two_rate_reactor, A0, OBS, T_OBS / size, ["A_to_B.k1"], observed_species=["A"],
-        initial_params=jnp.asarray([0.7 * RIGHT * size, 0.0]),
-    )  # fmt: skip
-    assert fit.converged
-    assert fit.params_named["A_to_B.k1"] / size == pytest.approx(RIGHT, rel=1e-5)

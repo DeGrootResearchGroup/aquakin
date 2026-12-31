@@ -279,3 +279,27 @@ def test_data_mean_square_of_a_weighted_loss_is_in_units_of_sigma():
     right = (1.0 + 4.0 + 9.0 + 1.0 + 0.25) / 5.0
     assert _data_mean_square("wmse", obs, sigmas) == pytest.approx(right, rel=1e-15)
     assert _data_mean_square("nll", obs, sigmas) is None
+
+
+@pytest.mark.parametrize("unit", [1e-9, 1.0, 3e8])
+def test_the_first_step_leaves_a_parameter_most_of_its_size(unit):
+    """A whole one would try a parameter that has to fall at zero, where a period, say,
+    cannot be solved. The logarithm beside it is stepped as it is."""
+    tried = []
+    evaluate = _saturating([2.7, 0.1])
+
+    def value_and_grad(x):
+        x = np.asarray(x) / [unit, 1.0]
+        tried.append(x)
+        value, gradient = evaluate(x)
+        return value, gradient / [unit, 1.0]
+
+    cfg = SimpleNamespace(
+        optimizer="lbfgsb", max_iter=50, tol=1e-6, n_starts=1, jitter=0.5, jitter_schedule=None, seed=4,
+        compiled_cache=None,
+    )
+    bundle = _ObjectiveBundle(value_and_grad, None, None, False, untransformed=np.array([True, False]))
+    out = _run_multistart(cfg, bundle, np.array([3.05 * unit, 0.1]), (None, None, None, (None, None), False))
+    first = next(x for x in tried if x[0] != 3.05)
+    assert first[0] == pytest.approx(0.7 * 3.05, rel=1e-9)
+    assert out.x[0] / unit == pytest.approx(2.7, rel=1e-4)
