@@ -42,6 +42,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, NamedTuple
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -50,6 +51,7 @@ from aquakin.core.kernels import at_least, safe_pow
 from aquakin.core.ph_solver import (
     _conditional_constants,
     _log10_gamma,
+    _sqrt_ionic_strength,
     debye_huckel_A,
     equilibrium_constants,
 )
@@ -185,7 +187,7 @@ def activity_per_total(h, K, I, A, model: str) -> Callable:
     K_c, h_c = K, h
     if use_activity:
         I = jnp.maximum(I, 0.0)
-        sqrt_I = jnp.sqrt(I)
+        sqrt_I = _sqrt_ionic_strength(I)
         K_c, g1 = _conditional_constants(K, I, A, model)
         h_c = h / g1  # proton concentration
 
@@ -368,7 +370,11 @@ def _pairing_solver(pairing: PlannedPairing, ic_ions, I_offset, model: str, solv
 
     def pair(C, h, K, T_kelvin, I, A):
         totals = jnp.stack([at_least(C[idx], 0.0) / mm for _, idx, mm in comps])
-        totals = jnp.maximum(totals, TOTAL_FLOOR)
+        # The floor keeps each total's own derivative: the first of an ion pairs, and
+        # so changes what the others leave free, though none is there yet.
+        totals = jnp.where(
+            totals < TOTAL_FLOOR, TOTAL_FLOOR + (totals - jax.lax.stop_gradient(totals)), totals
+        )
         K_pair = jnp.power(10.0, log_K) * jnp.exp(dH * van_t_hoff_factor(T_kelvin))
         z0 = jnp.log(totals)
         if solve_I:

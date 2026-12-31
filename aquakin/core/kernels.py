@@ -35,7 +35,7 @@ from jax.typing import ArrayLike
 
 from aquakin.core.tracing import is_traced
 
-__all__ = ["at_least", "safe_log", "safe_pow", "safe_sqrt"]
+__all__ = ["at_least", "larger_amount", "safe_log", "safe_pow", "safe_sqrt", "smaller_amount"]
 
 
 def at_least(x: ArrayLike, bound: ArrayLike) -> jnp.ndarray:
@@ -61,6 +61,48 @@ def at_least(x: ArrayLike, bound: ArrayLike) -> jnp.ndarray:
         ``x`` where it is not below ``bound`` (NaN stays NaN), else ``bound``.
     """
     return jnp.where(jnp.asarray(x) < bound, bound, x)
+
+
+def larger_amount(a: ArrayLike, b: ArrayLike) -> jnp.ndarray:
+    """``max(a, b)`` of two amounts that cannot fall below 0, right where both are 0.
+
+    From there either can only rise, and alone it is then the larger, so the
+    derivative by each is its own in full. ``jnp.maximum`` gives half of each.
+
+    Parameters
+    ----------
+    a, b : jax.typing.ArrayLike
+        Two amounts that depend on different quantities, of any shape: where one
+        quantity moved both, its derivative would be counted twice.
+
+    Returns
+    -------
+    jnp.ndarray
+        The larger of the two.
+    """
+    a, b = jnp.asarray(a), jnp.asarray(b)
+    return jnp.where((a == 0.0) & (b == 0.0), a + b, jnp.maximum(a, b))
+
+
+def smaller_amount(a: ArrayLike, b: ArrayLike) -> jnp.ndarray:
+    """``min(a, b)`` of two amounts that cannot fall below 0, right where both are 0.
+
+    More of one does nothing while the other is 0, so the derivative by each is 0.
+    ``jnp.minimum`` gives half of each.
+
+    Parameters
+    ----------
+    a, b : jax.typing.ArrayLike
+        Two amounts that depend on different quantities, of any shape.
+
+    Returns
+    -------
+    jnp.ndarray
+        The smaller of the two.
+    """
+    a, b = jnp.asarray(a), jnp.asarray(b)
+    smaller = jnp.minimum(a, b)
+    return jnp.where((a == 0.0) & (b == 0.0), lax.stop_gradient(smaller), smaller)
 
 
 def safe_log(x):

@@ -12,7 +12,7 @@ import jax.numpy as jnp
 
 from aquakin.core.context import CompileContext, resolve_param_key
 from aquakin.core.hints import did_you_mean
-from aquakin.core.kernels import safe_log, safe_pow, safe_sqrt
+from aquakin.core.kernels import larger_amount, safe_log, safe_pow, safe_sqrt, smaller_amount
 from aquakin.core.temperature import LN10, to_kelvin
 
 RateCallable = Callable[
@@ -691,6 +691,79 @@ class MaxNode(RateFunction):
     @staticmethod
     def op(o):
         return jnp.maximum(o[0], o[1])
+
+
+@dataclass(frozen=True)
+class LargerAmountNode(MaxNode):
+    """
+    ``max`` of concentrations and zeros, with its derivative from above where both
+    arguments are 0 (:func:`~aquakin.core.kernels.larger_amount`).
+
+    Not written in a rate expression: the compiler puts it in place of a
+    :class:`MaxNode` whose arguments are such amounts (:func:`compare_amounts`).
+    """
+
+    KIND = "larger_amount"
+
+    @staticmethod
+    def op(o):
+        return larger_amount(o[0], o[1])
+
+
+@dataclass(frozen=True)
+class SmallerAmountNode(MinNode):
+    """
+    ``min`` of concentrations and zeros, with its derivative from above where both
+    arguments are 0 (:func:`~aquakin.core.kernels.smaller_amount`).
+
+    Put in place of a :class:`MinNode` as :class:`LargerAmountNode` is of a
+    :class:`MaxNode`.
+    """
+
+    KIND = "smaller_amount"
+
+    @staticmethod
+    def op(o):
+        return smaller_amount(o[0], o[1])
+
+
+def _is_amount(node: ASTNode) -> bool:
+    """Whether ``node`` is a concentration, a literal 0, or the larger or smaller
+    of such: never below 0, and at 0 able only to rise."""
+    if isinstance(node, ConstantNode):
+        return node.value == 0.0
+    return isinstance(node, (SpeciesNode, LargerAmountNode, SmallerAmountNode))
+
+
+def compare_amounts(node: ASTNode) -> ASTNode:
+    """``node`` with each ``max`` or ``min`` of amounts one that knows it.
+
+    ``max([X], 0)`` and ``min([A], [B])`` have one right derivative where both
+    arguments are 0, because a concentration can only rise from there. In a general
+    ``max(x, y)`` the side depends on what ``x`` and ``y`` are, which this does not
+    decide: it keeps :class:`MaxNode`, whose derivative at a tie is the mean of the
+    two sides.
+
+    Parameters
+    ----------
+    node : ASTNode
+        A rate expression.
+
+    Returns
+    -------
+    ASTNode
+        The same tree with a :class:`LargerAmountNode` or
+        :class:`SmallerAmountNode` wherever both arguments are concentrations,
+        zeros or such nodes, and share no species; ``node`` itself when it has none.
+    """
+    node = node.map_children(compare_amounts)
+    if type(node) not in (MaxNode, MinNode):
+        return node
+    assert isinstance(node, (MaxNode, MinNode))
+    a, b = node.a, node.b
+    if not (_is_amount(a) and _is_amount(b)) or a.species() & b.species():
+        return node
+    return LargerAmountNode(a, b) if isinstance(node, MaxNode) else SmallerAmountNode(a, b)
 
 
 @dataclass(frozen=True)

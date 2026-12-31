@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -81,7 +82,12 @@ def limiter_factor(model: CompiledModel, r, stoich, C) -> jnp.ndarray:
     if model.positivity_excluded:
         depletion = depletion.at[jnp.asarray(model.positivity_excluded)].set(1.0)
     consumed = jnp.where(r[:, None] >= 0.0, stoich < 0.0, stoich > 0.0)
-    return jnp.min(jnp.where(consumed, depletion[None, :], 1.0), axis=1)
+    left = jnp.where(consumed, depletion[None, :], 1.0)
+    factor = jnp.min(left, axis=1)
+    # With two reactants gone, more of either one does not start the process: the
+    # derivative by each is 0, where the minimum's gives each a share of the slope.
+    several_gone = jnp.sum(left == 0.0, axis=1) > 1
+    return jnp.where(several_gone, jax.lax.stop_gradient(factor), factor)
 
 
 def limited_rates(model: CompiledModel, r, stoich, C) -> jnp.ndarray:

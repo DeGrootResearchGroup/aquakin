@@ -95,7 +95,7 @@ is authored. The contract below is what the nodes must keep.
   | `sqrt` | `safe_sqrt` (`core/kernels.py`) | 0, derivative 0 |
   | `**` | `safe_pow` (`core/kernels.py`) | exactly what plain `**` gave; derivative 0 |
   | `log` | `safe_log` (`core/kernels.py`) | `-inf` (the gradient only is guarded) |
-  | `exp`, `max`, `min` | none | (smooth or subdifferentiable everywhere) |
+  | `exp`, `max`, `min` | none; `larger_amount`, `smaller_amount` for concentrations and zeros | (smooth or subdifferentiable; at 0, the slope from above) |
 
 - **Every guard is a double-where**: guard the argument as well as the result,
   because a single `where` still back-propagates a NaN through the masked
@@ -116,7 +116,7 @@ is authored. The contract below is what the nodes must keep.
   `jnp`; a clock starts every solve at `t = 0`, where their derivative is
   infinite, and the failure is quiet (the forward solve is right, the gradient
   breaks). `_safe_ratio` stays in `nodes.py` because only the rate language has
-  the Monod family and `safe_div`. Clip a concentration with `at_least(C, 0.0)` there: `jnp.maximum(C, 0)` halves its derivative at 0 (#2076).
+  the Monod family and `safe_div`. Clip a concentration with `at_least(C, 0.0)` there, and take the smaller of two pools with `smaller_amount`: `jnp.maximum(C, 0)` and `jnp.minimum` halve the derivative at 0 (#2076, #2188).
 - **A node's `op` is the one implementation**, shared by the scalar closure and
   the vectorized kernel, so the two paths are bit-identical by construction. Do
   not write a second evaluation of a node anywhere.

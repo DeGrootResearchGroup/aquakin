@@ -216,6 +216,18 @@ def _log10_gamma(z2, sqrt_I, I, A, model: str):
     return -A * z2 * base
 
 
+def _sqrt_ionic_strength(I):
+    """``sqrt(I)``, whose derivative is 0 rather than infinite at ``I == 0``.
+
+    ``I`` is 0 where a block with no background electrolyte has none of its ions.
+    Every use of an activity coefficient there multiplies the concentration of an ion
+    that is 0, so its infinite slope contributes nothing, but ``0 * inf`` would turn
+    the whole Jacobian NaN. A NaN ``I`` stays NaN.
+    """
+    none = I == 0.0
+    return jnp.where(none, 0.0, jnp.sqrt(jnp.where(none, 1.0, I)))
+
+
 def _conditional_constants(K, I, A, model: str):
     """Activity-corrected (conditional, concentration-basis) dissociation constants.
 
@@ -232,7 +244,7 @@ def _conditional_constants(K, I, A, model: str):
     # At the physical root ``I`` is orders of magnitude below ``_I_MAX``, so this is
     # identity there and does not change the converged result (see ``_I_MAX``).
     I = jnp.clip(I, 0.0, _I_MAX)
-    sqrt_I = jnp.sqrt(I)
+    sqrt_I = _sqrt_ionic_strength(I)
     g1 = jnp.power(10.0, _log10_gamma(1.0, sqrt_I, I, A, model))  # |z| = 1
     g2 = jnp.power(10.0, _log10_gamma(4.0, sqrt_I, I, A, model))  # |z| = 2
     g3 = jnp.power(10.0, _log10_gamma(9.0, sqrt_I, I, A, model))  # |z| = 3

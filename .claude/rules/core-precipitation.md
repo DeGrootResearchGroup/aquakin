@@ -50,10 +50,10 @@ fraction only when every `gamma` is 1. AD-clean, so `jax.grad` flows through it.
 **Ion pairs (`ion_pairs:`, `core/ion_pairs.py`).** Every ion is read through
 `_ion_activity`, which multiplies its total by the species' unpaired share
 (`Aqueous.unpaired`, 1 without pairing), so minerals and `activities:` see one
-pairing. Constants live only in `ION_PAIRS`, each with its source; add a pair
-there, never in a model file. `solve_unpaired` must stay NaN on non-convergence
-and take its gradient from the IFT step, as the equilibrium solver does; the
-self-contained ionic strength is an unknown of the same Newton solve. Not
+pairing. Constants live only in `ION_PAIRS`, each with its source, never in a model
+file. A paired total's floor keeps its derivative. `solve_unpaired` must stay NaN on
+non-convergence and take its gradient from the IFT step, as the equilibrium solver
+does; the self-contained ionic strength is an unknown of the same Newton solve. Not
 wired into `mode: equilibrium` or `speciation:` (refused at load).
 
 ### `precipitation:` block (`core/precipitation.py`, schema in `schema/model_spec.py`)
