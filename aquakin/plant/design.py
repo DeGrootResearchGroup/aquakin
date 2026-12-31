@@ -437,7 +437,7 @@ def activated_sludge_effluent(plant, effluent: str, wastage: str | None = None) 
         one, which no single endpoint separates: name the effluent port.
     """
     if wastage is None:
-        wastage = getattr(plant, "named_streams", {}).get("wastage")
+        wastage = plant.named_streams.get("wastage")
     reactors = set(plant.activated_sludge_reactors(require_volume=False))
     past = _past_clarifier(plant, reactors, wastage)
     with contextlib.suppress(ValueError):
