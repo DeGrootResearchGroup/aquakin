@@ -186,11 +186,11 @@ within 0.01% of the published values.
 Over a few days the stored solids can decide which way the OCI goes. This is BSM2's
 over seven dry days:
 
-| Parameters | Start | 0.6.0 | Now |
+| Parameters | Start | 0.6.0 | 0.7.0 |
 |---|---|---|---|
 | `bsm2_parameters(asm1, adm1)` | `bsm2_warm_start` | 9007 | 10033 |
 | | its own steady state | 9090 | 9653 |
-| None given: `asm1`'s general ones | `bsm2_warm_start` | 9127 | 7522 |
+| None given: `asm1`'s general ones, until [the version after 0.7.0](#from-0-7-0) | `bsm2_warm_start` | 9127 | 7522 |
 | | its own steady state | 9257 | 9724 |
 
 The index now counts the sludge a plant builds up or loses, so a short run from an
@@ -218,10 +218,10 @@ goes from 5241.9 to 5242.0, and methane from 1090.1 to 1090.4 kg/d. The methane 
 the digester's headspace is now 1.6531 kg COD/m³, where the benchmark publishes
 1.6535 and 0.6.0 gave 1.6635.
 
-Those figures are with `params=bsm2_parameters(asm1, adm1)`. A BSM2 solved or scored
-without it runs on `asm1`'s general parameters, as in 0.6.0, and is not the benchmark:
-eight of them differ, such as `muA`, 0.8 per day for 0.5. Only `build_bsm1()` and
-`build_bsm1_closed_loop()` now have their benchmark's parameters by default.
+Those figures are with `params=bsm2_parameters(asm1, adm1)`. In 0.7.0, as in 0.6.0, a
+BSM2 solved or scored without it runs on `asm1`'s general parameters and is not the
+benchmark. The versions after it run the benchmark's by default
+([From 0.7.0](#from-0-7-0)).
 
 An `IFASUnit` or `MBBRUnit` built without `biofilm_initial` starts its film at a
 biofilm's density, about eleven times what an `asm1` film held before. One tank
@@ -398,6 +398,45 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   further off: 16% low at 55 °C. The effluent moves little: with BSM2's digester at
   55 °C, its alkalinity goes from 4.71 to 4.75 mol/m³. A digester at 35 °C, as BSM2's,
   gives the same results.
+- **A BSM2 from `build_bsm2()` that you solve without `params`.** It runs the
+  benchmark's ASM1 parameters, as `build_bsm1()` does, and no longer `asm1`'s general
+  ones. Eight differ, such as `muA`, the nitrifiers' growth rate: 0.5 per day, not 0.8.
+  A run that you gave `params=bsm2_parameters(asm1, adm1)` is the same as before, and
+  so are the `bsm2` project template and the flowsheets saved from it.
+
+  | Without `params` | 0.7.0 | Now |
+  |---|---|---|
+  | Constant influent, steady state: ammonia in the last tank, g N/m³ | 0.105 | 0.158 |
+  | the same: nitrate in the last tank, g N/m³ | 7.17 | 9.20 |
+  | Seven dry days from `bsm2_warm_start`: OCI | 7522 | 10033 |
+  | the same: EQI, kg/d | 5008 | 5242 |
+
+  For the earlier numbers, pass the models' own defaults to the solve; an evaluation of
+  that solution then uses them too:
+
+  ```python
+  import jax.numpy as jnp
+  from aquakin.plant.bsm import bsm2_asm1_model, build_bsm2
+
+  asm1, adm1 = bsm2_asm1_model(), aquakin.load_model("adm1")
+  bsm2 = build_bsm2(asm1, adm1)
+  general = jnp.concatenate([asm1.default_parameters(), adm1.default_parameters()])
+  # bsm2.solve(..., params=general)
+  ```
+
+  <!-- invisible-code-block: python
+  at = bsm2.parameter_index("asm1.muA")
+  assert (float(general[at]), float(bsm2.default_parameters()[at])) == (0.8, 0.5)
+  -->
+
+  Do the same if you gave `build_bsm2` an ASM1 model with values of your own, from its
+  file or a published parameter set: the benchmark's replace them. If you built it on
+  the plain `load_model("asm1")` and its feed has a temperature, a solve warns that the
+  benchmark's constants are read at 20 °C, not the 15 °C they hold at. Use
+  `aquakin.load_model("asm1", parameter_set="bsm")` for the plant and its influent.
+
+  A flowsheet you saved from `build_bsm2` with 0.7.0 keeps the general parameters. For
+  the benchmark's, build and save it again, or start from the `bsm2` template.
 
   If you set the interface's `T_op` to the digester's temperature, as 0.7.0's notes
   advised, your results stay as they are. You can take it out: the alkalinity then

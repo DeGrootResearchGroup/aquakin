@@ -1,7 +1,7 @@
 """The check that a plant does not run rate constants at the wrong temperature.
 
 A builder may give a plant rate constants of its own that hold at one
-temperature (BSM1's ASM1 set, at 15 °C) on a model that reads them as values at
+temperature (the ASM1 set of BSM1 and BSM2, at 15 °C) on a model that reads them as values at
 another (plain ``asm1``, at 20 °C). While the tanks run at the temperature the
 model reads them at, no correction acts and the constants apply as given. At any
 other temperature the model corrects them from the wrong one.
@@ -49,7 +49,7 @@ def misread_benchmark_constants(
     """The benchmark's ASM1 constants in ``values`` that ``model`` reads at
     another temperature than they hold at.
 
-    ``values`` are a plant's own defaults for ``model``, as the BSM1 builder sets
+    ``values`` are a plant's own defaults for ``model``, as a BSM builder sets
     them and a flowsheet file saved from it lists them. They are the benchmark's
     when they name its whole set; one that was given another value since is left
     out, its temperature being unknown, and so is one the model itself has the
@@ -94,6 +94,15 @@ def _temperature_source(plant, tanks: dict[str, float], read_at: set[float]) -> 
 
 def _degrees(kelvin: Iterable[float]) -> str:
     return " and ".join(f"{T - ZERO_CELSIUS:g}" for T in sorted(set(kelvin)))
+
+
+def _own_defaults(plant) -> str:
+    """The ``params=`` that runs ``plant``'s models on their own defaults, as code."""
+    models = plant._ordered_models()
+    if len(models) == 1:
+        return "params=model.default_parameters()"
+    each = ", ".join(f"{model.name}.default_parameters()" for model in models)
+    return f"params=jnp.concatenate([{each}]) (each model by its name here)"
 
 
 def misread_constants(plant, params) -> str | None:
@@ -146,7 +155,7 @@ def misread_constants(plant, params) -> str | None:
                 f"the set that records their temperature, as in "
                 f'aquakin.load_model("asm1", parameter_set="bsm"), and make the plant and the '
                 f"influent from it. To run the constants of the model you loaded in place of the "
-                f"benchmark's, pass params=model.default_parameters() to the solve."
+                f"benchmark's, pass {_own_defaults(plant)} to the solve."
             )
     return None
 

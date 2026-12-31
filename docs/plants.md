@@ -80,14 +80,16 @@ over time) from a solution. An endpoint is a named stream such as
 
 `build_bsm2()` assembles the full BSM2 plant: primary clarifier, the activated
 sludge line, thickener, an ADM1 digester with the ASM1↔ADM1 interfaces,
-dewatering, and the reject-water recycle. Three things differ from BSM1:
+dewatering, and the reject-water recycle. Three things to know:
 
 - BSM2 runs ASM1 with its temperature corrections referenced to 15 °C. Use
   `bsm2_asm1_model()` for the plant and its influent; `build_bsm2()` uses it by
-  default, while passing the plain `load_model("asm1")` runs the 20 °C reference.
-- The benchmark parameter set is `bsm2_parameters(asm1, adm1)`; pass it to every solve
-  and evaluation. Without it, BSM2 runs on `asm1`'s general parameters, of which eight
-  differ, and the result is not a benchmark result. Nothing warns you.
+  default. Plain `load_model("asm1")` reads its constants as 20 °C values, and a solve
+  warns of that if the feed has a temperature.
+- Like BSM1, it runs the benchmark's own parameters by default, the values of
+  `bsm2_parameters(asm1, adm1)`. For the models' own defaults, pass a solve
+  `params=jnp.concatenate([asm1.default_parameters(), adm1.default_parameters()])`; the
+  result is then not a benchmark result.
 - Warm-start with `bsm2_warm_start(plant)`: the digester's retention time of
   about 19 days makes a cold start slow and stiff.
 
@@ -96,21 +98,19 @@ This block takes several minutes:
 % skip: next "a BSM2 solve that takes several minutes; its API is checked by the BSM2 tests"
 
 ```python
-from aquakin.plant.bsm import (bsm2_asm1_model, bsm2_constant_influent, bsm2_parameters,
-                               bsm2_warm_start, build_bsm2, evaluate_bsm2)
+from aquakin.plant.bsm import (bsm2_asm1_model, bsm2_constant_influent, bsm2_warm_start,
+                               build_bsm2, evaluate_bsm2)
 
 asm1_bsm2 = bsm2_asm1_model()
 adm1 = aquakin.load_model("adm1")
-bsm2_params = bsm2_parameters(asm1_bsm2, adm1)
 
 def run_bsm2(do_control):
     plant = build_bsm2(asm1_bsm2, adm1, do_control=do_control)
     plant.add_influent("feed", bsm2_constant_influent(asm1_bsm2))
     sol = plant.solve(t_span=(0.0, 30.0), t_eval=jnp.linspace(0.0, 30.0, 31),
-                      params=bsm2_params, y0=bsm2_warm_start(plant),
-                      rtol=1e-5, atol=1e-3,
+                      y0=bsm2_warm_start(plant), rtol=1e-5, atol=1e-3,
                       integrator=aquakin.IntegratorConfig(max_steps=500_000))
-    return plant, sol, evaluate_bsm2(plant, sol, bsm2_params)
+    return plant, sol, evaluate_bsm2(plant, sol)
 
 bsm2, bsm2_sol, bsm2_eval = run_bsm2(do_control=False)
 print(bsm2_eval)

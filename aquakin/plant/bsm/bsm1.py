@@ -56,10 +56,14 @@ from aquakin.plant.bsm.bsm1_instruments import (
     benchmark_sensor,
     check_sensor_options,
 )
-from aquakin.plant.bsm.bsm2 import BSM2_ASM1_PARAMETERS
+from aquakin.plant.bsm.bsm2 import (
+    BSM2_ASM1_PARAMETERS,
+    benchmark_defaults,
+    names_benchmark_set,
+    set_benchmark_defaults,
+)
 from aquakin.plant.control import PIController
 from aquakin.plant.cstr import Aeration, CSTRUnit
-from aquakin.plant.misread_constants import misread_benchmark_constants
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter
 from aquakin.plant.plant import Plant
 from aquakin.plant.units import unit_model
@@ -512,25 +516,7 @@ def bsm1_parameters(plant: Plant) -> jnp.ndarray:
             f"bsm1_parameters needs an ASM1-named model in the BSM1 tanks; model "
             f"'{model.name}' lacks {', '.join(repr(m) for m in missing)}."
         )
-    return plant.parameter_values(_benchmark_defaults(model))
-
-
-def _names_benchmark_set(model: CompiledModel) -> bool:
-    """Whether ``model`` names every parameter of the benchmark's ASM1 set, so
-    BSM1 runs that set on it."""
-    return all(name in model.parameters for name in BSM2_ASM1_PARAMETERS)
-
-
-def _benchmark_defaults(model: CompiledModel) -> dict[str, float]:
-    """The BSM1 ASM1 set as plant parameter overrides, ``"<model>.<param>"`` ->
-    value; empty for a model that does not name every parameter of the set, or
-    whose own defaults are the set (loaded with ``parameter_set="bsm"``)."""
-    if not _names_benchmark_set(model):
-        return {}
-    own = model.default_parameters()
-    if all(float(own[model.param_index[n]]) == v for n, v in BSM2_ASM1_PARAMETERS.items()):
-        return {}  # loaded with the set: its defaults are these
-    return {f"{model.name}.{name}": value for name, value in BSM2_ASM1_PARAMETERS.items()}
+    return plant.parameter_values(benchmark_defaults(model))
 
 
 @dataclass(frozen=True)
@@ -659,7 +645,7 @@ def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
     if conditions is None:
         # The benchmark's constants apply as given at the temperature the model
         # reads them at, so the tanks run there (as in build_bsm2).
-        conditions = reactor_conditions(model, at_reference=_names_benchmark_set(model) or None)
+        conditions = reactor_conditions(model, at_reference=names_benchmark_set(model) or None)
 
     settling, tss = _bsm1_solids(model, settling_species, tss_species)
     unknown_tanks = set(aeration or {}) - {f"tank{i + 1}" for i in range(5)}
@@ -739,7 +725,5 @@ def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
     )
 
     _wire_bsm1(plant, model, Qr, Q_avg)
-    plant._parameter_defaults = _benchmark_defaults(model)
-    if plant._parameter_defaults:
-        plant._misread_defaults = misread_benchmark_constants(model, BSM2_ASM1_PARAMETERS)
+    set_benchmark_defaults(plant, model)
     return plant

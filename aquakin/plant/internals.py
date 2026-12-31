@@ -89,12 +89,13 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # slice of the run's parameter vector.
     "plant/aeration_history.py": frozenset({"_coerce_params", "_params_for_unit"}),
     "plant/biogas.py": frozenset({"_build_parameter_layout", "_params_for_unit"}),
-    # The BSM1 builder sets the benchmark's ASM1 set as the plant's defaults.
-    "plant/bsm/bsm1.py": frozenset({"_misread_defaults", "_parameter_defaults"}),
+    # The BSM builders set the benchmark's ASM1 set as the plant's defaults.
+    "plant/bsm/bsm2.py": frozenset({"_misread_defaults", "_parameter_defaults"}),
     # The check that those defaults are read at the temperature they hold at.
     "plant/misread_constants.py": frozenset(
         {
             "_misread_defaults",
+            "_ordered_models",
             "_params_for_unit",
         }
     ),
