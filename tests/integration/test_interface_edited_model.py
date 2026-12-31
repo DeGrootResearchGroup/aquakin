@@ -512,12 +512,18 @@ INSTRUMENTS = {
 }  # fmt: skip
 
 
-def _metered(model, instrument, meter_model=None):
-    """A tank of ``model`` with an instrument on its outlet."""
+def _tank_and_meter(model, meter_model, instrument):
+    """A fed tank of ``model`` and an instrument, not connected yet."""
     plant = Plant("metered", time_unit="d")
     plant.add_unit(CSTRUnit("tank", model, 100.0, ["in"], conditions={"T": 293.15}))
-    plant.add_unit(INSTRUMENTS[instrument](meter_model or model))
+    plant.add_unit(INSTRUMENTS[instrument](meter_model))
     plant.add_influent("feed", model.influent(SLUDGE, Q=170.0, T=293.15), to="tank.in")
+    return plant
+
+
+def _metered(model, instrument, meter_model=None):
+    """A tank of ``model`` with an instrument on its outlet."""
+    plant = _tank_and_meter(model, meter_model or model, instrument)
     plant.connect("tank", "meter.measured")
     return plant
 
@@ -636,3 +642,55 @@ def test_the_feed_s_load_is_counted_with_the_copy_s_inert_fraction(tmp_path, asm
     )  # fmt: skip
     by_hand = 170.0 * 0.65 * (50.0 + 300.0 + 0.6 * 2200.0) / 1000.0
     assert metrics.influent_bod_load == pytest.approx(by_hand, rel=1e-9)
+
+
+@pytest.mark.parametrize("instrument", INSTRUMENTS)
+@pytest.mark.parametrize("link", ["the tank's model", "the instrument's model"])
+def test_an_instrument_connected_with_a_model_of_its_own_keeps_it(
+    tmp_path, asm1, instrument, link
+):
+    """A link given to ``connect`` joins two models chosen apart, whichever of
+    them it names: the instrument's parameter moves its reading, before and after
+    the tank gets a copy."""
+    probe = _copy(tmp_path, "asm1", "probe", values={"i_XB": 0.1})
+    plant = _tank_and_meter(asm1, probe, instrument)
+    link_model = asm1 if link == "the tank's model" else probe
+    plant.connect("tank", "meter.measured", translator=translators.IdentityTranslator(link_model))
+    for tank_model in (asm1, _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED})):
+        plant.units["tank"].model = tank_model
+        assert float(_reading(plant)) == pytest.approx(_tkn(0.1), rel=1e-12)
+        params = plant.parameter_values({"probe.i_XB": 0.12})
+        assert float(_reading(plant, params)) == pytest.approx(_tkn(0.12), rel=1e-9)
+
+
+@pytest.mark.parametrize("instrument", INSTRUMENTS)
+def test_an_instrument_given_another_model_after_it_was_connected_keeps_it(
+    tmp_path, asm1, instrument
+):
+    plant = _metered(asm1, instrument)
+    plant.units["meter"].model = _copy(tmp_path, "asm1", "probe", values={"i_XB": 0.1})
+    assert float(_reading(plant)) == pytest.approx(_tkn(0.1), rel=1e-12)
+
+
+def test_an_instrument_on_two_plants_reads_each_tank_s_model(tmp_path, asm1):
+    """One controller object in a plant that was edited and in one that was not;
+    the compiled plant (a copy) reads as its plant does."""
+    edited, plain = (_tank_and_meter(asm1, asm1, "control law") for _ in range(2))
+    plain.units["meter"] = edited.units["meter"]
+    for plant in (edited, plain):
+        plant.connect("tank", "meter.measured")
+    edited.units["tank"].model = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED})
+    for _ in range(2):
+        assert float(_reading(edited)) == pytest.approx(_tkn(EDITED), rel=1e-12)
+        assert float(_reading(plain)) == pytest.approx(_tkn(SHIPPED), rel=1e-12)
+    tank = edited.units["tank"].model.concentrations(SLUDGE, base="zero")
+    y0 = edited.initial_state(overrides={"tank": tank})
+    compiled = edited.compile().signals_at(0.0, y0)["tkn"]
+    assert float(compiled) == pytest.approx(_tkn(EDITED), rel=1e-12)
+
+
+def test_a_reloaded_plant_s_instrument_follows_a_later_edit(tmp_path, asm1):
+    plant = Plant.from_spec(_metered(asm1, "control law").to_spec())
+    assert float(_reading(plant)) == pytest.approx(_tkn(SHIPPED), rel=1e-12)
+    plant.units["tank"].model = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED})
+    assert float(_reading(plant)) == pytest.approx(_tkn(EDITED), rel=1e-12)

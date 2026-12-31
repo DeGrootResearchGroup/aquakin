@@ -257,11 +257,11 @@ def unit_as_run(plant: Plant, name: str, params_full) -> tuple:
     """Unit ``name`` and its parameter vector, as its ``rhs`` and signals are
     evaluated.
 
-    A sensor or a controller holds the model it was made with. Where the stream
-    it senses reaches it as it is, with no translator, the unit it senses says
-    which model that stream is in now: a changed copy assigned to a tank is what
-    the instrument in it measures by, at the run's values of that copy's
-    parameters. As :func:`~aquakin.plant.translators.feed_model` reads a feed.
+    A sensor or a controller holds the model it was made with. One connected to a
+    unit of that same model measures by the model the unit runs now: a changed
+    copy assigned to a tank is what the instrument in it reads with, at the run's
+    values of that copy's parameters. One that was given another model, when it
+    was connected or since, keeps it.
 
     Parameters
     ----------
@@ -284,7 +284,9 @@ def unit_as_run(plant: Plant, name: str, params_full) -> tuple:
     if not isinstance(unit, SensedModelReader) or unit.model is None:
         return unit, params
     for conn in plant._inputs_by_unit.get(name, ()):
-        if conn.from_unit is None or not passes_on_as_is(conn.translator):
+        if conn.from_unit is None or not conn.one_model or not passes_on_as_is(conn.translator):
+            continue
+        if conn.translator.target_model is not unit.model:  # it was given a model since
             continue
         sensed, _ = end_models(plant, conn)
         if sensed is None or sensed is unit.model or sensed.species != unit.model.species:

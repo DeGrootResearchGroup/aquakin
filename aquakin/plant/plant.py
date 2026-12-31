@@ -639,6 +639,7 @@ class Plant:
                 to_port=dst_port,
                 translator=translator,
                 initial_value=initial_value,
+                one_model=self._unit_model(src_unit) is self._unit_model(dst_unit),
             )
         )
         self._structure_changed()

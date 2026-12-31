@@ -65,7 +65,11 @@ class Connection:
     """A directed stream connection between two units (or from an influent
     source). ``from_unit=None`` indicates the source is an external
     influent named by ``from_port``; otherwise ``from_port`` is one of
-    ``from_unit.output_ports``."""
+    ``from_unit.output_ports``.
+
+    ``one_model`` records whether its two units held the same model when
+    :meth:`Plant.connect <aquakin.plant.plant.Plant.connect>` made it, so that a
+    copy assigned to one of them later is told from two models chosen apart."""
 
     from_unit: str | None
     from_port: str
@@ -73,6 +77,7 @@ class Connection:
     to_port: str
     translator: StateTranslator
     initial_value: Stream | None = None  # used to seed recycle edges on the first pass
+    one_model: bool = False
 
 
 @dataclass(frozen=True)

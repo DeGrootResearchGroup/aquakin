@@ -188,7 +188,7 @@ a `SignalCheckedUnit`. **A unit whose PI loop the plant wires is a `ControlLoopS
 second materializer to `materialize_control_loops`. **Read a sensed stream only through `producer_inputs`
 (`units.sensed_concentration`)**, never `states[sensor]`: right only for the species a `SensedUnit` declares (`test_sensed_inputs.py`). A `StateSensor` (`Sensor`) publishes from its own state and reads
 the swept stream in its `rhs`, so it senses any stream; a loop whose `sensor=` names one reads its signal.
-Evaluate a unit's `rhs` and signals through `unit_as_run`: a `SensedModelReader` reads in the sensed unit's model.
+Evaluate a unit's `rhs` and signals through `unit_as_run`: a `SensedModelReader` reads in the sensed unit's model if connected with it.
 
 **Operating settings are plant parameters `"<unit>.<setting>"`** (`FlowParameterized.parameter_settings`,
 or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in every path and report
