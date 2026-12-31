@@ -20,9 +20,11 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.tracing import is_traced
+from aquakin.integrate._config import DifferentiationConfig, stable_adjoint_step_budget
 from aquakin.integrate.batch import BatchReactor
 from aquakin.integrate.biofilm import BiofilmSolution
 from aquakin.integrate.calibration.multistart import _is_solve_failure
+from aquakin.integrate.discrete_adjoint import has_esdirk_tableau
 from aquakin.integrate.dispersed_flow import AxialFlowSolution, DispersedFlowReactor, TanksInSeries
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
@@ -68,15 +70,32 @@ def absent_organisms(model: CompiledModel, C0) -> list[str]:
     return [name for name, gone in zip(biomasses, absent, strict=True) if gone]
 
 
+def _settings_the_stable_adjoint_refuses(reactor: BatchReactor) -> list[str]:
+    """The settings of ``reactor``'s integrator that would make a fit by the stable
+    adjoint fail, or stop short, where one through the solve does not."""
+    budget = DifferentiationConfig().adjoint_max_steps
+    refused = []
+    if reactor.dtmax is not None:
+        refused.append("dtmax")
+    if not has_esdirk_tableau(reactor.solver):
+        refused.append(f"solver={type(reactor.solver).__name__}()")
+    if stable_adjoint_step_budget(reactor.max_steps, budget) < reactor.max_steps:
+        refused.append(f"max_steps above {budget:,}")
+    return refused
+
+
 def default_gradient(reactor, absent: list[str]) -> str:
     """The reverse backend of a fit whose caller left ``diff`` at its default.
 
-    ``"stable_adjoint"`` for a batch reactor with an ``absent`` organism, unless a
-    ``dtmax`` caps its steps, which the stable solve does not take. ``"jax_adjoint"``
-    otherwise. A class that solves in its own way is not taken for a batch.
+    ``"stable_adjoint"`` for a batch reactor with an ``absent`` organism, unless its
+    integrator has a setting the stable solve does not take
+    (:func:`_settings_the_stable_adjoint_refuses`). ``"jax_adjoint"`` otherwise. A class
+    that solves in its own way is not taken for a batch.
     """
     a_batch = isinstance(reactor, BatchReactor) and type(reactor).solve is BatchReactor.solve
-    return "stable_adjoint" if absent and a_batch and reactor.dtmax is None else "jax_adjoint"
+    if absent and a_batch and not _settings_the_stable_adjoint_refuses(reactor):
+        return "stable_adjoint"
+    return "jax_adjoint"
 
 
 def _slowest_washout(reactor) -> float:
@@ -163,9 +182,11 @@ def warn_if_absent_grows(reactor, problem: _CalibrationProblem, absent: list[str
 def _remedy(reactor) -> str:
     """What to change so that the fit's gradient is right."""
     if isinstance(reactor, BatchReactor):
+        refused = _settings_the_stable_adjoint_refuses(reactor)
+        settings = f", and {' and '.join(refused)} in the reactor's IntegratorConfig"
         return (
-            "Leave out diff, and dtmax in the reactor's IntegratorConfig: calibrate then "
-            "uses the stable adjoint, which is right here."
+            f"Leave out diff{settings if refused else ''}: calibrate then uses the stable "
+            "adjoint, which is right here."
         )
     return (
         "Set the rate constant it grows by to 0 in initial_params: with none there it "

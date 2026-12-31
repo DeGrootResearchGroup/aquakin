@@ -323,9 +323,9 @@ def calibrate(
     diff : DifferentiationConfig, optional
         How the data-term gradient / residual Jacobian is formed. Left out, it is
         ``mode="reverse", method="through_solve"``, but for a
-        :class:`~aquakin.BatchReactor` without ``dtmax`` whose ``C0`` has an organism
-        of the model's ``populations:`` at exactly 0: that fit takes
-        ``method="stable"``, because round-off makes the other gradient finite and
+        :class:`~aquakin.BatchReactor` whose ``C0`` has an organism of the model's
+        ``populations:`` at exactly 0: that fit takes ``method="stable"``, unless the
+        reactor has a ``dtmax``, a ``solver`` or a ``max_steps`` it cannot take, because round-off makes the other gradient finite and
         wrong there. Any other fit through the solve from such a ``C0``, in reverse or
         forward mode, warns if the organism could grow enough for it to matter. A
         ``diff`` you pass is used as it is.

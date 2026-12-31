@@ -6,8 +6,10 @@ as 6.5e7 for -1.0: round-off of the derivative by the nitrifiers' seed. A fit th
 returned its start, 0.806 or 0.434 for 0.62, with a standard deviation near 1e-7.
 """
 
+import re
 import warnings
 
+import diffrax
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -234,9 +236,62 @@ def test_a_solve_that_fails_is_left_to_the_fit(asm1):
         absent.warn_if_absent_grows(reactor, problem, ["XB_A"])
 
 
-def test_a_capped_batch_warns_to_drop_the_cap(asm1, batch):
-    _, C0, ammonia = batch
-    capped = aquakin.BatchReactor(asm1, asm1.default_conditions(), settings=aquakin.SolverSettings(
-        integrator=aquakin.IntegratorConfig(dtmax=0.5)))
-    with pytest.warns(UserWarning, match="'XB_A' at exactly 0.*Leave out diff, and dtmax"):
-        absent.warn_if_absent_grows(capped, _problem(capped, C0, T_END), ["XB_A"])
+@pytest.mark.parametrize("setting, named", [
+    ({"dtmax": 0.5}, "dtmax"),
+    ({"solver": diffrax.Tsit5()}, r"solver=Tsit5\(\)"),
+    ({"solver": diffrax.ImplicitEuler()}, r"solver=ImplicitEuler\(\)"),
+    ({"max_steps": 200_000}, "max_steps above 100,000"),
+], ids=["dtmax", "explicit solver", "implicit Euler", "max_steps"])
+def test_a_batch_with_a_setting_it_cannot_take_keeps_its_route_and_warns(asm1, batch, setting, named):
+    """The stable solve would refuse the first three and stop short with the last. The
+    warning names the setting; ``test_a_default_fit_...`` is the fit without any."""
+    _, C0, _ = batch
+    reactor = aquakin.BatchReactor(asm1, asm1.default_conditions(), settings=aquakin.SolverSettings(
+        integrator=aquakin.IntegratorConfig(**setting)))
+    assert absent.default_gradient(reactor, ["XB_A"]) == "jax_adjoint"
+    advice = f"Leave out diff, and {named} in the reactor's IntegratorConfig: calibrate"
+    assert re.match(advice, absent._remedy(reactor))
+    if "dtmax" in setting:
+        with pytest.warns(UserWarning, match="'XB_A' at exactly 0.*Leave out diff, and dtmax"):
+            absent.warn_if_absent_grows(reactor, _problem(reactor, C0, T_END), ["XB_A"])
+
+
+@pytest.mark.parametrize("solver", [diffrax.Tsit5(), diffrax.ImplicitEuler()],
+                         ids=["explicit", "implicit Euler"])
+def test_a_short_fit_with_such_a_solver_still_works(asm1, solver):
+    """Five days without nitrifiers, too short for them to grow, so there is nothing to
+    warn of; the switch raised an ``AttributeError`` here."""
+    integrator = aquakin.IntegratorConfig(solver=solver)
+    reactor = aquakin.BatchReactor(asm1, asm1.default_conditions(),
+                                   settings=aquakin.SolverSettings(integrator=integrator))
+    C0, t_obs = _start(asm1), jnp.linspace(0.5, 5.0, 10)
+    ammonia = reactor.solve(C0, (0.0, 5.0), t_eval=t_obs).C[:, asm1.species_index["SNH"]]
+    params = asm1.default_parameters().at[asm1.param_index["bH"]].set(0.7)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="C0 has")
+        fit = aquakin.calibrate(reactor, C0, ammonia, t_obs, ["bH"], observed_species=["SNH"],
+                                initial_params=params, priors=None, laplace=False)
+    assert fit.converged
+    assert fit.params_named["bH"] == pytest.approx(BH, rel=2e-3)  # its steps make the loss rough
+
+
+@pytest.mark.parametrize("options", [{"order": 5}, {"solver": diffrax.Kvaerno4()},
+                                     {"reuse_jacobian": True}, {"persistent_newton": True}],
+                         ids=["order 5", "Kvaerno4", "reuse_jacobian", "persistent_newton"])
+def test_every_other_integrator_takes_the_stable_adjoint(asm1, options):
+    """The capability is the solver's, not a list of names, so each of these is checked by
+    the gradient the stable adjoint gives with it."""
+    from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve, has_esdirk_tableau
+
+    reactor = aquakin.BatchReactor(asm1, asm1.default_conditions(), settings=aquakin.SolverSettings(
+        integrator=aquakin.IntegratorConfig(**options)))
+    assert absent.default_gradient(reactor, ["XB_A"]) == "stable_adjoint"
+    assert has_esdirk_tableau(reactor.solver)
+    k = 0.4
+
+    def end(p):
+        return esdirk_adjoint_solve(lambda t, y, q: -q * y, jnp.array([1.0]), p, (0.0, 2.0),
+                                    order=reactor.order, solver=reactor.solver)[0]
+
+    slope = float(jax.grad(end)(jnp.array([k]))[0])
+    assert slope == pytest.approx(-2.0 * np.exp(-2.0 * k), rel=1e-5)

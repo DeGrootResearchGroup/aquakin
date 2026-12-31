@@ -616,6 +616,17 @@ def implicit_euler_adjoint_solve(
 # above. (Sandu 2006; FATODE, Zhang & Sandu 2014.)
 
 
+def has_esdirk_tableau(solver) -> bool:
+    """Whether :func:`esdirk_adjoint_solve` can take ``solver`` (``None``: its default).
+
+    Its backward pass reads the solver's one Butcher tableau with a diagonal
+    (:func:`_esdirk_tableau`) and its forward pass gives the solver a root finder: what
+    diffrax calls a diagonally implicit Runge--Kutta method. An explicit solver has no
+    diagonal, ``ImplicitEuler`` no tableau and a split (IMEX) one two of them.
+    """
+    return solver is None or isinstance(solver, diffrax.AbstractDIRK)
+
+
 def _esdirk_tableau(solver):
     """Extract (A, b, gamma_diag, n_stages) as JAX/numpy arrays from a diffrax
     ESDIRK solver's Butcher tableau (the full lower-triangular A with diagonal)."""
