@@ -143,7 +143,9 @@ aquakin/
 │   │   │                            #   Reactor & ConditionedReactor Protocols (the latter adds
 │   │   │                            #   `conditions`; sensitivity, calibrate and
 │   │   │                            #   profile_likelihood require it. CFDReactor has
-│   │   │                            #   step() not solve() -> not a Reactor); ReactorSolution
+│   │   │                            #   step() not solve() -> not a Reactor); EditableReactor
+│   │   │                            #   (settings of its own that can be assigned after it is
+│   │   │                            #   built, which a kept design is keyed on); ReactorSolution
 │   │   │                            #   (what solve() returns: a `C` array);
 │   │   │                            #   ScaleCheckedConditions (a reactor's `conditions`, checked
 │   │   │                            #   for a temperature on the wrong scale on every route in)
