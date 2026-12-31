@@ -162,7 +162,7 @@ def test_a_clip_written_in_a_rate_law_has_the_slope_from_above_at_zero(clipping_
 
 
 @pytest.mark.parametrize("law", [
-    "max([A] - [B], 0)", "max(k * [A], 0)", "max([A] / [B], 0)", "max([A] + {T}, 0)",
+    "max([A] - [B], 0)", "max(k * [A], 0)", "max([A] / [B], 0)", "max([A] / ([B] + 1), 0)", "max([A] + {T}, 0)",
     "max([A], [B])", "max([A], 1)", "max(-1 * [A], 0)", "min([A], 0)",
 ])
 def test_other_comparisons_are_left_as_written(law):
