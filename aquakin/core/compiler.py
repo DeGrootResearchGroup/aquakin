@@ -31,6 +31,7 @@ from aquakin.core.nodes import (
     ParamNode,
     RateCallable,
     SpeciesNode,
+    amounts_above_zero,
     arrhenius_on_celsius,
     swapped_ph_limits,
 )
@@ -628,6 +629,7 @@ def _compile_reaction(
             )
     if celsius_T:
         ast = arrhenius_on_celsius(ast)
+    ast = amounts_above_zero(ast)
     swapped = swapped_ph_limits(ast)
     if swapped:
         ll, ul = swapped[0]

@@ -426,9 +426,9 @@ For rate laws the domain vocabulary above does not cover.
   must carry the matching half-order units.
 - `min(a, b, ...)` — elementwise minimum; the ceiling counterpart of `max`. A
   two-sided clip is `min(hi, max(lo, x))`.
-- `max(a, b, ...)` — elementwise maximum. Use it for a one-sided clip, e.g.
-  `max(0, P_gas - P_atm)` so an overpressure-driven flux only ever stops,
-  never reverses.
+- `max(a, b, ...)` — elementwise maximum, as in `max(0, P_gas - P_atm)` for a one-way flux.
+  At a tie its derivative and `min`'s are the two sides' mean, but `max(x, 0)` has `x`'s own
+  if `x` only adds and multiplies concentrations and positive numbers, or divides by one.
 
 `log` and `sqrt` are guarded so their **gradient** stays finite where the
 underlying function's is not — at a fully depleted species, which is where a
