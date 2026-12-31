@@ -95,7 +95,7 @@ is authored. The contract below is what the nodes must keep.
   | `sqrt` | `safe_sqrt` (`core/kernels.py`) | 0, derivative 0 |
   | `**` | `safe_pow` (`core/kernels.py`) | exactly what plain `**` gave; derivative 0 |
   | `log` | `safe_log` (`core/kernels.py`) | `-inf` (the gradient only is guarded) |
-  | `exp`, `max`, `min` | none | (smooth or subdifferentiable everywhere) |
+  | `exp`, `max`, `min` | none, but `max(x, 0)` of an amount (`MaxWithZeroNode`) | (smooth or subdifferentiable; there, `x`'s slope at 0) |
 
 - **Every guard is a double-where**: guard the argument as well as the result,
   because a single `where` still back-propagates a NaN through the masked
