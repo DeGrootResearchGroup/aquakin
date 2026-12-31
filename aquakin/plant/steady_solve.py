@@ -29,10 +29,16 @@ import jax.numpy as jnp
 from aquakin.core.tolerance import default_atol
 from aquakin.core.tracing import is_traced, outside_trace
 from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly_solve_errors
-from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
+from aquakin.integrate._solver import (
+    StepBudgetError,
+    check_solve_result,
+    saved_steps,
+    solve_status,
+)
+from aquakin.integrate.day_tolerance import PerDay, rate_on_clock
 from aquakin.integrate.seam import _run_diffeqsolve
 from aquakin.integrate.steady import root_growth_rate, steady_scale_floor
-from aquakin.plant.biogas import per_day_factor
+from aquakin.plant.clock_defaults import Days, time_on_clock
 from aquakin.plant.concrete import is_concrete
 from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import check_start_finite
@@ -41,7 +47,8 @@ from aquakin.plant.results import (
     SteadyStateResult,
 )
 from aquakin.plant.state_checks import check_returned_state, check_solve_start
-from aquakin.plant.washed_out import CHECK_RUN_DAYS, warn_washed_out
+from aquakin.plant.washed_out import warn_washed_out
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 #: How far past ``ss_rtol`` a single state's scaled residual may sit before a
 #: ``criterion="norm"`` convergence is reported as misleading (see
@@ -55,21 +62,33 @@ NORM_RESIDUAL_WARN_FACTOR = 100.0
 #: ``factormax`` the forward fallback (:func:`_steady_forward_frozen`) uses too.
 _DEFAULT_INTEGRATOR = IntegratorConfig()
 
+#: How long a forward run to a steady state may take to settle, on any clock: the default
+#: ``max_time`` of :func:`run_to_steady_state`, of the forward fallback of
+#: :func:`steady_state` and of its check for a lost organism.
+FORWARD_RUN_TIME = Days(1000)
+
+#: The scaled residual at which a state counts as steady, on any clock: the default ``tol`` of
+#: :func:`steady_state`, :func:`run_to_steady_state` and the forward fallback.
+STEADY_TOL = PerDay(1e-6)
+
+#: The default ``ss_rtol`` and ``ss_atol`` of the ``criterion="norm"`` test, on any clock.
+STEADY_NORM_TOL = PerDay(1e-3)
+
 
 def run_to_steady_state(
     self,
     params: jnp.ndarray | None = None,
     y0: jnp.ndarray | None = None,
     *,
-    max_time: float = 1000.0,
-    ss_rtol: float = 1e-3,
-    ss_atol: float = 1e-3,
+    max_time: float = FORWARD_RUN_TIME,
+    ss_rtol: float = STEADY_NORM_TOL,
+    ss_atol: float = STEADY_NORM_TOL,
     rtol: float = 1e-6,
     atol: float | jnp.ndarray | None = None,
     atol_factor: float = 1e-6,
     max_steps: int = 500_000,
     criterion: str = "scaled_residual",
-    tol: float = 1e-6,
+    tol: float = STEADY_TOL,
     scale_floor: float | jnp.ndarray | None = None,
 ) -> SteadyStateResult:
     """Integrate forward until the plant settles to steady state.
@@ -128,10 +147,15 @@ def run_to_steady_state(
         Initial state / warm start (defaults to :meth:`initial_state`). A
         healthy warm start reaches steady state far faster than a cold start.
     max_time : float
-        Safety cap on integration time (plant units, typically days).
+        Safety cap on integration time, in the plant's own time unit
+        (``Plant(time_unit=...)``): 48 is two days on an hour clock. The default is
+        1000 days on every clock. A plant on a faster clock that uses ``max_steps``
+        before that, such as a contactor whose feed keeps cycling, is run to 1000
+        of its time units instead, with a warning, and is not converged.
     ss_rtol, ss_atol : float
-        Tolerances of the ``criterion="norm"`` test on ``||dstate/dt||``.
-        Ignored for ``"scaled_residual"``.
+        Tolerances of the ``criterion="norm"`` test on ``||dstate/dt||``, per the
+        plant's time unit; the defaults are 1e-3 per day on every clock. Ignored for
+        ``"scaled_residual"``.
     rtol : float
         Relative tolerance of the underlying integrator.
     atol : float or jnp.ndarray, optional
@@ -144,9 +168,9 @@ def run_to_steady_state(
     criterion : {"scaled_residual", "norm"}
         Stopping test (see above). Default ``"scaled_residual"``.
     tol : float
-        Tolerance on the scaled residual for ``criterion="scaled_residual"``
-        (the :meth:`steady_state` default, ``1e-6``). Ignored for
-        ``"norm"``.
+        Tolerance on the scaled residual for ``criterion="scaled_residual"``,
+        as in :meth:`steady_state`: per the plant's time unit, 1e-6 per day on every
+        clock by default. Ignored for ``"norm"``.
     scale_floor : float or array, optional
         Floor on ``|y|`` in the scaled residual, as in :meth:`steady_state`.
         Default ``None`` uses the per-state floor :meth:`steady_state`
@@ -166,6 +190,14 @@ def run_to_steady_state(
     ------
     ValueError
         If ``criterion`` is not ``"norm"`` or ``"scaled_residual"``.
+    StepBudgetError
+        If the run uses ``max_steps`` before a ``max_time`` you pass, or before 1000 of
+        the plant's time units with the default.
+
+    Warns
+    -----
+    RuntimeWarning
+        Where the default limit was not reached within ``max_steps`` (see ``max_time``).
 
     Examples
     --------
@@ -182,6 +214,7 @@ def run_to_steady_state(
     """
     self._build_state_layout()
     y0 = self.initial_state() if y0 is None else jnp.asarray(y0)
+    tol, ss_rtol, ss_atol = (rate_on_clock(r, self.time_unit) for r in (tol, ss_rtol, ss_atol))
     if atol is None:
         atol = self._default_atol(y0, atol_factor=atol_factor)
     event, floor = self._steady_forward_event(
@@ -192,15 +225,19 @@ def run_to_steady_state(
         tol=tol,
         scale_floor=scale_floor,
     )
-    sol = self.solve(
-        t_span=(0.0, float(max_time)),
-        params=params,
-        y0=y0,
-        rtol=rtol,
-        atol=atol,
-        event=event,
-        integrator=IntegratorConfig(max_steps=max_steps),
-    )
+
+    def run(limit):
+        return self.solve(
+            t_span=(0.0, limit),
+            params=params,
+            y0=y0,
+            rtol=rtol,
+            atol=atol,
+            event=event,
+            integrator=IntegratorConfig(max_steps=max_steps),
+        )
+
+    sol, max_time = _run_within_steps(run, max_time, self.time_unit, max_steps)
     t_final = float(sol.t[-1])
     state = sol.state[-1]
     result = self._steady_forward_result(
@@ -216,6 +253,37 @@ def run_to_steady_state(
     )
     check_returned_state(self, state, sol.params, t_final, 2, minerals=False)
     return result
+
+
+def _run_within_steps(run, max_time, time_unit, max_steps):
+    """``run(limit)`` to ``max_time`` on the clock ``time_unit``, and the limit it ran to.
+
+    The default limit is 1000 days on every clock, which on a fast clock can be far longer
+    than the plant's own time scale: a contactor of ten minutes whose feed keeps cycling never
+    settles, and spends its steps within days. It has not settled, which is an answer and not a
+    failure, so the run is made again to the same number of time units (1000 s for 1000 days),
+    for a state to return, with a warning. The error stands where the limit is the caller's,
+    where the clock is days, and where the steps do not last that far either.
+    """
+    limit = float(time_on_clock(max_time, time_unit))
+    short = float(max_time)
+    try:
+        return run(limit), limit
+    except StepBudgetError:
+        if not isinstance(max_time, Days) or short >= limit:
+            raise
+    result = run(short)
+    warnings.warn(
+        f"The forward run to a steady state used its max_steps={max_steps} steps before the "
+        f"default limit of {short:g} days, without settling. The plant may never settle, as "
+        "where its feed keeps changing, or it may settle after many short steps. The state "
+        f"returned is not a steady one (converged=False): it is that at {short:g} {time_unit}. "
+        "To run to a time of your own, pass max_time=, in the plant's time unit.",
+        RuntimeWarning,
+        stacklevel=2,
+        skip_file_prefixes=USER_CALL_SKIP,
+    )
+    return result, short
 
 
 def _concrete_diagnostics(res) -> tuple[bool, int, float] | None:
@@ -716,7 +784,7 @@ def _run_past_unstable(self, rhs, theta, y0, growth, kwargs) -> SteadyStateResul
     ``growth`` (at most ``max_time``) without a stopping test, holding traces to their
     own size, since long steps would lose them; then on to its steady state.
     """
-    max_time = float(kwargs.get("max_time", 1000.0))
+    max_time = float(time_on_clock(kwargs.get("max_time", FORWARD_RUN_TIME), self.time_unit))
     atol = default_atol(y0, atol_factor=1e-3, floor_frac=float(jnp.finfo(y0.dtype).eps))
     # A scaled residual is never negative, so this run does not stop early.
     # The time is rounded up to a power of 2: a run is compiled for its length.
@@ -735,15 +803,15 @@ def _steady_forward_frozen(
     theta,
     y0,
     *,
-    max_time: float = 1000.0,
-    ss_rtol: float = 1e-3,
-    ss_atol: float = 1e-3,
+    max_time: float = FORWARD_RUN_TIME,
+    ss_rtol: float = STEADY_NORM_TOL,
+    ss_atol: float = STEADY_NORM_TOL,
     rtol: float = 1e-6,
     atol: float | jnp.ndarray | None = None,
     atol_factor: float = 1e-6,
     max_steps: int = 500_000,
     criterion: str = "scaled_residual",
-    tol: float = 1e-6,
+    tol: float = STEADY_TOL,
     scale_floor: float | jnp.ndarray | None = None,
 ) -> SteadyStateResult:
     """Forward-integration steady state of the frozen-influent ``rhs``.
@@ -781,19 +849,20 @@ def _steady_forward_frozen(
         If ``criterion`` is not ``"norm"`` or ``"scaled_residual"``.
     """
     y0 = jnp.asarray(y0)
+    tol, ss_rtol, ss_atol = (rate_on_clock(r, self.time_unit) for r in (tol, ss_rtol, ss_atol))
     if atol is None:
         atol = self._default_atol(y0, atol_factor=atol_factor)
     test = dict(criterion=criterion, ss_rtol=ss_rtol, ss_atol=ss_atol, tol=tol)
     _, floor = self._steady_forward_event(y0, scale_floor=scale_floor, **test)
 
-    def run(y0_, theta_, atol_, floor_):
+    def integrate(limit, y0_, theta_, atol_, floor_):
         event, _ = self._steady_forward_event(y0_, scale_floor=floor_, **test)
         # The shared forward-solve wrapper builds the implicit solver and step
         # controller, configured as plant.solve's default integrator.
         sol = _run_diffeqsolve(
             lambda _t, y, th: rhs(y, th),
             t0=0.0,
-            t1=float(max_time),
+            t1=limit,
             y0=y0_,
             args=theta_,
             saveat=diffrax.SaveAt(t1=True),
@@ -806,17 +875,21 @@ def _steady_forward_frozen(
         )
         return saved_steps(sol), solve_status(sol)
 
-    # Compiled once per plant and settings, where the right-hand side is one that
-    # can be told apart by its influent time.
-    if isinstance(rhs, _FrozenRhs):
-        numbers = (float(x) for x in (max_time, rtol, ss_rtol, ss_atol, tol))
-        key = ("forward", rhs, criterion, int(max_steps), *numbers)
-        run = self._solve_cache.built("steady_jit", key, partial(jax.jit, run))
-    with friendly_solve_errors(what="plant steady-state fallback"):
-        steps, status = run(y0, theta, jnp.asarray(atol), jnp.asarray(floor))
-        ts, ys = check_solve_result(
-            status, steps, max_steps=max_steps, what="plant steady-state fallback"
-        )
+    def run(limit):
+        solve = partial(integrate, limit)
+        # Compiled once per plant and settings, where the right-hand side is one that
+        # can be told apart by its influent time.
+        if isinstance(rhs, _FrozenRhs):
+            numbers = (float(x) for x in (limit, rtol, ss_rtol, ss_atol, tol))
+            key = ("forward", rhs, criterion, int(max_steps), *numbers)
+            solve = self._solve_cache.built("steady_jit", key, partial(jax.jit, solve))
+        with friendly_solve_errors(what="plant steady-state fallback"):
+            steps, status = solve(y0, theta, jnp.asarray(atol), jnp.asarray(floor))
+            return check_solve_result(
+                status, steps, max_steps=max_steps, what="plant steady-state fallback"
+            )
+
+    (ts, ys), max_time = _run_within_steps(run, max_time, self.time_unit, max_steps)
     t_final = float(ts[-1])
     state = ys[-1]
     return self._steady_forward_result(
@@ -976,7 +1049,7 @@ def steady_state(
     dt_max: float = 1e10,
     growth_cap: float = 10.0,
     max_iter: int = 400,
-    tol: float = 1e-6,
+    tol: float = STEADY_TOL,
     scale_floor: float | None = None,
     nonneg: bool = True,
     design: dict | None = None,
@@ -1029,7 +1102,11 @@ def steady_state(
     max_iter : int
         PTC iteration cap.
     tol : float
-        Convergence tolerance on the scaled residual.
+        Convergence tolerance on the scaled residual, the largest rate at which a
+        state still changes relative to its size, per the plant's time unit
+        (``Plant(time_unit=...)``). The default is 1e-6 per day on every clock, which
+        is 1.2e-11 per second. A number passed is on the plant's clock: ``1e-6`` on
+        a clock in seconds lets a state still move by 9 % of itself per day.
     scale_floor : float or array, optional
         Floor on ``|y|`` where a rate or a step's error is taken relative to a
         state's size (so near-zero states do not distort the step length or the
@@ -1091,7 +1168,8 @@ def steady_state(
         given and the direct solve did not converge.
     fallback_kwargs : dict, optional
         Extra keyword arguments for the forward fallback (those of
-        :meth:`run_to_steady_state`). A ``criterion``, ``tol`` or
+        :meth:`run_to_steady_state`): ``max_time`` is in the plant's own time unit,
+        1000 days on every clock by default. A ``criterion``, ``tol`` or
         ``scale_floor`` given here replaces the default taken from this call;
         ``converged`` is then judged against the ``tol`` given here.
     continuation_from : tuple, optional
@@ -1115,7 +1193,7 @@ def steady_state(
         not follow the plant's path in time, so it can find a true steady state
         without them that the plant does not reach. Where one is lost, the plant is
         run forward from ``y0`` as ``fallback`` does it (with ``fallback_kwargs``;
-        for at most 1000 d unless they set ``max_time``),
+        for at most 1000 days unless they set ``max_time``),
         and a :class:`~aquakin.plant.washed_out.WashedOutWarning` is given if the
         organism survives there or the run cannot tell. ``state`` is not changed.
         The run takes seconds to minutes and is repeated on each call; without a
@@ -1158,6 +1236,7 @@ def steady_state(
 
     self = self._solution_plant()  # the plant as it stands, compiled
     params, y0, t = _steady_start(self, params, y0, influent_time, design)
+    tol = rate_on_clock(tol, self.time_unit)
     warn_if_outside_records(self.influents, float(influent_time), None, self.time_unit)
 
     # Per-state scaling of rates and errors (see ``_steady_scale_floor``).
@@ -1209,8 +1288,7 @@ def steady_state(
             )
         check_returned_state(self, result.state, params, influent_time, 3, design=design)
         if check_washout:
-            run_time = {"max_time": CHECK_RUN_DAYS * per_day_factor(self)}
-            args = (rhs, params, y0, design, tol, scale_floor, run_time | (fallback_kwargs or {}))
+            args = (rhs, params, y0, design, tol, scale_floor, fallback_kwargs)
             warn_washed_out(self, y0, result, lambda: _forward_fallback(self, *args))
         return result
 

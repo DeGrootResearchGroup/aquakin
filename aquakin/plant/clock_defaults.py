@@ -23,6 +23,9 @@ it filled again, while a number the user gave stays. The unit reads the clock of
 the plant that used it last, for its defaults as for its model's rates, and each
 plant puts its units back on its own clock before it reads them
 (:func:`fill_plant`, :func:`tell_clock`).
+
+A function's time argument whose default is stated in days has a :class:`Days` as its
+default, which the function reads through :func:`time_on_clock`.
 """
 
 from __future__ import annotations
@@ -48,6 +51,20 @@ class FilledDefault(float):
     """
 
     __slots__ = ()
+
+
+class Days(float):
+    """The default of a function's time argument, in days whatever the plant's clock.
+
+    Written as ``Days(1000)`` in the signature, so that ``help`` states the default with
+    its unit. A number a caller passes is a plain number, on the plant's clock;
+    :func:`time_on_clock` tells the two apart.
+    """
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return f"Days({float(self):g})"
 
 
 def _unset(value) -> bool:
@@ -103,6 +120,11 @@ def on_clock(value: float, time_power: int, time_unit: str | None) -> float:
     if units_per_day == 1.0:
         return value
     return value * units_per_day**time_power
+
+
+def time_on_clock(time: float, time_unit: str | None) -> float:
+    """``time`` on ``time_unit``: converted if it is a :class:`Days` default, else as given."""
+    return on_clock(float(time), 1, time_unit) if isinstance(time, Days) else time
 
 
 def _per_day_fields(obj) -> list[dataclasses.Field]:
