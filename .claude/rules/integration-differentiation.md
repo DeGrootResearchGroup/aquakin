@@ -117,12 +117,12 @@ whose controller bounds `S`, with the primal uncapped.
   steady-state IFT uses: do not add a second one. A unit's operating settings
   (a kLa, a pump flow, a dose, a setpoint) are plant parameters
   (`FlowParameterized`, `plant.md`) and reach the sensitivity through `wrt`.
-- **Two correctors, one builder:** `CORRECTORS` in `plant/sensitivity_settings.py`, both
-  built by `_build_sensitivity_solve`. `"staggered"` (default) is forward-only and
-  needs concrete `params` / `y0` (a tracer raises `TypeError` naming
-  `corrector="simultaneous"`). Keep `"simultaneous"` (the diffrax augmented solve,
-  `order=3`): it is the differentiable one and the independent check of the
-  staggered result.
+- **Two correctors, one builder:** `CORRECTORS` in `plant/sensitivity_settings.py`, both built by
+  `_build_sensitivity_solve`. `"staggered"` (default) is forward-only and needs concrete `params` / `y0` (a tracer
+  raises `TypeError` naming `corrector="simultaneous"`). Keep `"simultaneous"` (the diffrax augmented solve,
+  `order=3`): it is the differentiable one and the independent check of the staggered result.
+- **A unit's phase switches are jumps of its right-hand side** (`with_jumps` over `switches_in`), or a quiet phase
+  hides the decant after it (#2074). Pass `rounding=`: a `CycleEventSource` rounds its times.
 
 #### The staggered corrector and the lean loop
 

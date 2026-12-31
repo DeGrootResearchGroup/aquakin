@@ -145,7 +145,7 @@ a finite state is also a `StepCollapseError`, through the same check and message
 
 **An implicit solve's linear solver is `ExactZeros(...)`** (`integrate/exact_zeros.py`): a bare pivoted LU leaves round-off for an absent organism, which then grows (#2070). **A backward one is `solve_transposed`**: the organism's cotangent is huge, and pivoting leaves its round-off in the others' (#2159). **An input interpolated between samples is a `SampledCallable`** (`interpolated_conditions`, the plant's
 `sampled_rhs`: influent records and `SampledInputUnit`s), and so is a right-hand side fed by an expression of time with `step()` switches (the plant's `sampled_rhs`, the axial reactors' `_Inlet.landing_on_switches`, both from `TimeExpression.switch_times`): every driver ends a step on each of `sample_times(rhs)`, or a quiet solve steps over a
-short feature with a zero error estimate. A solver above its cubic-Hermite dense output (`order=5`) also
+short feature with a zero error estimate. `with_jumps` marks a function with jumps found elsewhere (an SBR's phases). A solver above its cubic-Hermite dense output (`order=5`) also
 lands on its save times (`landing_save_times`), or a saved value misses `rtol` by 10-500x.
 
 **A running integral of the state is a quadrature (`integrate/quadrature.py`, `_run_diffeqsolve`'s rhs), never an
