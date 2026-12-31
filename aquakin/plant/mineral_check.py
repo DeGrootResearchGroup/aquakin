@@ -74,15 +74,13 @@ def check_plant_minerals(plant, what: str, t, states, params, design: dict | Non
         return
 
     def probe():
-        key = ("absent_minerals", design is not None)
-        compiled = None if design is not None else plant._solve_cache.get("jit", key)
-        if compiled is None:
-            compiled = growth_probe(
+        def build():
+            return growth_probe(
                 lambda t, y, args: plant._rhs(t, y, args[0], design=args[1]), entries
             )
-            if design is None:
-                plant._solve_cache.put("jit", key, compiled)
-        return compiled
+
+        key = ("absent_minerals", False) if design is None else None
+        return plant._solve_cache.built("jit", key, build)
 
     found = absent_minerals(entries, np.asarray(t), jnp.asarray(states), (params, design), probe)
     warn_absent_minerals(what, found, plant.time_unit)
