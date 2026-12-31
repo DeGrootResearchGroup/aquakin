@@ -852,9 +852,11 @@ class ConstantFlowGainUnit(Protocol):
     With ``recycle_tol=None`` nothing corrects a stale recycle flow map, so the
     recycle resolver keeps one for a solve only when every unit between the
     recycle edges declares this. Declare it in the class that defines
-    ``flow_outputs``: a subclass that writes its own rule does not inherit it. A
-    setpoint that moves during a solve is declared separately
-    (:class:`ScheduledSetpointUnit`).
+    ``flow_outputs``: a subclass that writes its own rule does not inherit it. One
+    that changes the rule through a method ``flow_outputs`` calls (a clarifier's
+    ``_split_flows``, a splitter's ``_ratios``) does, so it must set
+    ``constant_flow_gain = False`` if its gain can move. A setpoint that moves
+    during a solve is declared separately (:class:`ScheduledSetpointUnit`).
     """
 
     constant_flow_gain: bool

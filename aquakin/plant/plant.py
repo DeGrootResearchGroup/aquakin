@@ -202,7 +202,11 @@ class Plant:
         BSM) at ~neutral cost (~3 iterations from the affine seed). Set
         ``recycle_tol=None`` to fall back to the fixed ``recycle_passes`` path. A
         recycle map is then reused through a solve only where the wiring proves it
-        constant, and computed at every evaluation otherwise. See
+        constant, and computed at every evaluation otherwise. ``None`` is not
+        exact where a recycle itself takes a unit past a switch in its flow (a
+        :class:`ThresholdSplitter` below its limit on the feed alone, above it
+        with the recycle): the flows are then linearized on the wrong side, and
+        nothing warns of it after the start. See
         :meth:`_adaptive_recycle_refine`.
     recycle_max_passes : int, optional
         Cap on the adaptive ``recycle_tol`` iteration (default 100), the
