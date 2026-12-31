@@ -215,3 +215,18 @@ def test_a_value_the_flowsheet_replaces_is_shown_and_an_edit_of_it_takes_effect(
     row.get_by_role("button", name="Drop it").click()
     expect(row.locator(".ak-own-value")).to_have_count(0)
     expect(notes).to_have_count(18)
+
+
+def test_the_models_own_value_is_used_in_place_of_the_sets(page):
+    """The field holds asm1's muH (6) and the project's set gives 4: a button
+    beside the set's value takes the 6, and dropping it goes back (#2229)."""
+    page.get_by_role("tab", name="Model").click()
+    row = page.locator(".ak-parameter").filter(has=page.get_by_text("muH", exact=True))
+    expect(row.locator(".ak-set-value")).to_contain_text("The parameter set gives 4 [bsm, at 15")
+    use = row.get_by_role("button", name="Use the model's value")
+    use.click()
+    expect(row.locator(".ak-own-value")).to_contain_text("The plant uses 6.0, the flowsheet's own")
+    expect(use).to_have_count(0)
+    row.get_by_role("button", name="Drop it").click()
+    expect(row.locator(".ak-own-value")).to_have_count(0)
+    expect(use).to_be_visible()

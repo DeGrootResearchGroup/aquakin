@@ -200,6 +200,36 @@ def test_the_flowsheets_own_value_is_shown_and_dropped_one_at_a_time(bsm1):
     assert ed.state.model_own_values["muA"] == "0.5"
 
 
+def test_the_models_own_value_can_be_used_in_place_of_the_sets(tmp_path):
+    """The field holds asm1's muH, 6, and the plant runs the set's, 4: with nothing
+    to type, a button makes 6 the flowsheet's own (#2229)."""
+    path = tmp_path / "flowsheet.yaml"
+    path.write_bytes((PROJECTS / "bsm1" / "flowsheet.yaml").read_bytes())
+    server = get_server(name=f"aquakin-ui-sets-{next(_names)}", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=path)
+    ed.use_file_value("muH")  # no model open: no edit
+    ed.open_model("asm1")
+    before = copy.deepcopy(ed.doc.to_spec())
+    ed.use_file_value("no_such")  # not one the set gives: no edit
+    assert ed.doc.to_spec() == before and ed._history == []
+
+    ed.use_file_value("muH")
+    assert _ref(ed)["parameters"] == {"muH": 6.0}
+    assert ed.state.model_own_values == {"muH": "6.0"}
+    assert ed.state.model_set_replaced == ["muH"]
+    ed.use_file_value("muA")
+    assert _ref(ed)["parameters"] == {"muH": 6.0, "muA": 0.8}
+    ed.undo()
+    ed.save()
+    plant = aquakin.Plant.from_spec(path)
+    values, index = plant.default_parameters(), plant._plant_param_index()
+    assert float(values[index["asm1.muH"]]) == 6.0
+    assert float(values[index["asm1.muA"]]) == 0.5  # still the set's
+
+    ed.undo()
+    assert ed.doc.to_spec() == before
+
+
 def test_the_matrix_takes_the_flowsheets_own_values(bsm1):
     """A flowsheet's own yield sets the coefficients made from it, on top of a
     set's too; dropped, the model's (or the set's) is used again (#1972)."""

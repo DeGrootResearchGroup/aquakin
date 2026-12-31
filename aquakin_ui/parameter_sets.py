@@ -163,6 +163,21 @@ def use_model_value(self: Editor, name: str) -> None:
     self.publish()
 
 
+def use_file_value(self: Editor, name: str) -> None:
+    """Make the value the model's file gives parameter ``name`` the flowsheet's
+    own, so it is used in place of the chosen set's, as one edit of the
+    flowsheet. The field holds that value already, so typing it edits nothing."""
+    document = self._model.document
+    if document is None or name not in self.state.model_set_values:
+        return
+    value = next(
+        p["value"] for p in document["parameters"] if (p["reaction"], p["name"]) == (None, name)
+    )
+    self._remember()
+    self.doc.set_model_parameter(document["name"], name, float(value))
+    self.publish()
+
+
 def use_set_values(self: Editor) -> None:
     """Take the flowsheet's own values off the parameters the chosen set gives,
     so the set's are used, as one edit of the flowsheet."""
@@ -241,12 +256,25 @@ def parameter_set_choice(self: Editor) -> None:
 def value_in_force(self: Editor) -> None:
     """Under a parameter's fields: the value the chosen set gives it, and the
     flowsheet's own value, which the plant runs with in place of both."""
-    html.Div(
-        "The parameter set gives {{ model_set_values[p.name] }}",
-        v_if="!p.new && !p.reaction && model_set_values[p.name]",
-        classes="text-caption text-medium-emphasis ak-set-value",
-    )
     key = "(p.reaction ? p.reaction + '.' : '') + p.name"
+    with html.Div(
+        v_if="!p.new && !p.reaction && model_set_values[p.name]",
+        classes="text-caption ak-set-value",
+    ):
+        html.Span(
+            "The parameter set gives {{ model_set_values[p.name] }}",
+            classes="text-medium-emphasis",
+        )
+        v3.VBtn(
+            "Use the model's value",
+            v_if=f"!model_own_values[{key}]",
+            click=(self.use_file_value, "[p.name]"),
+            disabled=("busy",),
+            title="Use the value in the model's file, as a value at the set's temperature",
+            size="x-small",
+            variant="tonal",
+            classes="text-none ml-1",
+        )
     with html.Div(
         v_if=f"!p.new && model_own_values[{key}]",
         classes="text-caption ak-own-value",
