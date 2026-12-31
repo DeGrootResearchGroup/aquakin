@@ -107,6 +107,7 @@ stopped working. BSM1, the other models and fits have their own sections below.
 | An influent CSV file whose header names its columns in another order than BSM1's | It is read by the names. 0.6.0 took the columns in BSM1's order, so a flow could be read as a concentration. |
 | `plant.solve(..., params=...)`, then `plant.stream` or `plant.evaluate` without `params` | They use the parameters of the solve. Before, they used the plant's defaults: a wastage flow solved at 30 was reported as 10. |
 | `plant.run_to_steady_state()` | It runs until every state is steady. It used to stop early, while slow states still moved: BSM1 stopped at day 37 and now stops at day 105. `criterion="norm"` gives the earlier test. |
+| The steady state of a plant on hours, minutes or seconds, or of a `BiofilmReactor` whose model is | It is held to the same test as on days, 1e-6 per day, or `converged` is `False`. The default tolerance was 1e-6 per time unit, so on seconds a slow organism could be far from settled in a state reported as converged. A `tol` or `rtol` you pass is still per time unit. |
 | A short pulse in a feed after a quiet time | The solve no longer steps over it. A 10-minute pulse at day 20 left no trace in the tank before. |
 | A limit on a maximum, a percentile or the time above a value, for a stream that stops and starts | Only the times it flows count. An SBR's outlet read 2211 g TSS/m³ between decants, so a limit of 30 failed; it discharges 0.1. A bypass over its limit on 2 days in 10 passed, and now fails. A stream that never flowed is neither met nor exceeded: `passed` is `None`. |
 | The sludge age of a BSM2 with its influent bypass open | The bypassed solids no longer count as sludge lost: 26 days in one case, where 0.6.0 gave 12. |
@@ -186,11 +187,11 @@ within 0.01% of the published values.
 Over a few days the stored solids can decide which way the OCI goes. This is BSM2's
 over seven dry days:
 
-| Parameters | Start | 0.6.0 | Now |
+| Parameters | Start | 0.6.0 | 0.7.0 |
 |---|---|---|---|
 | `bsm2_parameters(asm1, adm1)` | `bsm2_warm_start` | 9007 | 10033 |
 | | its own steady state | 9090 | 9653 |
-| None given: `asm1`'s general ones | `bsm2_warm_start` | 9127 | 7522 |
+| None given: `asm1`'s general ones, until [the version after 0.7.0](#from-0-7-0) | `bsm2_warm_start` | 9127 | 7522 |
 | | its own steady state | 9257 | 9724 |
 
 The index now counts the sludge a plant builds up or loses, so a short run from an
@@ -218,10 +219,10 @@ goes from 5241.9 to 5242.0, and methane from 1090.1 to 1090.4 kg/d. The methane 
 the digester's headspace is now 1.6531 kg COD/m³, where the benchmark publishes
 1.6535 and 0.6.0 gave 1.6635.
 
-Those figures are with `params=bsm2_parameters(asm1, adm1)`. A BSM2 solved or scored
-without it runs on `asm1`'s general parameters, as in 0.6.0, and is not the benchmark:
-eight of them differ, such as `muA`, 0.8 per day for 0.5. Only `build_bsm1()` and
-`build_bsm1_closed_loop()` now have their benchmark's parameters by default.
+Those figures are with `params=bsm2_parameters(asm1, adm1)`. In 0.7.0, as in 0.6.0, a
+BSM2 solved or scored without it runs on `asm1`'s general parameters and is not the
+benchmark. The versions after it run the benchmark's by default
+([From 0.7.0](#from-0-7-0)).
 
 An `IFASUnit` or `MBBRUnit` built without `biofilm_initial` starts its film at a
 biofilm's density, about eleven times what an `asm1` film held before. One tank
@@ -402,3 +403,52 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   If you set the interface's `T_op` to the digester's temperature, as 0.7.0's notes
   advised, your results stay as they are. You can take it out: the alkalinity then
   moves by 0.01% for ordinary sludge, and by 1.6% for the more alkaline one.
+- **A BSM2 from `build_bsm2()` that you solve without `params`.** It runs the
+  benchmark's ASM1 parameters, as `build_bsm1()` does, and no longer `asm1`'s general
+  ones. Eight differ, such as `muA`, the nitrifiers' growth rate: 0.5 per day, not 0.8.
+  A run that you gave `params=bsm2_parameters(asm1, adm1)` is the same as before, and
+  so are the `bsm2` project template and the flowsheets saved from it.
+
+  | Without `params` | 0.7.0 | Now |
+  |---|---|---|
+  | Constant influent, steady state: ammonia in the last tank, g N/m³ | 0.105 | 0.158 |
+  | the same: nitrate in the last tank, g N/m³ | 7.17 | 9.20 |
+  | Seven dry days from `bsm2_warm_start`: OCI | 7522 | 10033 |
+  | the same: EQI, kg/d | 5008 | 5242 |
+
+  Most of the rise in that OCI comes from the start, not from the parameters. The warm
+  start is close to the benchmark's steady state, so a plant on `asm1`'s general
+  parameters loses 536 kg/d of solids from it, and one on the benchmark's gains 343, and
+  the index counts both as sludge. From each plant's own steady state it is 9724 with the
+  general parameters and 9653 with the benchmark's.
+
+  For the earlier numbers, pass the models' own defaults to the solve; an evaluation of
+  that solution then uses them too:
+
+  ```python
+  import jax.numpy as jnp
+  from aquakin.plant.bsm import bsm2_asm1_model, build_bsm2
+
+  asm1, adm1 = bsm2_asm1_model(), aquakin.load_model("adm1")
+  bsm2 = build_bsm2(asm1, adm1)
+  general = jnp.concatenate([asm1.default_parameters(), adm1.default_parameters()])
+  # bsm2.solve(..., params=general)
+  ```
+
+  <!-- invisible-code-block: python
+  at = bsm2.parameter_index("asm1.muA")
+  assert (float(general[at]), float(bsm2.default_parameters()[at])) == (0.8, 0.5)
+  -->
+
+  Do the same if you gave `build_bsm2` an ASM1 model with values of your own, from its
+  file or a published parameter set: the benchmark's replace them. `build_bsm2` and
+  `build_bsm1` now warn when they do, and name the values. A value you set to `asm1`'s
+  own default, such as a `muA` of 0.8, is replaced without a warning. If you built it on
+  the plain `load_model("asm1")` and its feed has a temperature, a solve warns that the
+  benchmark's constants are read at 20 °C, not the 15 °C they hold at. Use
+  `aquakin.load_model("asm1", parameter_set="bsm")` for the plant and its influent.
+
+  A flowsheet you saved from `build_bsm2` with 0.7.0 keeps the general parameters. For
+  the benchmark's, start from the `bsm2` template, or build the plant and its influent on
+  `aquakin.load_model("asm1", parameter_set="bsm")` and save that. A plain `build_bsm2()`
+  cannot be saved, because its model is a modified copy of `asm1`.

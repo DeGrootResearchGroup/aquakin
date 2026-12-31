@@ -22,6 +22,7 @@ when there are many more observations than parameters.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field
 
@@ -30,6 +31,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.typing import ArrayLike
 
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     ConditionedReactor,
     Reactor,
@@ -40,7 +42,13 @@ from aquakin.integrate._common import (
     reactor_settings_key,
     with_adjoint,
 )
-from aquakin.integrate._config import DTMAX_REACTOR_SETTINGS, on_inlet_clock
+from aquakin.integrate._config import (
+    DTMAX_REACTOR_SETTINGS,
+    EditableReactor,
+    ScaleCheckedConditions,
+    SolverAttributes,
+    on_inlet_clock,
+)
 from aquakin.integrate._linalg import _NULL_RTOL, _null_directions, _null_inverse
 from aquakin.integrate._moved import names_moved_use_priors
 from aquakin.integrate._transforms import (
@@ -579,6 +587,26 @@ def fisher_information_from_fn(
     return total, {g: info(J[labels == g]) for g in order}
 
 
+def _design_reactor(reactor, time_unit: str | None):
+    """The copy of ``reactor`` an experiment is solved on.
+
+    It can be differentiated in forward mode, reads its inlet on the clock of the
+    experiment's ``time_unit``, and holds conditions of its own, their arrays too.
+    A compiled design keeps it, and JAX can trace that program again later, so
+    nothing assigned to the caller's reactor since, its conditions edited in place
+    included, may reach it.
+    """
+    copied = with_adjoint(reactor, forward_adjoint())
+    if isinstance(copied, ScaleCheckedConditions):
+        copied._conditions = copy.copy(copied.conditions)
+        # Copied first: JAX can keep reading the memory of a NumPy array it was given.
+        copied._conditions.fields = {
+            name: value if is_traced(value) else jax.device_put(np.array(value))
+            for name, value in copied.conditions.fields.items()
+        }
+    return on_inlet_clock(copied, time_unit)
+
+
 class _FisherSetup:
     """The resolved, static part of a Fisher-information evaluation.
 
@@ -673,9 +701,7 @@ class _FisherSetup:
                         f"positive in C0; got {pools.tolist()}."
                     )
             self.sources.append(rctr)
-            self.reactors.append(
-                on_inlet_clock(with_adjoint(rctr, forward_adjoint()), ex.time_unit)
-            )
+            self.reactors.append(_design_reactor(rctr, ex.time_unit))
             self.obs_idx.append(jnp.asarray([model.species_index[s] for s in obs], dtype=int))
             self.obs_fn.append(ex.observation_fn)
             sig, keep, sigma_div = _experiment_noise(e, ex, model, obs, tobs.shape[0], n_out)
@@ -713,11 +739,13 @@ class _FisherSetup:
         ``id`` cannot be reused while the key lives) together with what a
         reactor reads at each solve and a caller may reassign between calls:
         its model (by ``id``; keep :meth:`models` alive with the entry),
-        solver settings and condition values. It also holds each
-        experiment's observed columns, ``observation_fn``, noise, mask, time
+        solver settings (and whether its ``atol`` is lowered for a small start),
+        condition values and the settings of its own an
+        :class:`~aquakin.integrate._config.EditableReactor` declares. It also holds
+        each experiment's observed columns, ``observation_fn``, noise, mask, time
         factor and integration end, and the estimated set, transforms and
-        priors. A reactor is otherwise taken as unchanged after construction,
-        as the compiled-solve cache takes it.
+        priors. Anything else a reactor holds is taken as unchanged after
+        construction, as the compiled-solve cache takes it.
 
         Returns
         -------
@@ -739,7 +767,10 @@ class _FisherSetup:
                     type(rctr),
                     id(rctr.model),
                     reactor_settings_key(rctr),
+                    # A caller's own reactor need not be one of these.
+                    rctr.atol_reference_scale if isinstance(rctr, SolverAttributes) else None,
                     conditions,
+                    rctr._settings_read_at_solve() if isinstance(rctr, EditableReactor) else None,
                     tuple(int(i) for i in np.asarray(self.obs_idx[e])),
                     self.obs_fn[e],
                     None if keep is None else atol_cache_key(keep),

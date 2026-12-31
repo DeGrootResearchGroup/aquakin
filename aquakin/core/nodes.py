@@ -694,6 +694,67 @@ class MaxNode(RateFunction):
 
 
 @dataclass(frozen=True)
+class MaxWithZeroNode(MaxNode):
+    """
+    ``max(x, 0)`` of an amount ``x``, which cannot be negative: it is ``x``.
+
+    Its derivative at ``x == 0`` is ``x``'s, where that of :class:`MaxNode` is half
+    of it. The maximum is still taken, since a solve can step a concentration
+    slightly below 0. Not written in a rate expression: the compiler puts it in place
+    of such a :class:`MaxNode` (:func:`amounts_above_zero`).
+    """
+
+    KIND = "max_with_zero"
+
+    @staticmethod
+    def op(o):
+        # One argument is the constant 0, so where both are 0 the sum is the other.
+        return jnp.where((o[0] == 0.0) & (o[1] == 0.0), o[0] + o[1], jnp.maximum(o[0], o[1]))
+
+
+def _is_zero(node: ASTNode) -> bool:
+    return isinstance(node, ConstantNode) and node.value == 0.0
+
+
+def _is_amount(node: ASTNode) -> bool:
+    """Whether ``node`` cannot be negative while no concentration is: concentrations
+    and numbers that are not negative, added, multiplied, divided by a positive number,
+    or compared by ``max`` and ``min``. A parameter or a condition can have either
+    sign, so nothing that reads one is known to be."""
+    if isinstance(node, ConstantNode):
+        return node.value >= 0.0
+    if isinstance(node, DivideNode):
+        by = node.right
+        return isinstance(by, ConstantNode) and by.value > 0.0 and _is_amount(node.left)
+    if isinstance(node, (AddNode, MultiplyNode, MaxNode, MinNode)):
+        return all(_is_amount(child) for child in node.children())
+    return isinstance(node, SpeciesNode)
+
+
+def amounts_above_zero(node: ASTNode) -> ASTNode:
+    """``node`` with each ``max(x, 0)`` of an amount ``x`` a :class:`MaxWithZeroNode`.
+
+    Parameters
+    ----------
+    node : ASTNode
+        A rate expression.
+
+    Returns
+    -------
+    ASTNode
+        The same tree with those replaced; ``node`` itself when it has none. Any other
+        ``max`` or ``min`` keeps the mean of its two sides at a tie: which side is
+        right there depends on what moves.
+    """
+    node = node.map_children(amounts_above_zero)
+    if type(node) is MaxNode and (
+        (_is_zero(node.b) and _is_amount(node.a)) or (_is_zero(node.a) and _is_amount(node.b))
+    ):
+        return MaxWithZeroNode(node.a, node.b)
+    return node
+
+
+@dataclass(frozen=True)
 class pHSwitchNode(RateFunction):
     """
     Acid/base speciation fraction: ``1 / (1 + 10^(pH - pKa))``.

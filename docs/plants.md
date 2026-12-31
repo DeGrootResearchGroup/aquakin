@@ -80,14 +80,16 @@ over time) from a solution. An endpoint is a named stream such as
 
 `build_bsm2()` assembles the full BSM2 plant: primary clarifier, the activated
 sludge line, thickener, an ADM1 digester with the ASM1↔ADM1 interfaces,
-dewatering, and the reject-water recycle. Three things differ from BSM1:
+dewatering, and the reject-water recycle. Three things to know:
 
 - BSM2 runs ASM1 with its temperature corrections referenced to 15 °C. Use
   `bsm2_asm1_model()` for the plant and its influent; `build_bsm2()` uses it by
-  default, while passing the plain `load_model("asm1")` runs the 20 °C reference.
-- The benchmark parameter set is `bsm2_parameters(asm1, adm1)`; pass it to every solve
-  and evaluation. Without it, BSM2 runs on `asm1`'s general parameters, of which eight
-  differ, and the result is not a benchmark result. Nothing warns you.
+  default. Plain `load_model("asm1")` reads its constants as 20 °C values, and a solve
+  warns of that if the feed has a temperature.
+- Like BSM1, it runs the benchmark's own parameters by default, the values of
+  `bsm2_parameters(asm1, adm1)`. For the models' own defaults, pass a solve
+  `params=jnp.concatenate([asm1.default_parameters(), adm1.default_parameters()])`; the
+  result is then not a benchmark result.
 - Warm-start with `bsm2_warm_start(plant)`: the digester's retention time of
   about 19 days makes a cold start slow and stiff.
 
@@ -96,21 +98,19 @@ This block takes several minutes:
 % skip: next "a BSM2 solve that takes several minutes; its API is checked by the BSM2 tests"
 
 ```python
-from aquakin.plant.bsm import (bsm2_asm1_model, bsm2_constant_influent, bsm2_parameters,
-                               bsm2_warm_start, build_bsm2, evaluate_bsm2)
+from aquakin.plant.bsm import (bsm2_asm1_model, bsm2_constant_influent, bsm2_warm_start,
+                               build_bsm2, evaluate_bsm2)
 
 asm1_bsm2 = bsm2_asm1_model()
 adm1 = aquakin.load_model("adm1")
-bsm2_params = bsm2_parameters(asm1_bsm2, adm1)
 
 def run_bsm2(do_control):
     plant = build_bsm2(asm1_bsm2, adm1, do_control=do_control)
     plant.add_influent("feed", bsm2_constant_influent(asm1_bsm2))
     sol = plant.solve(t_span=(0.0, 30.0), t_eval=jnp.linspace(0.0, 30.0, 31),
-                      params=bsm2_params, y0=bsm2_warm_start(plant),
-                      rtol=1e-5, atol=1e-3,
+                      y0=bsm2_warm_start(plant), rtol=1e-5, atol=1e-3,
                       integrator=aquakin.IntegratorConfig(max_steps=500_000))
-    return plant, sol, evaluate_bsm2(plant, sol, bsm2_params)
+    return plant, sol, evaluate_bsm2(plant, sol)
 
 bsm2, bsm2_sol, bsm2_eval = run_bsm2(do_control=False)
 print(bsm2_eval)
@@ -249,18 +249,19 @@ print("converged:", root.converged, "by", root.method, "in", root.iterations, "i
 % invisible-code-block: python
 %     assert bool(root.converged) and root.method == "ptc" and root.iterations == 32
 
-Use `steady_state()` for sweeps and gradients, and `run_to_steady_state()` when
-you also want the time to settle (`ss.time`); `ss.solution` is that solve's last
-time. To [evaluate `root`](plant_evaluation.md#what-it-reports), make it a solution.
-In a sweep, start each search from the same healthy state (`y0=root.state`), not from
-the last answer: where that one had washed out, the next starts with only a trace.
-`root.method` says how the state was found: `"ptc"`, or `"ptc->forward"` when
-PTC did not converge and `steady_state()` integrated forward instead, with the
-influent held at its value at `influent_time` as PTC holds it. That run is held to
-the same `tol` and `scale_floor`; its other options go in `fallback_kwargs`.
+Use `steady_state()` for sweeps and gradients, and `run_to_steady_state()` when you also want the
+time to settle (`ss.time`); `ss.solution` is that solve's last time. To [evaluate
+`root`](plant_evaluation.md#what-it-reports), make it a solution. In a sweep, start each search
+from the same healthy state (`y0=root.state`), not from the last answer: where that one had
+washed out, the next starts with only a trace. `root.method` says how the state was found:
+`"ptc"`, or `"ptc->forward"` when PTC did not converge and `steady_state()` integrated forward
+instead, its influent held at `influent_time` as PTC holds it, to the same `tol` and
+`scale_floor`; its other options go in `fallback_kwargs`.
 
-Both methods report and stop on `residual`, the scaled residual
-`max_i |dy_i/dt| / max(|y_i|, scale_floor)`, with the same default `tol`.
+A run forward gives up after 1000 days (`converged` is `False`). On a faster clock it can use its `max_steps`
+first: it then warns and returns the state after 1000 time units. Both methods stop when no state changes by more
+than 1e-6 of its size per day: the scaled residual, `max_i |dy_i/dt| / max(|y_i|, scale_floor)`, reported as
+`residual`, is then at most `tol`. A `max_time` or a `tol` you pass, and `residual`, are in the plant's time unit.
 
 **`steady_state()` follows the plant's path from `y0`, but coarsely.** Of several steady
 states, it can still find one the plant would not reach, with `converged` `True`. If an
@@ -268,9 +269,8 @@ organism `y0` held is lost, it runs the plant forward to check (seconds to minut
 (`WashedOutWarning`) unless that run loses it too; `check_washout=False` skips this. Not checked:
 a model without a `populations:` block, an organism the feed keeps above 1/1000 of `y0`, any other
 wrong state, calls under `jit` or `grad`, and `steady_state` of a reactor. A long solve settles it.
-
-`criterion="norm"` (the norm of `dy/dt`) stops sooner, but not at steady
-state: on BSM1, at day 36 with effluent SNH 1.82 g N/m³ rather than 1.73.
+`criterion="norm"` (the norm of `dy/dt`) stops sooner, but not at steady state: on BSM1, at day 36
+with effluent SNH 1.82 g N/m³ rather than 1.73.
 
 ## Initial states and warm starts
 

@@ -216,7 +216,23 @@ def _log10_gamma(z2, sqrt_I, I, A, model: str):
     return -A * z2 * base
 
 
-def _conditional_constants(K, I, A, model: str):
+def _sqrt_ionic_strength(I, ions_counted: bool):
+    """``sqrt(I)``, with a derivative of 0 at ``I == 0`` when ``ions_counted``.
+
+    ``ions_counted`` says that every ion read through these activity coefficients adds
+    to ``I``. Then at ``I == 0`` none of them is there, each use of a coefficient
+    multiplies a concentration of 0, and the infinite slope adds nothing, but as
+    ``0 * inf`` it would turn the whole Jacobian NaN. Otherwise an ion can be there at
+    ``I == 0`` and its activity's slope is infinite: the NaN is left to say so. A NaN
+    ``I`` stays NaN.
+    """
+    if not ions_counted:
+        return jnp.sqrt(I)
+    none = I == 0.0
+    return jnp.where(none, 0.0, jnp.sqrt(jnp.where(none, 1.0, I)))
+
+
+def _conditional_constants(K, I, A, model: str, *, ions_counted: bool = False):
     """Activity-corrected (conditional, concentration-basis) dissociation constants.
 
     Replaces each thermodynamic ``K`` with ``Kc = K * g_acid / (g_H * g_base)``
@@ -225,6 +241,7 @@ def _conditional_constants(K, I, A, model: str):
     ``g=1`` this reduces to dividing each proton release ``z_acid -> z_base+H+`` by
     the appropriate ``g`` product. Charge-symmetric ``NH4+ -> NH3 + H+`` is
     unchanged (the ``g`` of the +1 ammonium and the +1 proton cancel).
+    ``ions_counted`` is :func:`_sqrt_ionic_strength`'s.
     """
     # Clamp to a physical ceiling so a transient far-overshoot ``I`` (~1e20 from
     # the water term at an extreme trial ``[H+]``) cannot overflow ``g`` to inf and
@@ -232,7 +249,7 @@ def _conditional_constants(K, I, A, model: str):
     # At the physical root ``I`` is orders of magnitude below ``_I_MAX``, so this is
     # identity there and does not change the converged result (see ``_I_MAX``).
     I = jnp.clip(I, 0.0, _I_MAX)
-    sqrt_I = jnp.sqrt(I)
+    sqrt_I = _sqrt_ionic_strength(I, ions_counted)
     g1 = jnp.power(10.0, _log10_gamma(1.0, sqrt_I, I, A, model))  # |z| = 1
     g2 = jnp.power(10.0, _log10_gamma(4.0, sqrt_I, I, A, model))  # |z| = 2
     g3 = jnp.power(10.0, _log10_gamma(9.0, sqrt_I, I, A, model))  # |z| = 3

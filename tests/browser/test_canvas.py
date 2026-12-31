@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from .conftest import checks_done, messages, record_messages
+from .conftest import checks_done, messages, python_answered, record_messages
 
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
@@ -247,12 +247,30 @@ def test_the_first_checks_are_reported_when_they_finish(page):
     expect(page.get_by_text("aquakin is checking the flowsheet")).to_have_count(0)
 
 
+def test_an_edit_made_as_the_form_appears_is_kept(page, relay):
+    """A unit's form and its mark of having no edits reach the page together. In
+    two messages, an edit made between them was marked as none, and lost at the
+    next selection without a word (#2217)."""
+    relay.hold_after(lambda state: state.get("selected") == "tank1" and "sel_rows" in state)
+    _unit(page, "tank1").click()
+    volume = page.get_by_label("volume *")
+    expect(volume).to_have_value("1000")
+    volume.fill("1234")
+    relay.release()
+    python_answered(page)
+    expect(page.get_by_role("button", name="Apply changes")).to_be_visible()
+    _unit(page, "tank2").click()
+    expect(_unit(page, "tank1").locator(".ak-summary")).to_have_text("volume 1234")
+    expect(page.get_by_label("identifier")).to_have_value("tank2")
+
+
 def test_the_canvas_shows_the_unit_python_keeps_selected(page):
     """When the form's edits cannot be read, Python keeps their unit selected,
     and the canvas shows that unit selected rather than the one clicked."""
     _unit(page, "tank1").click()
     page.get_by_label("volume *").fill("lots")
     _unit(page, "tank2").click()
+    expect(page.locator(".v-messages__message").get_by_text("not a number")).to_be_visible()
     expect(page.get_by_label("identifier")).to_have_value("tank1")
     expect(_unit(page, "tank1")).to_have_class(re.compile(r"\bselected\b"))
     expect(_unit(page, "tank2")).not_to_have_class(re.compile(r"\bselected\b"))

@@ -143,7 +143,9 @@ aquakin/
 │   │   │                            #   Reactor & ConditionedReactor Protocols (the latter adds
 │   │   │                            #   `conditions`; sensitivity, calibrate and
 │   │   │                            #   profile_likelihood require it. CFDReactor has
-│   │   │                            #   step() not solve() -> not a Reactor); ReactorSolution
+│   │   │                            #   step() not solve() -> not a Reactor); EditableReactor
+│   │   │                            #   (settings of its own that can be assigned after it is
+│   │   │                            #   built, which a kept design is keyed on); ReactorSolution
 │   │   │                            #   (what solve() returns: a `C` array);
 │   │   │                            #   ScaleCheckedConditions (a reactor's `conditions`, checked
 │   │   │                            #   for a temperature on the wrong scale on every route in)
@@ -171,6 +173,8 @@ aquakin/
 │   │   │                            #   elasticities and the StepCollapseError's diagnosis
 │   │   ├── exact_zeros.py           # ExactZeros: the implicit solves' linear solver that
 │   │   │                            #   keeps an absent organism at exactly 0
+│   │   ├── day_tolerance.py         # PerDay, rate_on_clock: a steady state's default
+│   │   │                            #   tolerance, per day on every clock
 │   │   ├── biofilm.py               # BiofilmReactor (layered 1-D diffusion-reaction)
 │   │   ├── finite_volume.py         # the shared 1-D finite-volume core:
 │   │   │                            #   Grid1D, diffusive_flux, upwind_flux, divergence,

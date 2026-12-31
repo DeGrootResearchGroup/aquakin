@@ -24,13 +24,17 @@ import itertools
 import numpy as np
 
 from aquakin.integrate._common import native_time_factor
-from aquakin.plant.units import CycleEventSource
+from aquakin.plant.units import SWITCH_TIME_DECIMALS, CycleEventSource
 
 #: How far either side of a phase switch :func:`split_at_switches` places its
 #: two points, relative to the window (or the switch time, if larger): far
 #: enough that the phase each lands in is not a rounding of ``t mod period``,
 #: near enough that the interval between them carries no flow worth counting.
 SWITCH_OFFSET = 1e-9
+
+#: How far a time of :func:`switches_in` may lie from the switch itself: the unit
+#: rounds it, by at most half of this.
+SWITCH_TIME_ROUNDING = 10.0**-SWITCH_TIME_DECIMALS
 
 
 def switches_in(plant, t0: float, t1: float) -> list[float]:

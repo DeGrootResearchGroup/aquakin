@@ -454,6 +454,11 @@ class _AxialFlowReactor(
         clock = None if inlet is not None else self._inlet_clock
         return native_time_factor(self.model.time_unit, clock)
 
+    def _settings_read_at_solve(self) -> tuple:
+        """The geometry, and the clock of the reactor's own inlet, that a program
+        compiled from this reactor holds."""
+        return (*self._geometry_key(), self._own_inlet_factor(None))
+
     def _inlet(self, inlet):
         """The inlet of a call, or the reactor's own when the call gives none."""
         if inlet is not None:
@@ -843,7 +848,8 @@ class _AxialFlowReactor(
             Convergence tolerance on the scaled residual
             ``max_i |f_i| / max(|y_i|, floor_i)``, the floor the starting
             profile's own scale (:func:`aquakin.integrate.steady.steady_scale_floor`),
-            so the test stays relative for concentrations far below 1.
+            so the test stays relative for concentrations far below 1. It is a rate,
+            per the model's time unit.
         max_iter : int, optional
             Iteration cap.
 

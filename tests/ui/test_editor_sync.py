@@ -15,6 +15,7 @@ import time
 import pytest
 import yaml
 from trame.app import get_server
+from trame_server.protocol import CoreServer
 
 from aquakin_ui import forms
 from aquakin_ui.app import Editor
@@ -672,6 +673,59 @@ def test_the_page_is_sent_the_form_applied_whatever_python_last_heard(make_edito
         ed.on_select({"nodes": ["tank2"], "edges": []})
     ed.state.flush()
     assert sent and sent[-1] is False
+
+
+@pytest.mark.parametrize("action", ["apply", "select another unit"])
+def test_the_form_and_its_mark_are_one_message(make_editor, action):
+    """An edit made between a message with the form's rows and one with the mark
+    that it has no edits would be marked as none, and lost (#2217). The mark is
+    sent though Python, which has not heard of the page's edit, holds it."""
+    ed, _ = make_editor(BSM1)
+    protocol = CoreServer.__new__(CoreServer)  # trame's own choice of what to send, no socket
+    protocol._clients_state, sent = {}, []
+    protocol.publish = lambda topic, state, **_: sent.append(state)
+    ed.server._root_protocol = protocol
+    ed.on_select({"nodes": ["tank1"], "edges": []})
+    ed.state.ready()
+    ed.state.flush()
+    sent.clear()
+    with ed.state:  # as trame runs a page event
+        if action == "apply":
+            ed.apply_form(_waiting(_with(ed.state.sel_rows, "volume", "1200")))
+        else:
+            ed.on_select({"nodes": ["tank2"], "edges": []})
+    of_the_form = [m for m in sent if m.keys() & {"sel_rows", "sel_dirty", "selected"}]
+    assert len(of_the_form) == 1
+    assert of_the_form[0]["sel_dirty"] is False and of_the_form[0]["sel_rows"] == ed.state.sel_rows
+
+
+def test_apply_works_where_trame_refuses_to_forget_a_value_twice(make_editor):
+    """Apply clears the mark as it redraws the form and again as it resets it.
+    trame-server before 4.1 raises ``KeyError`` at the second."""
+
+    class Protocol:
+        def __init__(self):
+            self.pushed, self.sent = {}, []
+
+        def push_state_change(self, state):
+            self.sent.append(dict(state))
+            self.pushed.update(state)
+
+        def clear_state_client_cache(self, *names):
+            for name in names:
+                del self.pushed[name]
+
+    ed, _ = make_editor(BSM1)
+    protocol = ed.server._root_protocol = Protocol()
+    ed.state.ready()
+    ed.state.flush()
+    with ed.state:
+        ed.on_select({"nodes": ["tank1"], "edges": []})
+    protocol.sent.clear()
+    with ed.state:
+        ed.apply_form(_waiting(_with(ed.state.sel_rows, "volume", "1200")))
+    assert ed.doc.units["tank1"].settings["volume"] == 1200
+    assert [m["sel_dirty"] for m in protocol.sent if "sel_dirty" in m] == [False]
 
 
 def test_apply_with_nothing_changed_still_draws_the_form(make_editor):

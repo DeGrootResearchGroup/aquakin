@@ -516,7 +516,7 @@ def ptc_forward(
     max_iter : int
         Iteration cap, counting accepted and rejected steps.
     tol : float
-        Convergence tolerance on the scaled residual.
+        Convergence tolerance on the scaled residual, a rate in the time unit of ``rhs``.
     scale_floor : float or array-like, optional
         Lower bound on ``|y|`` where a rate or an error is taken relative to a state's
         size, so near-zero states do not blow up the scale.

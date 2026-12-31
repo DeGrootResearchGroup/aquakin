@@ -132,20 +132,20 @@ performance: `docs/plant_performance.md`; accuracy measurements:
 - **PTC follows the plant's path** (#2198): one time step for all states, its length from
   its error (`_euler_step`). Never scale the step by a state's size: that path can end in
   another stable steady state. Keep `_PTC_GROWTH_GUARD`, or a long step reverses a growth.
-- **Clamp per state**: `nonneg` takes a mask (`nonneg_mask`); a unit declares a
-  signed state `signed=True` in its layout, read by `_clamped_states`.
+- **Clamp per state**: `nonneg` takes a mask (`nonneg_mask`); a unit declares a signed state `signed=True` in its layout, read by `_clamped_states`.
+- **A default time limit is a `clock_defaults.Days`, a default tolerance on a rate a `day_tolerance.PerDay`** (a literal is 86 400 times looser on seconds); a caller's is on the plant's clock.
 - **A floor comes from the state's own scale** (`steady_scale_floor`, the kernels'
   default), never a literal 1, which makes the test absolute for mol/L.
 
 ## The steady state's IFT rule
 
-- **`_ift_state`'s JVP evaluates `J` and `dF` at `_ift_state(rhs, y_star, params)`,
-  never at the bare `y_star`**, which carries no tangent: otherwise a derivative
-  of the derivative drops how the root moves with `params`, and second
-  derivatives through a steady state come out wrong with no error.
-- **Refuse a singular `J` with `eqx.error_if` on `J`**, which the tangent and its
-  transpose both read. **Pass what a gradient may reach in `params`** (condition
-  fields too): what `rhs` closes over gets a zero derivative.
+- **`_ift_state`'s JVP evaluates `J` and `dF` at `_ift_state(rhs, y_star, params)`, never at the bare `y_star`**,
+  which carries no tangent: otherwise a derivative of the derivative drops how the root moves with `params`, and
+  second derivatives through a steady state come out wrong with no error.
+- **`steady_state_sensitivity` has its own IFT kernel**, which must release held states too (#2074); it warns that
+  their own derivative is given as 0, and `return_jacobian` keeps `dF/dy` as it is.
+- **Refuse a singular `J` with `eqx.error_if` on `J`**, which the tangent and its transpose both read. **Pass what a
+  gradient may reach in `params`** (condition fields too): what `rhs` closes over gets a zero derivative.
 - **The IFT uses `jac_fn` only when it is a `StructuredJacobian`** (a traced,
   structural pattern). A plant's probed builder is guarded at the warm start
   only, so the gradient keeps the dense `jacfwd` and solve.

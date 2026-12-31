@@ -106,6 +106,11 @@ exponent (a parameter, `-2`, `(n - 1)`) is a traced pool value with an explicit
 zero tangent, and `safe_pow`'s exponent guard is what keeps its forward
 derivative finite at a negative base: do not move that guard into the kernel.
 
+`max(x, 0)` of an `x` that cannot be negative is the compiler's `MaxWithZeroNode`
+(`amounts_above_zero`, put in place as `ArrheniusCelsiusNode` is), with `x`'s slope at
+0. Do not widen it: for a general `x`, or for two amounts both at 0 (`min([A], [B])`,
+the positivity limiter), no linear derivative is right in every direction (#2188).
+
 A **leaf** node (`ConstantNode`, `SpeciesNode`, `ParamNode`, `ConditionNode`)
 carries a literal payload rather than a kernel, so it keeps its own `compile` and
 is handled explicitly in the interner (mapping to a pool leaf-block).
