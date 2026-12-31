@@ -206,7 +206,9 @@ def _plant(model, aeration, T=293.15, time_unit="d"):
     return plant
 
 
-def _solve(plant, params=None, t_end=5.0, n=201, y0=None):
+def _solve(plant, params=None, t_end=5.0, n=11, y0=None):
+    """Solve over ``t_end`` on ``n`` saves. Runs of one plant with the same ``n``
+    share its compiled solve, whatever their span."""
     return plant.solve(
         t_span=(0.0, t_end),
         t_eval=jnp.linspace(0.0, t_end, n),
@@ -217,9 +219,15 @@ def _solve(plant, params=None, t_end=5.0, n=201, y0=None):
     )
 
 
-def test_open_loop_steady_state_matches_analytic(toy):
-    plant = _plant(toy, Aeration(kla=KLA, stripped={"SN2O": RATIO}))
-    sol = _solve(plant)
+@pytest.fixture(scope="module")
+def open_loop_plant(toy):
+    """The one-tank plant at a fixed kLa, 293.15 K. The tests solve it; none
+    changes it."""
+    return _plant(toy, Aeration(kla=KLA, stripped={"SN2O": RATIO}))
+
+
+def test_open_loop_steady_state_matches_analytic(toy, open_loop_plant):
+    sol = _solve(open_loop_plant)
     k_n = float(toy.default_parameters()[toy.param_index["n2o_reduction.k_n"]])
     # Steady CSTR balance: Q (C_in - C) = V (k_n + ratio kLa) C.
     expected = Q * SN2O_IN / (Q + V * (k_n + RATIO * KLA))
@@ -228,7 +236,7 @@ def test_open_loop_steady_state_matches_analytic(toy):
 
 @pytest.mark.parametrize("warm", [False, True])
 @pytest.mark.parametrize("closed_loop", [False, True])
-def test_stripped_gas_mass_balance_and_emission(toy, closed_loop, warm):
+def test_stripped_gas_mass_balance_and_emission(toy, open_loop_plant, closed_loop, warm):
     """The balance closes and ``direct_n2o_emission`` equals the in-solve
     stripped N; ``warm`` runs the tank 10 K above ``ref_T`` with the aeration
     temperature correction on, which both must apply as the solve does."""
@@ -238,12 +246,15 @@ def test_stripped_gas_mass_balance_and_emission(toy, closed_loop, warm):
         if closed_loop
         else Aeration(kla=KLA, stripped={"SN2O": RATIO}, **corrected)
     )
-    plant = _plant(toy, aer, T=303.15 if warm else 293.15)
+    if closed_loop or warm:
+        plant = _plant(toy, aer, T=303.15 if warm else 293.15)
+    else:
+        plant = open_loop_plant
     # Settle first, then balance a window from the settled state: the balance's
     # flux integrals are trapezoids over the saved times, which a fast start-up
     # transient would under-resolve.
-    settled = _solve(plant, t_end=5.0, n=2).final_state
-    sol = _solve(plant, t_end=1.0, n=11, y0=settled)
+    settled = _solve(plant, t_end=5.0).final_state
+    sol = _solve(plant, t_end=1.0, y0=settled)
 
     # The effluent is named: the DO sensor tap also reads tank.out, so it is not
     # a dangling (terminal) output of the closed-loop plant.
@@ -276,21 +287,26 @@ def test_stripped_gas_mass_balance_and_emission(toy, closed_loop, warm):
         )
 
 
-def _stripped_n_and_emission(model, time_unit):
+def _stripped_n_and_emission(plant):
     """The mass balance's stripped N (g) and ``direct_n2o_emission`` over a
-    one-unit window of the stripping one-tank plant."""
-    plant = _plant(model, Aeration(kla=KLA, stripped={"SN2O": RATIO}), time_unit=time_unit)
+    one-unit window of the stripping one-tank ``plant``."""
     sol = _solve(plant, t_end=1.0, n=11)
     mb = plant.mass_balance(sol, components=("N",), effluent_ports=["tank.out"])
     return plant, sol, mb.gas_detail["stripped_N"], direct_n2o_emission(plant, sol)
 
 
 @pytest.mark.parametrize("time_unit, per_day", [("d", 1.0), ("h", 24.0)])
-def test_direct_n2o_emission_is_per_day_whatever_the_plant_clock(toy, time_unit, per_day):
+def test_direct_n2o_emission_is_per_day_whatever_the_plant_clock(
+    toy, open_loop_plant, time_unit, per_day
+):
     """The emission is kg N/d on a plant in days or hours: times the window in
     days it is the stripped N the mass balance counts (grams, independent of
     the clock)."""
-    _, sol, stripped_g, emission = _stripped_n_and_emission(toy, time_unit)
+    plant = open_loop_plant
+    if time_unit != plant.time_unit:
+        plant = _plant(toy, plant.units["tank"].aeration, time_unit=time_unit)
+    assert plant.time_unit == time_unit
+    _, sol, stripped_g, emission = _stripped_n_and_emission(plant)
     assert stripped_g > 0.0
     window_days = float(sol.t[-1] - sol.t[0]) / per_day
     assert emission * 1e3 * window_days == pytest.approx(stripped_g, rel=1e-9)
@@ -306,19 +322,20 @@ def test_direct_n2o_emission_without_a_plant_clock_is_per_clock_unit(tmp_path):
     path.write_text(text)
     model = aquakin.load_model_from_file(path)
     with pytest.warns(FutureWarning, match="created without time_unit"):
-        plant, sol, stripped_g, emission = _stripped_n_and_emission(model, None)
+        plant = _plant(model, Aeration(kla=KLA, stripped={"SN2O": RATIO}), time_unit=None)
+        plant, sol, stripped_g, emission = _stripped_n_and_emission(plant)
     assert plant.time_unit is None
     assert stripped_g > 0.0
     window = float(sol.t[-1] - sol.t[0])
     assert emission * 1e3 * window == pytest.approx(stripped_g, rel=1e-9)
 
 
-def test_gradient_through_stripping_solve_matches_closed_form(toy):
+def test_gradient_through_stripping_solve_matches_closed_form(open_loop_plant):
     """Open loop, the dissolved N2O settles (rate ``Q/V + k_n + ratio kLa``, so
     within 2 d it is steady to machine precision) at
     ``C = Q C_in / (Q + V (k_n + ratio kLa))``, whence
     ``dC/dk_n = -Q C_in V / (Q + V (k_n + ratio kLa))**2``."""
-    plant = _plant(toy, Aeration(kla=KLA, stripped={"SN2O": RATIO}))
+    plant = open_loop_plant
     p0 = plant.default_parameters()
     idx = plant.parameter_index("stripped_gas_toy.n2o_reduction.k_n")
 
@@ -411,10 +428,17 @@ def test_oxygen_kla_reads_the_aerations_oxygen_species(asm3_2step_n2o):
         controlled.oxygen_kla()
 
 
-def test_direct_n2o_emission_open_loop_so2_matches_hand_flux(asm3_2step_n2o):
+@pytest.fixture(scope="module")
+def so2_stripping_run(asm3_2step_n2o):
+    """``(plant, solution)`` of :func:`_so2_plant` stripping N2O at a fixed kLa,
+    over one day. Two tests read it; neither changes it."""
     aer = Aeration(kla=KLA, species="SO2", stripped={"SN2O": RATIO})
     plant = _so2_plant(asm3_2step_n2o, aer)
-    sol = _solve(plant, t_end=1.0, n=11)
+    return plant, _solve(plant, t_end=1.0)
+
+
+def test_direct_n2o_emission_open_loop_so2_matches_hand_flux(so2_stripping_run):
+    plant, sol = so2_stripping_run
     # By hand: only the aerated tank strips, at RATIO * KLA * SN2O * V (g N/d),
     # time-averaged over the window by the trapezoid rule, in kg N/d.
     t = np.asarray(sol.t)
@@ -426,14 +450,17 @@ def test_direct_n2o_emission_open_loop_so2_matches_hand_flux(asm3_2step_n2o):
 
 @pytest.mark.parametrize("stripped, kla_ratio", [(None, None), ({"SN2O": RATIO}, 0.5)])
 def test_direct_n2o_emission_estimates_gas_the_solve_did_not_strip(
-    asm3_2step_n2o, stripped, kla_ratio
+    request, asm3_2step_n2o, stripped, kla_ratio
 ):
     """A tank that keeps its N2O in the solve, or an explicit ``kla_ratio``,
     gives the post-solve estimate ``ratio * kLa * SN2O * V`` (ratio 1 by
     default), not the in-solve transfer."""
-    aer = Aeration(kla=KLA, species="SO2", stripped=stripped)
-    plant = _so2_plant(asm3_2step_n2o, aer)
-    sol = _solve(plant, t_end=1.0, n=11)
+    if stripped is None:
+        plant = _so2_plant(asm3_2step_n2o, Aeration(kla=KLA, species="SO2"))
+        sol = _solve(plant, t_end=1.0)
+    else:
+        plant, sol = request.getfixturevalue("so2_stripping_run")
+        assert plant.units["tank"].stripped_gases == stripped
     t = np.asarray(sol.t)
     ratio = 1.0 if kla_ratio is None else kla_ratio
     flux = ratio * KLA * np.asarray(sol.C_named("tank", "SN2O")) * V * 1e-3
