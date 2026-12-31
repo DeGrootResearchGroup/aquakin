@@ -1310,6 +1310,24 @@ def test_steady_state_dgsm_normal_input(bsm1):
             inputs=aquakin.InputDistribution("normal", transforms=transforms[:2]))
 
 
+def test_a_gaussian_steady_state_screen_is_read_in_transform_space(make_cstr_plant):
+    """The screen's bound is that of the closed form ``A = Q / (Q + k V)`` over the
+    same draws of ``log k``: each sample's sensitivity is taken to the space the
+    parameter is drawn in, where the Poincare constant applies."""
+    plant = make_cstr_plant()
+    k = float(plant.default_parameters()[0])
+    kw = dict(n_samples=16, seed=0,
+              inputs=aquakin.InputDistribution("normal", transforms=["positive_log"]))
+    res = plant.steady_state_dgsm(
+        [(0.7 * k, 1.4 * k)], output_fn=lambda y: y[:1], output_names=["A"],
+        wrt=[plant.parameter_names()[0]], y0=jnp.asarray([0.5, 0.5]), **kw)
+    # A draw is centred on the nominal k, so the band read is [k / sqrt(2), k sqrt(2)].
+    exact = aquakin.dgsm(lambda p: 10.0 / (10.0 + 100.0 * p[0]),
+                         [(k / np.sqrt(2.0), k * np.sqrt(2.0))], **kw)
+    np.testing.assert_allclose(np.asarray(res.sobol_total_bound)[0],
+                               np.asarray(exact.sobol_total_bound), rtol=1e-5)
+
+
 def test_dgsm_cond_filter_and_with_cond_factor():
     """The near-singular-Jacobian filter (the heavy-tail robustification) drops the
     samples it should and re-aggregation reuses the retained per-sample data. Fast
