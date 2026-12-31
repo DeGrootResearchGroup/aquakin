@@ -82,3 +82,24 @@ def test_bsm1_regrows_its_nitrifiers_in_a_sweep_from_the_last_answer(asm1):
         back = plant.steady_state(usual, y0=lost.state, **more)
         assert back.converged
         np.testing.assert_allclose(back.state, in_time, rtol=1e-3, atol=1e-3)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("setting, changes", [
+    ("underflow_Q", (1500.0, 2500.0, 4000.0, 2500.0, 1500.0)),
+    (".T", (-10.0, -12.0, -14.0, -12.0, -10.0)),
+])
+def test_bsm1_regrows_its_nitrifiers_after_several_washed_out_points(asm1, setting, changes):
+    """Two sweeps through five washed-out points and back, each search from the last answer.
+    Each point lowered the trace of nitrifiers further, to about 1e-20 g COD/m3, and the
+    last one was reported converged without them."""
+    plant = build_bsm1(asm1)
+    plant.add_influent("feed", asm1.influent(BSM1_FEED, Q=18446.0))
+    usual = plant.default_parameters()
+    named = [i for i, name in enumerate(plant.parameter_names()) if name.endswith(setting)]
+    healthy = plant.steady_state(usual, y0=bsm1_warm_start(plant))
+    found = healthy
+    for change in (*changes, 0.0):
+        found = plant.steady_state(usual.at[jnp.array(named)].add(change), y0=found.state)
+        assert found.converged
+    np.testing.assert_allclose(found.state, healthy.state, rtol=1e-3, atol=1e-3)
