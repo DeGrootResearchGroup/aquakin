@@ -252,6 +252,39 @@ class SolveCache:
                 _SHARED.popitem(last=False)
         self._published.add(full)
 
+    def built(self, store: str, key, build, *keep_alive):
+        """The program for ``key``, built by ``build`` and kept where there is none yet.
+
+        It is built outside any trace the caller runs in, as the reactors' is
+        (:func:`~aquakin.integrate._cache.cached_jitted_solver`): it outlives that
+        trace, so it must not close over one of its values.
+
+        Parameters
+        ----------
+        store : str
+            ``"jit"`` or ``"steady_jit"``.
+        key : hashable or None
+            The settings key; ``None`` (an uncacheable call) builds, and keeps nothing.
+        build : callable
+            Takes nothing and returns the program.
+        *keep_alive : object
+            As for :meth:`put`.
+
+        Returns
+        -------
+        object
+            The program.
+        """
+        found = self.get(store, key)
+        if found is not None:
+            return found
+        if key is None:
+            return build()
+        with jax.ensure_compile_time_eval():
+            found = build()
+        self.put(store, key, found, *keep_alive)
+        return found
+
     def invalidate(self, *, keep_shared: bool = False) -> None:
         """Drop every compiled solve / kernel.
 

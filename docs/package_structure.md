@@ -229,6 +229,8 @@ aquakin/
 │   │   │                            #   (the axial-flow reactors)
 │   │   ├── pattern_miss.py          # the check of each coloured backward step, its
 │   │   │                            #   record and the one warning of a miss
+│   │   ├── reused_jacobian.py       # ReusedJacobianKvaerno3: Kvaerno3 that keeps its
+│   │   │                            #   Jacobian over steps (reuse_jacobian=True)
 │   │   ├── banded.py                # BlockTridiagonalLU: lineax block-tridiagonal LU of a
 │   │   │                            #   banded step matrix; linear_solver_for(pattern)
 │   │   ├── forward_solve.py         # forward_solve: lean non-AD adaptive ESDIRK
@@ -350,6 +352,7 @@ aquakin/
 │   │   ├── negative_check.py        # the plant's call of core/negative_states.py
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
 │   │   │                            #   find an edit made since the last solve
+│   │   ├── concrete.py              # is_concrete: whether a plant's checks can read its values as numbers
 │   │   ├── compiled.py              # CompiledPlant: a plant's structure built once and never
 │   │   │                            #   changed (Plant.compile), which every solve runs on
 │   │   ├── solved_plant.py          # the plant a solution is read with; the copy one is built from

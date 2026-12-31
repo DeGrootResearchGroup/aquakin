@@ -138,6 +138,9 @@ def release_compiled_programs():
     """
     import jax
 
+    from aquakin.integrate._cache import _SOLVER_CACHE
+
+    _SOLVER_CACHE.clear()  # it holds its programs whatever JAX lets go
     jax.clear_caches()
     return_freed_heap()
 

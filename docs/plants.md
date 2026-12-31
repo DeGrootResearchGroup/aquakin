@@ -252,12 +252,12 @@ print("converged:", root.converged, "by", root.method, "in", root.iterations, "i
 Use `steady_state()` for sweeps and gradients, and `run_to_steady_state()` when
 you also want the time to settle (`ss.time`); `ss.solution` is that solve's last
 time. To [evaluate `root`](plant_evaluation.md#what-it-reports), make it a solution.
+In a sweep, start each search from the same healthy state (`y0=root.state`), not from
+the last answer: where that one had washed out, the next starts with only a trace.
 `root.method` says how the state was found: `"ptc"`, or `"ptc->forward"` when
 PTC did not converge and `steady_state()` integrated forward instead, with the
-influent held at its value at `influent_time` as PTC holds it. That run stops on
-the same scaled-residual test, with the `tol` and `scale_floor` you passed, and
-reports `converged` only when `root.residual` meets that `tol`;
-options for the forward run go in `fallback_kwargs`.
+influent held at its value at `influent_time` as PTC holds it. That run is held to
+the same `tol` and `scale_floor`; its other options go in `fallback_kwargs`.
 
 Both methods report and stop on `residual`, the scaled residual
 `max_i |dy_i/dt| / max(|y_i|, scale_floor)`, with the same default `tol`.
@@ -380,9 +380,9 @@ its result is **not differentiable**. It honours only `rtol`, `atol` and
 rather than being ignored, and it cannot be combined with `events=`.
 
 The ordinary solve takes the integrator settings of
-[Choosing the integrator](reactors.md#choosing-the-integrator), including the
-sparse Jacobian (`colored_jacobian`) that pays on plants of many states;
-`plant.colored_jacobian_decision()` reports whether a plant uses it. How a gradient flows
+[Choosing the integrator](reactors.md#choosing-the-integrator), such as the sparse
+Jacobian (`colored_jacobian`; `plant.colored_jacobian_decision()` reports whether a plant uses
+it) and `reuse_jacobian=True`, which shortens a long run. How a gradient flows
 through a solve is set by `diff=` ([Differentiation options](sensitivity_and_calibration.md#differentiation-options)).
 For many runs of one plant, see [Many solves of one plant](many_plant_solves.md).
 

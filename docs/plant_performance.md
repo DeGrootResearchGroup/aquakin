@@ -28,6 +28,67 @@ A batch reactor gains less, about 10 to 35 % over repeats with `asm1`, `asm2d` a
 and 23.5–24.6 ms on Holten, so the one that is left is 26–29 % of the BSM2 solve and
 54–62 % of the Holten one: a free build would now save at most 1.4× and 2.7×.
 
+**`reuse_jacobian=True` keeps the one that is left over many steps (#1865).** It is
+off by default. At the default tolerances, on one core, the median of five compiled solves:
+
+| | default | with reuse | share |
+|---|---|---|---|
+| BSM1 (7 days, dry weather) | 8.38 s | 5.63 s | 0.67 |
+| BSM2 (3 days, dry weather) | 8.26 s | 5.92 s | 0.72 |
+| A²O (5 days) | 2.14 s | 1.27 s | 0.59 |
+
+With a constant feed over 14 days the share was 0.78 on BSM1 and 0.75 on BSM2.
+
+**The times below were measured before plants were solved on the compiled plant (#2251)**,
+so they no longer hold as such. At `rtol=1e-4`, `atol=1e-3` with one OpenBLAS thread, the
+range of three to eight compiled solves in one process or two; the errors are against
+a tight solve, in units of the solve's own tolerance:
+
+| | BSM1 tanks (65 states) | BSM2 (188 states) | WWTP Holten (518 states) |
+|---|---|---|---|
+| one core, default | 0.63–0.86 s | 2.97–3.65 s | 8.35–10.3 s |
+| one core, with reuse | 0.33–0.50 s | 2.05–2.06 s | 3.39–4.00 s |
+| four cores, default | 1.47–1.65 s | 4.50–4.71 s | 7.71–7.86 s |
+| four cores, with reuse | 0.58–0.64 s | 3.51–3.81 s | 3.20–3.31 s |
+| error (root mean square), default → reuse | 0.101 → 0.137 | 0.114 → 0.129 | 0.193 → 0.231 |
+| largest error, default → reuse | 0.96 → 1.48 | 2.42 → 2.08 | 4.39 → 6.96 |
+
+- With the default `atol`, and so for the default tolerances in the last column, the time
+  with reuse as a share of the default solve's, in two independent measurements of 3 to
+  14 days (one core; the first measurement of A²O on two):
+
+  | | `rtol=1e-4` | `rtol=1e-6` |
+  |---|---|---|
+  | BSM1 | 0.63, 0.83 | 0.89, 0.73 |
+  | BSM2 | 0.53, 0.67 | 0.73, 0.71 |
+  | A²O | 0.47, 0.49 | 0.53, 0.49 |
+
+  At `rtol=1e-6` the root mean square error was within about 15 % of the default's. At
+  1e-4 it grew by up to about 40 % on BSM1 and BSM2, and on A²O from 0.26 to 0.59
+  tolerances from its warm start and by a quarter from another start.
+- On Robertson's problem to 1e9 s, each stage stopping a little short adds up over the
+  steps: up to 15 tolerances at `rtol=1e-8` against 0.6. A stage tolerance 100 times
+  tighter only halves the error. Without `clip_negative_states` a loose `atol` lets
+  the state go negative, and the exact equations then run away: in 25 of 56 settings
+  with reuse, 21 with `persistent_newton`, 7 by default and none with `order=5`. With
+  the clip, which every shipped model has, none does. A run that ran away gives a
+  `NegativeStateWarning`.
+- A first solve takes as long as before.
+- The two small plants are slower on four cores than on one, with either solver:
+  XLA splits work too small to gain from it. Hold the process to one core
+  (`taskset -c 0`) before comparing two solvers; one OpenBLAS thread does not.
+- On the 48 metal-phosphate batches of #1687, reuse got through all in 19 s; the
+  default got through 47 in 50 s.
+- Every gradient route measured agrees with central differences, about as closely as the
+  default's. BSM2 (0.5 days), stable adjoint and forward mode: within 4e-5 at
+  `rtol=1e-4` and 3e-6 at 1e-6. Holten (0.1 days), stable adjoint: within 7e-4 and 2e-4
+  (default 1e-3 and 5e-5); forward mode within 6e-4 at `rtol=1e-4`, not measured at 1e-6.
+- On Holten a gradient is limited by memory, with reuse or without: the stable adjoint
+  peaks near 11 GB either way, and the forward mode took 11.7 GB with reuse. Reverse mode
+  through the solve did not fit in 14 GB either way.
+  The step's stages are differentiated in one `scan`: written out one after
+  another, their three dense Jacobians took the forward mode past 14 GB too.
+
 **The split below was measured with both builds in place**, on another machine and
 from another Holten start state, so its shares and its largest possible savings no
 longer hold; the order of the parts does on Holten.

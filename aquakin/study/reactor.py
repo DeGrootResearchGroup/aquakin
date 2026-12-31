@@ -64,6 +64,7 @@ from aquakin.study.common import (
     StudyError,
     _times,
 )
+from aquakin.study.integrator import check_reuse_order
 from aquakin.study.older_snapshot import explaining_older_snapshot
 from aquakin.utils.result_files import write_trajectory, write_yaml
 
@@ -142,6 +143,8 @@ def check_reactor_study(study: _Study, where: str) -> None:
             f" of a flowsheet study; a reactor study has no use for "
             f"{'it' if len(unused) == 1 else 'them'}"
         )
+    given = _reactor_of(study).integrator.model_dump(exclude_none=True)
+    check_reuse_order(given, f"{where}: reactor.integrator")
     if study.base_experiments and study.kind != "design":
         raise StudyError(f"{where}: base_experiments are a design study's setting")
     if study.kind in _PLANNED:
