@@ -12,7 +12,6 @@ from scipy.optimize import minimize_scalar
 
 import aquakin
 from aquakin import OptimizerConfig, PriorConfig
-from aquakin.integrate.calibration.search_scale import STAYED
 from aquakin.plant import CSTRUnit, Plant
 
 K = "A_to_B.k"
@@ -164,7 +163,7 @@ def test_a_fit_that_gained_nothing_on_a_flat_start_has_not_converged(shared_deca
         optimizer={"method": method}, transforms={K: transform},
     )  # fmt: skip
     assert not fit.converged
-    assert fit.message == STAYED
+    assert fit.message == "the search did not lower the loss, and did not start at a minimum of it"
 
 
 def test_a_grid_point_where_nothing_is_left_to_fit_has_converged(shared_decay_reactor):
