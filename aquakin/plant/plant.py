@@ -200,7 +200,13 @@ class Plant:
         exact and O(1) in the pass count. ``1e-8`` is well below the typical solver
         ``rtol`` and a strict improvement on the old fixed-3-pass default (~1e-6 for
         BSM) at ~neutral cost (~3 iterations from the affine seed). Set
-        ``recycle_tol=None`` to fall back to the fixed ``recycle_passes`` path. See
+        ``recycle_tol=None`` to fall back to the fixed ``recycle_passes`` path. A
+        recycle map is then reused through a solve only where the wiring proves it
+        constant, and computed at every evaluation otherwise. ``None`` is not
+        exact where a recycle itself takes a unit past a switch in its flow (a
+        :class:`ThresholdSplitter` below its limit on the feed alone, above it
+        with the recycle): the flows are then linearized on the wrong side, and
+        nothing warns of it after the start. See
         :meth:`_adaptive_recycle_refine`.
     recycle_max_passes : int, optional
         Cap on the adaptive ``recycle_tol`` iteration (default 100), the
@@ -235,7 +241,7 @@ class Plant:
         # radius, which is not bounded below 1 for an arbitrary recycle-heavy plant,
         # so a fixed count can silently under-converge; the adaptive solve iterates
         # until the residual clears (any ``rho < 1``, an O(1) IFT gradient). On by
-        # default (``1e-8``); ``None`` is the bit-identical historic behaviour.
+        # default (``1e-8``).
         if recycle_tol is not None and recycle_tol <= 0:
             raise ValueError(f"recycle_tol must be > 0 or None; got {recycle_tol}")
         self.recycle_tol = recycle_tol

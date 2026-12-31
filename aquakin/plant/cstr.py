@@ -1335,6 +1335,8 @@ class CSTRUnit(
             )
         }
 
+    constant_flow_gain = True
+
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """Outflow equals total inflow (constant-volume reactor)."""
         Q_total = jnp.zeros(())
