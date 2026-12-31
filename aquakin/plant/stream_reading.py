@@ -10,7 +10,6 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 
-from aquakin.core.hints import did_you_mean
 from aquakin.plant.dynamic_solve import _concrete_teval_key
 from aquakin.plant.results import (
     PlantSolution,
@@ -18,6 +17,7 @@ from aquakin.plant.results import (
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.streams import StreamSeries
+from aquakin.plant.unit_group import group_ports, name_hint
 from aquakin.plant.units import (
     stream_model,
 )
@@ -99,6 +99,12 @@ def _stream_sweep(self, solution: PlantSolution, params_full):
     return result, temperatures, organisms
 
 
+def stream_names(plant) -> list[str]:
+    """Every name :meth:`Plant.stream` reads: the registered streams, every
+    unit's ``"unit.port"`` output, then the unit groups' own ports."""
+    return [*plant.list_streams(), *plant.list_ports(), *group_ports(plant)]
+
+
 def stream(
     self,
     solution: PlantSolution,
@@ -124,7 +130,8 @@ def stream(
         :meth:`list_streams`) **or** a literal ``"unit.port"`` (e.g.
         ``"clarifier.overflow"``; the port may be omitted for a single-output
         unit). The semantic name is resolved to its port first, so an engineer
-        asks for ``"effluent"`` without knowing the internal port.
+        asks for ``"effluent"`` without knowing the internal port. The port
+        of a tank of zones (``"basin.out"``) is its member unit's.
     params : jnp.ndarray, optional
         The plant parameters the run was solved with: by default the ones
         the solution holds (``solution.params``). Flows set by an operating
@@ -146,7 +153,7 @@ def stream(
     resolved = self.named_streams.get(endpoint)
     if resolved is None and "." not in endpoint and endpoint not in self.units:
         # An unregistered semantic name: list the registered ones, not "Unknown unit".
-        suffix = did_you_mean(endpoint, list(self.named_streams))
+        suffix = name_hint(self, endpoint, self.named_streams)
         raise KeyError(
             f"Unknown stream '{endpoint}'. Semantic names "
             f"(plant.list_streams()): {sorted(self.named_streams)}; or pass "
