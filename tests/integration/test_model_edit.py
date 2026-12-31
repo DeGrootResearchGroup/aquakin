@@ -1388,6 +1388,7 @@ def test_the_worker_describes_a_set_as_the_model_loaded_with_it(tmp_path):
     assert info["values"]["kH"] == "9 [koch_2000, at 20 degC, theta from koch_2000]"
     assert info["values"]["KSTO"] == "0.1 [koch_2000, at 20 degC, not temperature-corrected]"
     assert info["values"]["KALK"].endswith("(0.1 mol/m3)")
+    assert info["temperatures"]["kH"] == "20 degC" and "KSTO" not in info["temperatures"]
     assert not replies[1]["ok"] and "no parameter set 'koch'" in replies[1]["error"]
     changed = replies[2]["result"]
     assert info["cautions"] == [] and len(changed["cautions"]) == 1

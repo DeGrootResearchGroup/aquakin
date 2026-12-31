@@ -217,6 +217,8 @@ def test_the_models_own_value_can_be_used_in_place_of_the_sets(tmp_path):
     assert _ref(ed)["parameters"] == {"muH": 6.0}
     assert ed.state.model_own_values == {"muH": "6.0"}
     assert ed.state.model_set_replaced == ["muH"]
+    ed.use_file_value("muH")  # a double click: no second step to undo
+    assert len(ed._history) == 1
     ed.use_file_value("muA")
     assert _ref(ed)["parameters"] == {"muH": 6.0, "muA": 0.8}
     ed.undo()

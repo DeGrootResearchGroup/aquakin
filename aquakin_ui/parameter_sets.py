@@ -171,10 +171,14 @@ def use_file_value(self: Editor, name: str) -> None:
     if document is None or name not in self.state.model_set_values:
         return
     value = next(
-        p["value"] for p in document["parameters"] if (p["reaction"], p["name"]) == (None, name)
+        float(p["value"])
+        for p in document["parameters"]
+        if (p["reaction"], p["name"]) == (None, name)
     )
+    if self.doc.model_parameters(document["name"]).get(name) == value:
+        return  # pressed twice
     self._remember()
-    self.doc.set_model_parameter(document["name"], name, float(value))
+    self.doc.set_model_parameter(document["name"], name, value)
     self.publish()
 
 
@@ -253,10 +257,26 @@ def parameter_set_choice(self: Editor) -> None:
             )
 
 
+#: trame leaves out an attribute it has not been told of.
+_ARIA_LABEL = ("aria_label", "aria-label")
+
+
 def value_in_force(self: Editor) -> None:
     """Under a parameter's fields: the value the chosen set gives it, and the
-    flowsheet's own value, which the plant runs with in place of both."""
+    flowsheet's own value, which the plant runs with in place of both, with the
+    temperature it is read at where the set's value has one.
+
+    A button here goes once it is pressed, so it gives the focus to the row's
+    value field, for the keyboard to stay in the row."""
+
+    def press(handler, name: str) -> str:
+        return (
+            f"trigger('{self.server.trigger_name(handler)}', [{name}]); "
+            "$event.currentTarget.closest('.ak-parameter').querySelector('input').focus();"
+        )
+
     key = "(p.reaction ? p.reaction + '.' : '') + p.name"
+    temperature = f"(model_set_info?.temperatures || {{}})[{key}]"
     with html.Div(
         v_if="!p.new && !p.reaction && model_set_values[p.name]",
         classes="text-caption ak-set-value",
@@ -268,8 +288,10 @@ def value_in_force(self: Editor) -> None:
         v3.VBtn(
             "Use the model's value",
             v_if=f"!model_own_values[{key}]",
-            click=(self.use_file_value, "[p.name]"),
+            click=press(self.use_file_value, "p.name"),
             disabled=("busy",),
+            __properties=[_ARIA_LABEL],
+            aria_label=("`Use the model's value for ${p.name}`",),
             title="Use the value in the model's file, as a value at the set's temperature",
             size="x-small",
             variant="tonal",
@@ -280,13 +302,16 @@ def value_in_force(self: Editor) -> None:
         classes="text-caption ak-own-value",
     ):
         html.Span(
-            "The plant uses {{ model_own_values[" + key + "] }}, the flowsheet's own value. "
+            "The plant uses {{ model_own_values[" + key + "] }}, the flowsheet's own value"
+            "{{ " + temperature + " ? ', taken at the set\\'s ' + " + temperature + " : '' }}. "
             "A value typed here replaces it."
         )
         v3.VBtn(
             "Drop it",
-            click=(self.use_model_value, f"[{key}]"),
+            click=press(self.use_model_value, key),
             disabled=("busy",),
+            __properties=[_ARIA_LABEL],
+            aria_label=(f"`Drop it: ${{{key}}}`",),
             title="Use the model's value, or its parameter set's",
             size="x-small",
             variant="tonal",
