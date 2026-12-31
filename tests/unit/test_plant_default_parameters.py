@@ -10,9 +10,10 @@ import dataclasses
 import numpy as np
 import pytest
 
-from aquakin.plant import Aeration, CSTRUnit
+from aquakin.plant import Aeration, CSTRUnit, Plant
 from aquakin.plant.bsm import build_bsm1
 from aquakin.plant.bsm.bsm2 import BSM2_ASM1_PARAMETERS
+from aquakin.plant.calibrate import _PlantParamNamespace
 from tests.helpers import count_calls, single_cstr_plant
 
 
@@ -75,3 +76,12 @@ def test_a_replaced_model_gives_its_own_values(simple_model):
     edited = dataclasses.replace(simple_model, _default_parameters=values)
     plant.units["tank"].model = edited
     assert _assert_defaults(plant, {})[name] == 3.0 * first
+
+
+def test_a_fit_reads_the_names_once(asm1, monkeypatch):
+    """They were read again for each parameter: 0.2 s for BSM2's 143."""
+    plant = build_bsm1(asm1)
+    expected = {name: plant.parameter_index(name) for name in plant.parameter_names()}
+    calls = count_calls(monkeypatch, Plant, "_plant_param_index")
+    assert _PlantParamNamespace(plant).param_index == expected
+    assert len(expected) == 44 and len(calls) == 1

@@ -256,9 +256,7 @@ class _PlantParamNamespace:
     plant: Plant | CompiledPlant
 
     def __post_init__(self):
-        self.param_index = {
-            name: self.plant.parameter_index(name) for name in self.plant.parameter_names()
-        }
+        self.param_index = self.plant._plant_param_index()
         # Pull each parameter's declared transform / prior / bounds from its
         # owning model. A plant parameter is addressed ``"<model>.<param>"``; the
         # per-model tables are keyed by the model's own (namespaced) ``<param>``.
