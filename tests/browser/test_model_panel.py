@@ -215,3 +215,33 @@ def test_a_value_the_flowsheet_replaces_is_shown_and_an_edit_of_it_takes_effect(
     row.get_by_role("button", name="Drop it").click()
     expect(row.locator(".ak-own-value")).to_have_count(0)
     expect(notes).to_have_count(18)
+
+
+def test_the_models_own_value_is_used_in_place_of_the_sets(page):
+    """The field holds asm1's muH (6) and the project's set gives 4: a button
+    beside the set's value takes the 6, and dropping it goes back (#2229)."""
+    page.get_by_role("tab", name="Model").click()
+    row = page.locator(".ak-parameter").filter(has=page.get_by_text("muH", exact=True))
+    expect(row.locator(".ak-set-value")).to_contain_text("The parameter set gives 4 [bsm, at 15")
+    use = page.get_by_role("button", name="Use the model's value for muH", exact=True)
+    use.dblclick()
+    own = row.locator(".ak-own-value")
+    expect(own).to_contain_text(
+        "The plant uses 6.0, the flowsheet's own value, taken at the set's 15 degC."
+    )
+    expect(use).to_have_count(0)
+    expect(row.get_by_label("value", exact=True)).to_be_focused()  # the button went: the row keeps the focus
+    page.get_by_title("Undo the last edit of the flowsheet").click()
+    expect(own).to_have_count(0)  # one step, though pressed twice
+
+    use.click()
+    row.get_by_label("value", exact=True).blur()
+    page.get_by_role("button", name="Drop it: muH", exact=True).click()
+    expect(own).to_have_count(0)
+    expect(row.get_by_label("value", exact=True)).to_be_focused()
+    expect(use).to_be_visible()
+
+    # KS is not corrected for temperature: its value is at none.
+    page.get_by_role("button", name="Use the model's value for KS", exact=True).click()
+    ks = page.locator(".ak-parameter").filter(has=page.get_by_text("KS", exact=True))
+    expect(ks.locator(".ak-own-value")).to_contain_text("the flowsheet's own value. A value typed")

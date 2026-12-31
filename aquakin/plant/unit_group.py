@@ -4,22 +4,25 @@ A :class:`~aquakin.plant.units.UnitGroup` (an activated-sludge tank of zones)
 is several ordinary units the plant adds and wires as one. The plant keeps each
 group with the layout it added (``plant._unit_groups``), so the group's own
 endpoints resolve to its members' (:func:`member_endpoint`, called by
-``Plant._parse_endpoint``) and a flowsheet spec writes the group back as one
+``Plant._parse_endpoint`` and :func:`stream_endpoint`) and a flowsheet spec writes the group back as one
 unit (:func:`spec_endpoint`, :func:`is_internal`).
 """
 
 from __future__ import annotations
 
 import weakref
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from aquakin.core.hints import did_you_mean
 from aquakin.plant.clock_defaults import setting_record
 from aquakin.plant.derived import detach, settings
 from aquakin.plant.errors import UnknownPortError, WiringError, check_name
 from aquakin.plant.units import GroupLayout, ReadBackUnitGroup, UnitGroup
 
 if TYPE_CHECKING:  # pragma: no cover
+    from aquakin.plant.compiled import CompiledPlant
     from aquakin.plant.plant import Connection, Plant
 
 
@@ -123,7 +126,7 @@ def add_unit_group(plant: Plant, group: UnitGroup) -> None:
     plant._unit_groups[group.name] = PlacedGroup.of(group, layout)
 
 
-def member_endpoint(plant: Plant, endpoint: str, role: str) -> str:
+def member_endpoint(plant: Plant | CompiledPlant, endpoint: str, role: str) -> str:
     """The member endpoint a group's endpoint stands for; any other endpoint unchanged.
 
     Parameters
@@ -158,6 +161,52 @@ def member_endpoint(plant: Plant, endpoint: str, role: str) -> str:
             f"Unit '{name}' has no {role} port '{port}'; available: {list(ports)}."
         )
     return ports[port]
+
+
+def stream_endpoint(plant: Plant | CompiledPlant, stream: str) -> str:
+    """The endpoint ``stream`` stands for, on a unit of the plant.
+
+    Parameters
+    ----------
+    plant : Plant
+    stream : str
+        A registered stream name, a ``"unit.port"`` or a unit's name.
+
+    Returns
+    -------
+    str
+        What a registered name was given, or ``stream`` itself; a group's port
+        as its member's. Whether the plant has such a unit or port is not
+        checked, but for a group's.
+
+    Raises
+    ------
+    UnknownPortError
+        If a group has no such output port.
+    WiringError
+        If a group is named without a port and has several.
+    """
+    return member_endpoint(plant, plant.named_streams.get(stream, stream), "source")
+
+
+def stream_unit(plant: Plant | CompiledPlant, stream: str) -> str:
+    """The unit whose outlet ``stream`` is, so whose model labels its species
+    (:func:`stream_endpoint`, which raises for a group)."""
+    return stream_endpoint(plant, stream).partition(".")[0]
+
+
+def group_ports(plant: Plant | CompiledPlant, name: str | None = None) -> list[str]:
+    """The ``"group.port"`` output endpoints of every group, or of the group ``name``."""
+    names = plant._unit_groups if name is None else [name]
+    return [f"{n}.{port}" for n in names for port in plant._unit_groups[n].layout.outputs]
+
+
+def name_hint(plant: Plant | CompiledPlant, name: str, choices: Iterable[str]) -> str:
+    """The end of an unknown-stream message: the ports of the group ``name`` is,
+    else the ``choices`` close to it (:func:`~aquakin.core.hints.did_you_mean`)."""
+    if name in plant._unit_groups:
+        return f" '{name}' is a group of units; name its output port: {group_ports(plant, name)}."
+    return did_you_mean(name, choices)
 
 
 def refuse_lost_group_edits(plant: Plant) -> None:

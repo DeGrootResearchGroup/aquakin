@@ -142,6 +142,10 @@ basin:
   output_port: out
 ```
 
+Read and fit the tank by its own port: `plant.stream(sol, "basin.out")`, an
+observable of `plant.calibrate` or a sensor set, and a study's `streams:` and
+`observables:` all take `basin.out`.
+
 A spec wires a tank only through its ports. A connection drawn in Python to a
 zone inside the tank (from `basin_anox1.out`, say) cannot be written, and
 `to_spec` refuses it by name. Every inflow of the tank enters its first zone,

@@ -513,6 +513,27 @@ def _design_cstr(make_cstr_plant):
     return make_cstr_plant(), design
 
 
+@pytest.fixture(scope="module")
+def forward_fallback(simple_model):
+    """``run(use_design) -> (plant, design, tol, result)``: :func:`_design_cstr`'s
+    plant with a starved PTC, so its forward fallback reaches the steady state
+    at ``tol``. Each run compiles a forward solve of its own, so the tests that
+    read the same one share it; none changes the plant or the result."""
+    from tests.helpers import single_cstr_plant
+
+    plant, design = _design_cstr(lambda: single_cstr_plant(simple_model))
+    tol, runs = 1e-10, {}
+
+    def run(use_design):
+        d = design if use_design else None
+        if use_design not in runs:
+            runs[use_design] = plant.steady_state(design=d, max_iter=1, tol=tol, scale_floor=1e-6,
+                                                  arclength=False)
+        return plant, d, tol, runs[use_design]
+
+    return run
+
+
 @pytest.mark.parametrize("extra", [{}, {"atol": 1e-10}], ids=["default_atol", "atol"])
 def test_steady_state_forward_fallback_honours_design(extra, make_cstr_plant):
     # A starved PTC falls back to forward integration; that fallback must
@@ -552,16 +573,13 @@ def test_steady_state_design_forward_fallback_takes_criterion(criterion, make_cs
 
 
 @pytest.mark.parametrize("use_design", [False, True], ids=["plain", "design"])
-def test_steady_state_forward_fallback_holds_caller_tol(use_design, make_cstr_plant):
+def test_steady_state_forward_fallback_holds_caller_tol(use_design, forward_fallback):
     # A starved PTC falls back to a forward run, which must stop on the scaled
     # residual at the caller's ``tol`` / ``scale_floor`` (issue #741). On the
     # default norm test the run stops at a residual near ss_rtol=1e-3, orders
     # above ``tol``, and was still reported converged. The steady state is
     # A = B = 0.5 for the recorded feed (2.5 for the design feed).
-    plant, design = _design_cstr(make_cstr_plant)
-    tol = 1e-10
-    ss = plant.steady_state(design=design if use_design else None, max_iter=1, tol=tol,
-                            scale_floor=1e-6, arclength=False)
+    _, _, tol, ss = forward_fallback(use_design)
     assert ss.method == "ptc->forward"
     assert bool(ss.converged)
     assert ss.residual <= tol
@@ -629,15 +647,12 @@ def test_steady_state_forward_fallback_freezes_influent_at_influent_time(simple_
 
 
 @pytest.mark.parametrize("use_design", [False, True], ids=["plain", "design"])
-def test_steady_state_forward_fallback_matches_tight_ptc_root(use_design, make_cstr_plant):
+def test_steady_state_forward_fallback_matches_tight_ptc_root(use_design, forward_fallback):
     # With and without design overrides the forward rung lands on the root a
     # tightly converged PTC finds for the same feed, within the caller's tol.
-    plant, design = _design_cstr(make_cstr_plant)
-    d = design if use_design else None
-    tol = 1e-9
+    plant, d, tol, fb = forward_fallback(use_design)
     root = plant.steady_state(design=d, tol=1e-13, max_iter=400, fallback=False)
     assert root.method == "ptc" and bool(root.converged)
-    fb = plant.steady_state(design=d, tol=tol, max_iter=1, arclength=False)
     assert fb.method == "ptc->forward" and bool(fb.converged)
     # The slowest decay rate is the washout Q/V = 0.1 /s, so a scaled residual of
     # at most tol bounds each state's relative distance from the root by tol / 0.1.
@@ -910,7 +925,14 @@ def _recycle_loop_plant(net):
     return plant
 
 
-def test_colored_steady_state_on_a_recycle_loop_matches_closed_form(simple_model):
+@pytest.fixture(scope="module")
+def dense_loop_steady(simple_model):
+    """The recycle loop's steady state by the dense PTC, which the coloured
+    tests compare with."""
+    return _recycle_loop_plant(simple_model).steady_state(tol=1e-10)
+
+
+def test_colored_steady_state_on_a_recycle_loop_matches_closed_form(simple_model, dense_loop_steady):
     # A mixer -> CSTR -> 50/50 splitter loop (simple A -> B model, V = 100,
     # fresh feed Q = 10 of A = 1). The recycle only raises the flow through the
     # tank; the overall balance gives A = Q / (Q + k V) = 0.5, B = 0.5. The
@@ -920,8 +942,7 @@ def test_colored_steady_state_on_a_recycle_loop_matches_closed_form(simple_model
     assert plant._recycle._recycle_map_constant is True  # the colored path ran
     assert bool(colored.converged)
     np.testing.assert_allclose(np.asarray(colored.state), [0.5, 0.5], rtol=1e-8)
-    dense = _recycle_loop_plant(simple_model).steady_state(tol=1e-10)
-    np.testing.assert_allclose(np.asarray(colored.state), np.asarray(dense.state),
+    np.testing.assert_allclose(np.asarray(colored.state), np.asarray(dense_loop_steady.state),
                                rtol=1e-10)
 
 
@@ -944,12 +965,14 @@ def test_colored_steady_state_gradient_is_the_dense_gradient(simple_model):
     assert float(g_colored[0]) == float(jax.grad(steady_A)(params, False)[0])
 
 
-def test_colored_steady_state_rejected_by_its_guard_is_the_dense_solve(simple_model, monkeypatch):
+def test_colored_steady_state_rejected_by_its_guard_is_the_dense_solve(
+    simple_model, dense_loop_steady, monkeypatch
+):
     # With the sparsity pattern cut to the diagonal, the coloured Jacobian misses
     # the tank's A -> B coupling, the guard against the dense Jacobian rejects
     # it, and colored_jacobian=True solves exactly as the dense PTC does: through
     # the plant's cached compiled solve.
-    dense = _recycle_loop_plant(simple_model).steady_state(tol=1e-10)
+    dense = dense_loop_steady
 
     reject_colored_pattern(monkeypatch)
     plant = _recycle_loop_plant(simple_model)
@@ -1287,6 +1310,24 @@ def test_steady_state_dgsm_normal_input(bsm1):
             inputs=aquakin.InputDistribution("normal", transforms=transforms[:2]))
 
 
+def test_a_gaussian_steady_state_screen_is_read_in_transform_space(make_cstr_plant):
+    """The screen's bound is that of the closed form ``A = Q / (Q + k V)`` over the
+    same draws of ``log k``: each sample's sensitivity is taken to the space the
+    parameter is drawn in, where the Poincare constant applies."""
+    plant = make_cstr_plant()
+    k = float(plant.default_parameters()[0])
+    kw = dict(n_samples=16, seed=0,
+              inputs=aquakin.InputDistribution("normal", transforms=["positive_log"]))
+    res = plant.steady_state_dgsm(
+        [(0.7 * k, 1.4 * k)], output_fn=lambda y: y[:1], output_names=["A"],
+        wrt=[plant.parameter_names()[0]], y0=jnp.asarray([0.5, 0.5]), **kw)
+    # A draw is centred on the nominal k, so the band read is [k / sqrt(2), k sqrt(2)].
+    exact = aquakin.dgsm(lambda p: 10.0 / (10.0 + 100.0 * p[0]),
+                         [(k / np.sqrt(2.0), k * np.sqrt(2.0))], **kw)
+    np.testing.assert_allclose(np.asarray(res.sobol_total_bound)[0],
+                               np.asarray(exact.sobol_total_bound), rtol=1e-5)
+
+
 def test_dgsm_cond_filter_and_with_cond_factor():
     """The near-singular-Jacobian filter (the heavy-tail robustification) drops the
     samples it should and re-aggregation reuses the retained per-sample data. Fast
@@ -1609,7 +1650,11 @@ def test_arclength_state_is_differentiable_through_the_call():
     finite difference of the call and natural-parameter continuation's gradient
     agree with. The loop runs on the parameters' values, so it no longer reads
     a traced ``float``; the implicit-function rule supplies the derivative."""
-    from aquakin.integrate.steady import arclength_continuation_solve, continuation_solve
+    from aquakin.integrate.steady import (
+        arclength_continuation_solve,
+        continuation_solve,
+        make_arclength_kernels,
+    )
 
     known = jnp.array([2.0, 5.0, 0.5, 0.5, 100.0])
     target = jnp.array([1.0, 20.0, 0.3, 0.6, 300.0])
@@ -1632,10 +1677,21 @@ def test_arclength_state_is_differentiable_through_the_call():
     # Central difference of the call itself, step 1e-4 relative: truncation
     # O(h^2) ~ 1e-8 and the corrector's 1e-6-relative root over 2h ~ 1e-2
     # relative at worst, so 2e-2.
+    # Every difference runs on one set of kernels, built as the call builds its own.
     h = 1e-4 * np.abs(np.asarray(target))
+    scale = jnp.abs(_chemostat_exact(known))
+    kernels = make_arclength_kernels(_chemostat_rhs, scale)
+
+    def displaced(p):
+        return np.asarray(
+            arclength_continuation_solve(
+                _chemostat_rhs, known, _chemostat_exact(known), p, kernels=kernels, scale=scale
+            ).state
+        )
+
     for j in range(target.shape[0]):
         e = jnp.zeros_like(target).at[j].set(h[j])
-        fd = (np.asarray(arclength(target + e)) - np.asarray(arclength(target - e))) / (2 * h[j])
+        fd = (displaced(target + e) - displaced(target - e)) / (2 * h[j])
         np.testing.assert_allclose(forward[:, j], fd, rtol=2e-2, atol=1e-3)
 
     def natural(p):

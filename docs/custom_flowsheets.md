@@ -19,10 +19,9 @@ bsm1_feed = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
 
 ## A first flowsheet
 
-To assemble your own flowsheet, create a plant with its time unit, add the
-units (in any order: recycles are found automatically), wire the influents and
-connections, and solve. The flowsheet is built in a function here because
-later sections extend copies of it:
+To assemble your own flowsheet, create a plant with its time unit, add the units (in any
+order: recycles are found automatically), wire the influents and connections, and solve.
+The flowsheet is built in a function here because later sections extend copies of it:
 
 ```python
 def two_tanks(name):
@@ -44,14 +43,13 @@ print("effluent SNH:", round(float(plant.stream(sol, "aerobic.out").C_named("SNH
 # effluent SNH: 32.4
 ```
 
-With no clarifier to hold the sludge, the biomass washes out of these two
-tanks, so there is no nitrification and the effluent ammonia ends up above the
-feed's (organic nitrogen is still released);
-[An activated-sludge line](#an-activated-sludge-line) adds the clarifier and
-the sludge recycles. A plant can still be extended after it has
-been solved: units, connections and influents added later are used by the next
-solve and by `plant.stream`. A solution from before the change keeps the old
-layout, so solve again before reading streams from the extended plant.
+With no clarifier to hold the sludge, the biomass washes out of these two tanks, so
+there is no nitrification and the effluent ammonia ends up above the feed's (organic
+nitrogen is still released); [An activated-sludge line](#an-activated-sludge-line) adds
+the clarifier and the sludge recycles. A plant can still be extended after it has been
+solved: units, connections and influents added later are used by the next solve and by
+`plant.stream`. A solution from before the change keeps the old layout, so solve again
+before reading streams from the extended plant.
 
 ### The plant's time unit
 
@@ -92,9 +90,12 @@ print(sol_ev.events_log)
 # [(5.0, 'slug')]
 ```
 
-This flattening holds while every unit's states are contiguous; under the
-heat-balance temperature model (below) the temperatures sit at the end of the
-flat vector instead.
+% invisible-code-block: python
+%     assert round(float(plant.stream(sol, "aerobic.out").C_named("SNH")[-1]), 1) == 32.4
+%     assert sol_ev.events_log == [(5.0, "slug")]
+
+This flattening holds while every unit's states are contiguous; under the heat-balance
+temperature model (below) the temperatures sit at the end of the flat vector instead.
 
 ## An activated-sludge line
 
@@ -135,11 +136,10 @@ with a `WiringError` naming its units when the plant is solved.
 
 ### Flows
 
-The clarifier's `underflow_Q` is the pumped underflow, the RAS plus the WAS
-flow; the overflow is whatever is left of its inflow. The `sludge_split`
-splitter returns a fixed RAS flow and wastes the rest of the underflow, here
-400 m³/d. The nitrate recycle is a pumped flow of the `aerobic_split` splitter
-in the same way:
+The clarifier's `underflow_Q` is the pumped underflow, the RAS plus the WAS flow; the
+overflow is whatever is left of its inflow. The `sludge_split` splitter returns a fixed
+RAS flow and wastes the rest of the underflow, here 400 m³/d. The nitrate recycle is a
+pumped flow of the `aerobic_split` splitter in the same way:
 
 ```python
 from aquakin.plant import SetpointSplitter, TakacsClarifier
@@ -189,8 +189,7 @@ for: `plant.stream(sol, "effluent")`, `plant.effluent_stream(sol)` and
 
 ### Solving it
 
-Find the steady state, then run a day from it and read the effluent and the
-sludge age:
+Find the steady state, then run a day from it and read the effluent and the sludge age:
 
 ```python
 line_ss = line.steady_state()
@@ -540,6 +539,7 @@ for label, plant_, state in (("15 °C", line, line_ss.state), ("10 °C", cold, c
 ```
 
 % invisible-code-block: python
+%     assert f"{float(removal):.1f}" == "8.0"   # the disinfection credit above
 %     assert round(line.named_state(line_ss.state)["aerobic"]["SNH"], 1) == 1.5
 %     assert round(cold.named_state(cold_ss.state)["aerobic"]["SNH"], 1) == 8.8
 

@@ -92,9 +92,10 @@ study:
 
 The experiments start the search and keep their number of samples. The study
 writes `design.yaml`: the optimized experiments as an `experiments:` list, in
-the study's time unit, ready to paste into a `fisher` or `calibrate` study (add
-each run's `data:` once it is made); the criterion at the start and at the
-optimum; and each parameter's standard deviation at both.
+the study's time unit, ready to paste into a `fisher` study (in a `calibrate`
+study, once a run is made, its `data:` table takes the place of `t_obs`); the
+criterion at the start and at the optimum; and each parameter's standard
+deviation at both.
 
 The `simulate` and `rank` kinds do not take a reactor yet. The editor lists a
 reactor study and runs it, but its dialog edits only flowsheet studies; change a

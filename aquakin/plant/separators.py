@@ -258,6 +258,8 @@ class IdealThickener(StatelessUnit, FlowParameterized):
             self.overflow_port: Stream(Q=Q_over, C=C_over, model=self.model, scalars=s_in.scalars),
         }
 
+    constant_flow_gain = True
+
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """Nominal linear flow rule for the recycle-flow pre-solve.
 

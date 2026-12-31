@@ -155,6 +155,8 @@ class HydraulicDelayUnit(DeclaredStateUnit, StateOutletsUnit, FlowParameterized)
             )
         }
 
+    constant_flow_gain = True
+
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """The outlet flow is the held-flow state (the delayed flow), read from
         the unit's own state in ``ctx``."""

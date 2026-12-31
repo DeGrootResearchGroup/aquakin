@@ -38,7 +38,7 @@ from aquakin.core.tracing import is_traced
 __all__ = ["at_least", "safe_log", "safe_pow", "safe_sqrt"]
 
 
-def at_least(x: ArrayLike, bound: ArrayLike) -> jnp.ndarray:
+def at_least(x: ArrayLike, bound: ArrayLike, slack: ArrayLike | None = None) -> jnp.ndarray:
     """``max(x, bound)``, whose derivative is ``x``'s at ``x == bound``.
 
     ``jnp.maximum`` gives each argument half of it at a tie, and a value is often
@@ -54,13 +54,24 @@ def at_least(x: ArrayLike, bound: ArrayLike) -> jnp.ndarray:
         The value to bound, of any shape.
     bound : jax.typing.ArrayLike
         Its lower bound.
+    slack : jax.typing.ArrayLike, optional
+        How far below ``bound`` still counts as on it for the derivative: the
+        round-off of an ``x`` that is computed and belongs on its bound. The value
+        is ``bound`` there as without it. Default ``None``: none.
 
     Returns
     -------
     jnp.ndarray
         ``x`` where it is not below ``bound`` (NaN stays NaN), else ``bound``.
     """
-    return jnp.where(jnp.asarray(x) < bound, bound, x)
+    x = jnp.asarray(x)
+    if slack is None:
+        return jnp.where(x < bound, bound, x)
+    # The bound's value with the derivative of ``x``: the difference is exactly 0.
+    bound = jnp.asarray(bound)
+    on_bound = lax.stop_gradient(bound) + (x - lax.stop_gradient(x))
+    held = jnp.where(x < bound - slack, bound, on_bound)
+    return jnp.where(x < bound, held, x)
 
 
 def safe_log(x):

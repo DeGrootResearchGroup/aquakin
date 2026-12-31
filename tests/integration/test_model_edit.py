@@ -1388,6 +1388,7 @@ def test_the_worker_describes_a_set_as_the_model_loaded_with_it(tmp_path):
     assert info["values"]["kH"] == "9 [koch_2000, at 20 degC, theta from koch_2000]"
     assert info["values"]["KSTO"] == "0.1 [koch_2000, at 20 degC, not temperature-corrected]"
     assert info["values"]["KALK"].endswith("(0.1 mol/m3)")
+    assert info["temperatures"]["kH"] == "20 degC" and "KSTO" not in info["temperatures"]
     assert not replies[1]["ok"] and "no parameter set 'koch'" in replies[1]["error"]
     changed = replies[2]["result"]
     assert info["cautions"] == [] and len(changed["cautions"]) == 1
@@ -1465,6 +1466,44 @@ def test_a_unit_that_breaks_the_benchmarks_set_is_refused(bsm1_project):
                          edits={"parameters": {"muH": {"units": "1/h"}}})  # fmt: skip
     assert bsm1_project.read_bytes() == before
     assert not (bsm1_project.parent / "models").exists()
+
+
+@pytest.mark.parametrize(("unit", "shown"), [("kg_COD/m3", "kg_COD/m3"), ("", "no unit")])
+def test_a_new_unit_the_sets_value_cannot_be_converted_to_is_refused(bsm1_project, unit, shown):
+    """The set's number would be kept under a unit of another quantity (#2230).
+    Loading the model without the set, as the refusal says, lets it be saved."""
+    before = bsm1_project.read_bytes()
+    request = {"model": "asm1", "name": "mine", "edits": {"parameters": {"muH": {"units": unit}}}}
+    with pytest.raises(ModelEditError, match=f"'bsm'.*gives muH in 1/d.*converted to {shown}") as e:
+        save_model_edits(load_spec_file(bsm1_project), bsm1_project, **request)
+    assert [p["field"] for p in e.value.errors] == ["parameters.muH"]
+    assert bsm1_project.read_bytes() == before
+    assert not (bsm1_project.parent / "models").exists()
+
+    spec = load_spec_file(bsm1_project)
+    del spec["models"]["asm1"]["parameter_set"], spec["models"]["asm1"]["sha256"]
+    save_model_edits(spec, bsm1_project, **request)
+    saved = yaml.safe_load((bsm1_project.parent / "models" / "mine.yaml").read_text())
+    assert saved["parameters"]["muH"]["units"] == unit
+
+
+def test_a_model_that_had_such_a_unit_can_still_be_edited(bsm1_project):
+    """Only the edits' own units are refused: a model saved with one before
+    (#2230) can have its other values edited, and the unit put right."""
+    models = bsm1_project.parent / "models"
+    models.mkdir()
+    (models / "mine.yaml").write_text(
+        "model: {name: mine, extends: asm1}\nparameters: {muH: {units: kg_COD/m3}}\n"
+    )
+    spec = load_spec_file(bsm1_project)
+    for unit in spec["units"].values():
+        if unit.get("model") == "asm1":
+            unit["model"] = "mine"
+    spec["models"] = {"mine": {"source": "models/mine.yaml", "parameter_set": "bsm"}}
+    for edit in ({"muA": {"value": "0.4"}}, {"muH": {"units": "1/d"}}):
+        save_model_edits(spec, bsm1_project, model="mine", edits={"parameters": edit})
+    saved = yaml.safe_load((models / "mine.yaml").read_text())["parameters"]
+    assert saved["muH"] == {"units": "1/d"} and saved["muA"]["value"] == 0.4
 
 
 def test_the_matrix_at_a_flowsheets_values_is_the_one_its_plant_runs(tmp_path):

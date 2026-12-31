@@ -112,9 +112,9 @@ that imports both. Keep it that way rather than copying knowledge across:
   `ui-widget/src/FlowsheetCanvas.vue`): replacing Vue Flow's lists rebuilds every
   node (losing its measured size) and re-validates every edge, dropping some.
 - **Wire validation sits on the handles** (`UnitNode.vue`), never on Vue Flow's
-  canvas-wide validator (prop, `useVueFlow` options or store), which runs on every
-  edge `addEdges` adds and refuses a used handle, dropping a wire Python holds.
-  `tests/ui/test_widget_source.py` pins the placement.
+  canvas-wide validator (prop, `useVueFlow` options or store), which runs on every edge `addEdges` adds and refuses a used handle, dropping a wire Python holds.
+  `tests/ui/test_widget_source.py` pins the placement. The page applies messages in the order sent only because
+  `ordered.js` keeps wslink's reads in order (#2224): a value set twice in quick succession (`busy`) relies on it.
 - **No echoes:** removals and selection changes the canvas makes while applying
   Python's update are not reported back. When Python keeps a selection the canvas
   did not make (unreadable form edits), `_show_kept_selection` sends it back.

@@ -17,7 +17,7 @@ number of taps.
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from typing import TYPE_CHECKING
 
 from aquakin.core.hints import did_you_mean
@@ -27,6 +27,7 @@ from aquakin.plant.translators import (
     ModelCheckedTranslator,
     SourceModelTranslator,
     TargetModelTranslator,
+    UnitScalingTranslator,
     end_models,
     passes_on_as_is,
 )
@@ -135,18 +136,58 @@ def _refuse_fan_out(plant: Plant, unit: str, port: str, dest: str) -> None:
             )
 
 
+def _doubled(plant: Plant) -> list[tuple[str, str]]:
+    """Each input port fed more than once, then each outlet more than one
+    material inlet takes: what is wrong, and which connections with what to do."""
+    fed, taken = defaultdict(list), defaultdict(list)
+    for c in plant.connections:
+        fed[c.to_unit, c.to_port].append(_feeder(c))
+        if c.from_unit is not None and not is_tap(plant, c.to_unit):
+            taken[c.from_unit, c.from_port].append(f"{c.to_unit}.{c.to_port}")
+    return [
+        (
+            f"input port '{u}.{p}' is fed by {len(ends)} streams",
+            _what_to_do(
+                ends, "a port takes one stream", "join them in a mixer that feeds the port"
+            ),
+        )
+        for (u, p), ends in fed.items()
+        if len(ends) > 1
+    ] + [
+        (
+            f"output port '{u}.{p}' feeds {len(ends)} units",
+            _what_to_do(
+                ends, "an outlet's stream goes to one unit", "divide the stream with a splitter"
+            ),
+        )
+        for (u, p), ends in taken.items()
+        if len(ends) > 1
+    ]
+
+
+def _what_to_do(ends: list[str], rule: str, instead: str) -> str:
+    """The rest of a doubled port's message: the other ``ends`` of its
+    connections and the remedy (``instead``, or for one connection made twice,
+    to remove the repeat)."""
+    named = list(dict.fromkeys(ends))
+    if len(named) == 1:
+        return (
+            f" ({named[0]}, connected {len(ends)} times); remove the repeats from plant.connections"
+        )
+    fed_in = any(end.startswith("influent ") for end in named)
+    how = (
+        "take these out (an influent with plant.remove_influent, a unit's from plant.connections)"
+        if fed_in
+        else "remove these connections from plant.connections"
+    )
+    return f" ({', '.join(named)}); {rule}, so {how} and {instead}"
+
+
 def wiring_errors(plant: Plant) -> list[str]:
     """Every input port fed more than once and every outlet consumed by more
-    than one material inlet among the plant's connections, as messages."""
-    fed = Counter((c.to_unit, c.to_port) for c in plant.connections)
-    consumed = Counter(
-        (c.from_unit, c.from_port)
-        for c in plant.connections
-        if c.from_unit is not None and not is_tap(plant, c.to_unit)
-    )
-    return [f"input port '{u}.{p}' is fed by {n} streams" for (u, p), n in fed.items() if n > 1] + [
-        f"output port '{u}.{p}' feeds {n} units" for (u, p), n in consumed.items() if n > 1
-    ]
+    than one material inlet among the plant's connections, as messages. What a
+    run raises (:func:`refuse_miswired`) also names the streams and the remedy."""
+    return [fault for fault, _ in _doubled(plant)]
 
 
 def _species_differ(one, other) -> tuple | None:
@@ -183,14 +224,20 @@ def _ends_disagree(source, target) -> str | None:
     )
 
 
-def translator_mismatch(translator, source_model, target_model) -> str | None:
+#: What to do about a translator built for other models than it connects.
+_REBUILD = "Build the translator with the models it connects."
+
+
+def translator_mismatch(
+    translator, source_model, target_model, remedy: str = _REBUILD
+) -> str | None:
     """Why ``translator`` cannot connect ``source_model`` to ``target_model``.
 
     A translator reads and writes species by index, converts from the units its
     models declare and may read contents from their parameters
     (:class:`~aquakin.plant.translators.ModelCheckedTranslator`). A model with
     another species list, with a species in another unit or without a content it
-    needs would be read wrong, silently.
+    needs would be read wrong, silently. ``remedy`` is the message's advice.
 
     Returns
     -------
@@ -212,19 +259,40 @@ def translator_mismatch(translator, source_model, target_model) -> str | None:
         if species is None:
             return (
                 f"the translator's {side} model is '{built}', but the {side} of this "
-                f"connection uses model '{used}' with a different species list. Build the "
-                "translator with the models it connects."
+                f"connection uses model '{used}' with a different species list. {remedy}"
             )
         return (
             f"the translator was built for a {side} model declaring '{species}' in "
-            f"'{built}', but the {side} of this connection declares it in '{used}'. "
-            "Build the translator with the models it connects."
+            f"'{built}', but the {side} of this connection declares it in '{used}'. {remedy}"
         )
     if source_model is None or target_model is None:
         return None
     if isinstance(translator, ModelCheckedTranslator):
         return translator.models_problem(source_model, target_model)
     return None
+
+
+def _make_again(conn, source, target) -> str:
+    """The advice for a connection whose units aquakin scaled by itself (its
+    user built no translator) and whose end now runs another model."""
+    end = f"{conn.to_unit}.{conn.to_port}"
+    differs = _species_differ(source, target)
+    given = ", translator=..." if differs is not None and differs[0] is None else ""
+    if conn.from_unit is None:
+        name = conn.from_port
+        steps = (
+            f"plant.remove_influent('{name}'), then "
+            f"plant.add_influent('{name}', ..., to='{end}'{given})"
+        )
+    else:
+        steps = (
+            f"remove it from plant.connections, then "
+            f"plant.connect('{_feeder(conn)}', '{end}'{given})"
+        )
+    return (
+        "The translator is the unit scaling that was added when the connection was made, "
+        f"before a model was changed. Make the connection again: {steps}."
+    )
 
 
 def connection_model_errors(plant: Plant) -> list[str]:
@@ -243,7 +311,9 @@ def connection_model_errors(plant: Plant) -> list[str]:
         if passes_on_as_is(conn.translator):
             problem = _ends_disagree(source, target)
         else:
-            problem = translator_mismatch(conn.translator, source, target)
+            scaled = type(conn.translator) is UnitScalingTranslator
+            remedy = _make_again(conn, source, target) if scaled else _REBUILD
+            problem = translator_mismatch(conn.translator, source, target, remedy)
         if problem:
             problems.append(
                 f"Connection {_feeder(conn)} -> {conn.to_unit}.{conn.to_port}: {problem}"
@@ -262,9 +332,10 @@ def refuse_miswired(plant: Plant) -> None:
     Raises
     ------
     WiringError
-        The first of :func:`wiring_errors` and :func:`connection_model_errors`.
+        The first of :func:`wiring_errors`, with the streams (or units) and
+        what to do, and :func:`connection_model_errors`.
     """
-    problems = wiring_errors(plant) + connection_model_errors(plant)
+    problems = [fault + rest for fault, rest in _doubled(plant)] + connection_model_errors(plant)
     if problems:
         raise WiringError(problems[0])
 

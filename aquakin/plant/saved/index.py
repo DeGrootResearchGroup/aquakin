@@ -33,8 +33,10 @@ import numpy as np
 import yaml
 
 from aquakin.core.units import prettify_units
+from aquakin.plant.errors import WiringError
 from aquakin.plant.measures import KEYWORDS, Measure, as_measure, channel_unit
 from aquakin.plant.saved.common import DRAWS_FILE, INDEX_FILE, STATES_DIR
+from aquakin.plant.unit_group import stream_unit
 from aquakin.utils.result_files import (
     CSV_ENCODING,
     CSV_STYLES,
@@ -284,8 +286,7 @@ def model_of(plant, stream: str):
     stream leaves (or the unit itself, named alone)."""
     if stream in plant.influents:
         return plant.influents[stream].model
-    unit = plant.named_streams.get(stream, stream).split(".", 1)[0]
-    return plant.units[unit].model
+    return plant.units[stream_unit(plant, stream)].model
 
 
 def flowsheet_plant(flowsheet: Path | None):
@@ -319,8 +320,10 @@ def plant_units(plant, streams: list[str]) -> tuple[dict, str | None]:
     for stream in streams:
         try:
             model = model_of(plant, stream)
-        except KeyError:
-            continue  # a stream (or unit) the plant no longer has: no units
+        except (KeyError, WiringError):
+            # A stream (or unit) the plant no longer has, or a group of several
+            # outlets named without one: no units.
+            continue
         species = {sp: prettify_units(model.units_of(sp)) for sp in model.species}
         units[stream] = {
             "Q": f"m³/{clock}" if clock else "",
