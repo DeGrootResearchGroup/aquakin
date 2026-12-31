@@ -205,7 +205,8 @@ species match. Parse errors from `load_spec_file` are `SpecError`s. Every
 model is listed under `models:` as `shipped` or a YAML file path relative to the
 spec, with a sha256 of its content (`extends` resolved; a mismatch on read is a
 `SpecWarning`), and the plant's defaults for its parameters (`parameters:`,
-`Plant._parameter_defaults`, set by `build_bsm1`) when it has any: written only
+`Plant._parameter_defaults`, set by `build_bsm1` and `build_bsm2` through
+`bsm2.set_benchmark_defaults`) when it has any: written only
 when set and a `parameters:<model>` fingerprint input only when set, so older
 specs keep their fingerprints; a snapshot or a model rename carries them. An
 entry's `parameter_set:` is applied by the loader, so the model's own fingerprint
@@ -238,7 +239,7 @@ a flow setpoint), and `_plant_param_index` raises on any duplicate key. Pinned b
 plant (translators, temperature seed, reagent, influent T) rebuild with an
 identical spec, initial state and bit-identical RHS, and the
 `aquakin/projects/bsm2` project (its 15 °C ASM1 a model file extending `asm1`)
-rebuilds `build_bsm2`'s plant run with the BSM2 parameters bit-identically.
+rebuilds `build_bsm2`'s plant bit-identically, its default parameters included.
 
 **The temperature model is `options: temperature_model`** (`spec.TEMPERATURE_MODELS`:
 `algebraic` | `heat_balance`, the classes of `plant/temperature.py` by exact type; a
