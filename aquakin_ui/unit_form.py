@@ -133,11 +133,15 @@ def mark_applied(self: Editor) -> None:
     ``true`` it set while typing can reach Python after the request that
     applies the edits. Python then holds ``False``, trame (which sends only a
     value that differs from its last push) sends nothing, and the page keeps
-    ``true``. ``true`` pushed first makes ``False`` a change that is sent.
+    ``true``. So trame is made to forget its last push, and ``False`` is sent.
+
+    It goes in the same message as the form's new rows: an edit made between
+    two messages would be marked as none, and lost at the next selection. So
+    nothing is flushed here.
     """
-    with self.state:
-        self.state.sel_dirty = True
     self.state.sel_dirty = False
+    self.state.dirty("sel_dirty")
+    self.server.clear_state_client_cache("sel_dirty")
 
 
 def use_model(self: Editor, old: str, new: str, pending: list[dict] | None = None) -> None:
