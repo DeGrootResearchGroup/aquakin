@@ -142,7 +142,7 @@ def mineral_ionic_strength(C, h, K, ions, I_offset, unpaired=None):
     return I
 
 
-def activity_per_total(h, K, I, A, model: str) -> Callable:
+def activity_per_total(h, K, I, A, model: str, *, ions_counted: bool = False) -> Callable:
     """Free-ion activity per unit total concentration, at ``a_H = h``.
 
     An acid/base system's species obey mass action in *activities*
@@ -173,6 +173,10 @@ def activity_per_total(h, K, I, A, model: str) -> Callable:
     model : str
         Activity model: ``"none"``, ``"davies"`` or ``"debye_huckel"``
         (static, branched at trace time).
+    ions_counted : bool, optional
+        Whether ``I`` counts every ion ``per_total`` is asked for, so that at an ``I``
+        of 0 none is there and the derivative stays finite
+        (:func:`aquakin.core.ph_solver._sqrt_ionic_strength`).
 
     Returns
     -------
@@ -187,8 +191,8 @@ def activity_per_total(h, K, I, A, model: str) -> Callable:
     K_c, h_c = K, h
     if use_activity:
         I = jnp.maximum(I, 0.0)
-        sqrt_I = _sqrt_ionic_strength(I)
-        K_c, g1 = _conditional_constants(K, I, A, model)
+        sqrt_I = _sqrt_ionic_strength(I, ions_counted)
+        K_c, g1 = _conditional_constants(K, I, A, model, ions_counted=ions_counted)
         h_c = h / g1  # proton concentration
 
     def per_total(z2, fraction):
@@ -253,6 +257,11 @@ def _aqueous_state(plan: PrecipitationPlan) -> Callable:
     # a shared field already reflects the full solution composition.
     ic_field = plan.ionic_strength_field
     ic_ions = plan.ionic_strength_ions
+    # An ``activities:`` ion of no mineral adds nothing to the ionic strength, and a
+    # field's ionic strength is not known to count any.
+    counted = {idx for idx, _, z2, _ in ic_ions if z2 > 0.0}
+    read = {a.index for a in plan.activities} | {idx for idx, *_ in ic_ions}
+    ions_counted = ic_field is None and read <= counted
     pair = None
     if plan.pairing is not None:
         solve_I = model != "none" and ic_field is None
@@ -279,7 +288,8 @@ def _aqueous_state(plan: PrecipitationPlan) -> Callable:
         unpaired: dict = {}
         if pair is not None:
             unpaired, I = pair(C, h, K, T_kelvin, I, A)
-        return Aqueous(h, K, activity_per_total(h, K, I, A, model), T_kelvin, unpaired)
+        per_total = activity_per_total(h, K, I, A, model, ions_counted=ions_counted)
+        return Aqueous(h, K, per_total, T_kelvin, unpaired)
 
     return state
 

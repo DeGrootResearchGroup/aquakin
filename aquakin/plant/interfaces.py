@@ -73,7 +73,6 @@ import equinox as eqx
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.core.kernels import smaller_amount
 from aquakin.plant.streams import FEED_T_SCALAR
 from aquakin.utils.units import conversion_factor
 
@@ -332,6 +331,16 @@ def nitrogen_contents(kind: str, source: tuple, target: tuple) -> _NitrogenConte
     return _NitrogenReader(asm[0], adm[0], kind)(asm[1], adm[1])
 
 
+def _drawn(wanted, available):
+    """``min(wanted, available)``: how much of one pool another draws.
+
+    Where both are exactly 0 its derivative by either is 0, the one from above: more
+    of the one draws nothing while the other is 0. ``jnp.minimum`` alone gives half
+    of each there.
+    """
+    return jnp.where((wanted == 0.0) & (available == 0.0), 0.0, jnp.minimum(wanted, available))
+
+
 @dataclass
 class ASM1toADM1:
     """ASM1 -> ADM1 interface (``asm2adm``).
@@ -438,17 +447,17 @@ class ASM1toADM1:
         SO, SNO, SS, XS = c["SO"], c["SNO"], c["SS"], c["XS"]
         XBH, XBA, SNH = c["XB_H"], c["XB_A"], c["SNH"]
         demand = SO + self.CODequiv * SNO
-        taken = smaller_amount(demand, SS)
+        taken = _drawn(demand, SS)
         ut_SS = SS - taken
         demand = demand - taken
-        taken = smaller_amount(demand, XS)
+        taken = _drawn(demand, XS)
         ut_XS = XS - taken
         demand = demand - taken
-        taken = smaller_amount(demand, XBH)
+        taken = _drawn(demand, XBH)
         ut_XBH = XBH - taken
         n_released = taken * fnbac
         demand = demand - taken
-        taken = smaller_amount(demand, XBA)
+        taken = _drawn(demand, XBA)
         ut_XBA = XBA - taken
         n_released = n_released + taken * fnbac
         demand = demand - taken
@@ -495,10 +504,10 @@ class ASM1toADM1:
         nitrogen contents.
         """
         fnaa, frlixs = n.protein, self.frlixs
-        saa = smaller_amount(ut_SS, ut_SND / fnaa)
+        saa = _drawn(ut_SS, ut_SND / fnaa)
         ut_SS = ut_SS - saa
         ut_SND = ut_SND - saa * fnaa
-        xpr1 = smaller_amount(ut_XS, ut_XND / fnaa)
+        xpr1 = _drawn(ut_XS, ut_XND / fnaa)
         rem = ut_XS - xpr1
         xli1 = frlixs * rem
         xch1 = (1.0 - frlixs) * rem
@@ -561,15 +570,15 @@ class ASM1toADM1:
         fsni, fsni_adm = self.fsni, n.adm_inert
         inertS = SI * (fsni / fsni_adm)
         ut_SI = SI - SI * (fsni / fsni_adm)
-        taken = smaller_amount(ut_SI, ut_SND / fsni_adm)
+        taken = _drawn(ut_SI, ut_SND / fsni_adm)
         inertS = inertS + taken
         ut_SI = ut_SI - taken
         ut_SND = ut_SND - taken * fsni_adm
-        taken = smaller_amount(ut_SI, ut_XND / fsni_adm)
+        taken = _drawn(ut_SI, ut_XND / fsni_adm)
         inertS = inertS + taken
         ut_SI = ut_SI - taken
         ut_XND = ut_XND - taken * fsni_adm
-        taken = smaller_amount(ut_SI, ut_SNH / fsni_adm)
+        taken = _drawn(ut_SI, ut_SNH / fsni_adm)
         inertS = inertS + taken
         ut_SI = ut_SI - taken
         ut_SNH = ut_SNH - taken * fsni_adm

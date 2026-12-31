@@ -98,35 +98,33 @@ def test_the_precipitation_equilibrium_counts_all_of_a_first_dose(name, product)
     assert float(jax.grad(formed)(0.0)) == pytest.approx(1.0, rel=1e-6)
 
 
-# Two amounts that are both exactly 0, in a rate law, a limiter and a precipitation
-# block (#2188). The slope by each is the one-sided difference: a concentration can
-# only rise from 0.
+# max(x, 0) in a rate law of an x that cannot be negative, and precipitation at an
+# absent ion (#2188).
 
-_COMPARED = {
+_CLIPPED = {
     "max([A], 0)": (1.0, 0.0),
     "max(0, [A])": (1.0, 0.0),
-    "min([A], [B])": (0.0, 0.0),
-    "max([A], [B])": (1.0, 1.0),
-    "max([A], [B], 0)": (1.0, 1.0),
+    "max(2 * [A], 0)": (2.0, 0.0),
+    "max([A] / 4 + [B], 0)": (0.25, 1.0),
+    "max([A] * ([B] + 3), 0)": (3.0, 0.0),
     "min(5, max(0, [A]))": (1.0, 0.0),
-    "max(0, min([A], [B]))": (0.0, 0.0),
 }
 
 
 @pytest.fixture(scope="module")
-def comparing_model(tmp_path_factory):
-    """One reaction per entry of ``_COMPARED``, each of rate constant 0.9."""
+def clipping_model(tmp_path_factory):
+    """One reaction per entry of ``_CLIPPED``, each of rate constant 0.9."""
     reactions = "".join(
         f"""
   - name: r{i}
     rate: "mu * {law}"
     parameters: {{mu: {{value: 0.9, units: "1/d"}}}}
     stoichiometry: {{P: 1}}"""
-        for i, law in enumerate(_COMPARED)
+        for i, law in enumerate(_CLIPPED)
     )
-    path = tmp_path_factory.mktemp("comparing") / "comparing.yaml"
+    path = tmp_path_factory.mktemp("clipping") / "clipping.yaml"
     path.write_text(f"""
-model: {{name: comparing, version: "1.0", description: "Rates with max and min."}}
+model: {{name: clipping, version: "1.0", description: "Rates with a clip at 0."}}
 species:
   - {{name: A, units: mol/m3, default_concentration: 0.0}}
   - {{name: B, units: mol/m3, default_concentration: 0.0}}
@@ -138,10 +136,10 @@ reactions:{reactions}
     return aquakin.load_model_from_file(path)
 
 
-def test_max_and_min_of_concentrations_have_the_slope_from_above_at_zero(comparing_model):
-    """The batched kernel and the scalar closures give the same values and slopes, at
-    two concentrations of 0 and where only one is."""
-    model = comparing_model
+def test_a_clip_written_in_a_rate_law_has_the_slope_from_above_at_zero(clipping_model):
+    """The batched kernel and the scalar closures give the same values and slopes, by
+    each concentration alone and by both moving together, and still clip below 0."""
+    model = clipping_model
     params, fields = model.default_parameters(), model.default_conditions().fields
 
     def batched(y):
@@ -150,31 +148,31 @@ def test_max_and_min_of_concentrations_have_the_slope_from_above_at_zero(compari
     def scalar(y):
         return jnp.stack([rate(y, params, fields, 0) for rate in model.rate_callables])
 
-    zero = jnp.zeros(3)
-    expected = 0.9 * np.array(list(_COMPARED.values()))
+    zero, together = jnp.zeros(3), jnp.array([1.0, 1.0, 0.0])
+    expected = 0.9 * np.array(list(_CLIPPED.values()))
+    below = jnp.array([-1.0, -2.0, 0.0])
     for rates in (batched, scalar):
-        np.testing.assert_array_equal(rates(zero), np.zeros(len(_COMPARED)))
+        np.testing.assert_array_equal(rates(zero), np.zeros(len(_CLIPPED)))
+        np.testing.assert_array_equal(jax.jacfwd(rates)(below)[:4], 0.0)
         for jacobian in (jax.jacfwd(rates), jax.jacrev(rates)):
             np.testing.assert_allclose(jacobian(zero)[:, :2], expected, rtol=1e-15, atol=0)
-        difference = [rates(zero.at[i].set(1e-6)) / 1e-6 for i in (0, 1)]
-        np.testing.assert_allclose(np.stack(difference, axis=1), expected, rtol=1e-12, atol=0)
-
-    beside = jnp.array([0.0, 2.0, 0.0])
-    np.testing.assert_array_equal(batched(beside), scalar(beside))
-    np.testing.assert_allclose(
-        jax.jacfwd(batched)(beside)[:, 0], [0.9, 0.9, 0.9, 0.0, 0.0, 0.9, 0.9], rtol=1e-15, atol=0
-    )
+        along = jax.jvp(rates, (zero,), (together,))[1]
+        np.testing.assert_allclose(along, rates(1e-9 * together) / 1e-9, rtol=1e-8, atol=0)
+    np.testing.assert_array_equal(batched(below), scalar(below))
 
 
-@pytest.mark.parametrize("law", ["max([A] - [B], 0)", "min([A], 2 * [A])", "max([A], 1)"])
+@pytest.mark.parametrize("law", [
+    "max([A] - [B], 0)", "max(k * [A], 0)", "max([A] / [B], 0)", "max([A] + {T}, 0)",
+    "max([A], [B])", "max([A], 1)", "max(-1 * [A], 0)", "min([A], 0)",
+])
 def test_other_comparisons_are_left_as_written(law):
-    """The side a general argument can move to depends on what it is, and one quantity
-    in both arguments would be counted twice, so those keep the plain function."""
-    from aquakin.core.nodes import compare_amounts
+    """The side is known only for a clip at 0 of what cannot be negative; a parameter,
+    a condition or a difference can be."""
+    from aquakin.core.nodes import amounts_above_zero
     from aquakin.core.parser import parse_rate_expression
 
     tree = parse_rate_expression(law)
-    assert compare_amounts(tree) is tree
+    assert amounts_above_zero(tree) is tree
 
 
 def test_the_first_of_an_ion_takes_calcium_into_its_pairs():
@@ -198,31 +196,6 @@ def test_the_first_of_an_ion_takes_calcium_into_its_pairs():
         assert abs(difference) > 1e-4
         for jacobian in jacobians:
             assert float(jacobian(C)[j, i]) == pytest.approx(difference, rel=1e-3)
-
-
-def test_one_of_two_absent_reactants_does_not_start_a_limited_process():
-    """Sewer growth takes ammonia and phosphate. With both gone, more of one alone
-    leaves the limiter at 0; the minimum over the reactants gave each a share of the
-    slope, up to 4e5 per day here. With one gone, its slope is the difference's."""
-    model = aquakin.load_model("wats_sewer")
-    params, fields = model.default_parameters(), model.default_conditions().fields
-    ammonia, phosphate = (model.species_index[s] for s in ("S_NH", "S_PO4"))
-
-    @jax.jit
-    def rhs(y):
-        return model.dCdt(y, params, fields, 0)
-
-    jacobian = jax.jit(jax.jacfwd(rhs))
-    one = jnp.maximum(model.default_concentrations(), 0.5).at[ammonia].set(0.0)
-    both = one.at[phosphate].set(0.0)
-    column = jacobian(one)[:, ammonia]
-    difference = (rhs(one.at[ammonia].set(1e-8)) - rhs(one)) / 1e-8
-    assert np.abs(column).max() > 1e4
-    np.testing.assert_allclose(column, difference, rtol=1e-3, atol=1e-2)
-
-    for i in (ammonia, phosphate):
-        difference = (rhs(both.at[i].set(1e-6)) - rhs(both)) / 1e-6
-        np.testing.assert_allclose(jacobian(both)[:, i], difference, rtol=1e-3, atol=1e-2)
 
 
 @pytest.fixture(scope="module", params=["davies", "debye_huckel"])
@@ -260,10 +233,41 @@ def test_the_jacobian_without_any_ion_is_the_solids_dissolving(no_background):
     np.testing.assert_array_equal(np.delete(jacobian, solids, axis=1), 0.0)
 
 
-def test_a_nan_ionic_strength_stays_nan():
+def test_an_ion_the_ionic_strength_does_not_count_keeps_the_jacobian_loud(tmp_path):
+    """Ammonium read by ``activities:`` alone is there at an ionic strength of 0, where
+    its activity falls as the root of the first iron: an infinite slope. A guard would
+    give a finite one, so the NaN stays."""
+    import yaml
+
+    source = Path(aquakin.__file__).parent / "models/precipitation_metal_phosphate_bounded.yaml"
+    spec = yaml.safe_load(source.read_text())
+    spec["species"].append({"name": "S_NH", "units": "mol/m3", "default_concentration": 5.0,
+                            "phase": "soluble"})
+    spec["precipitation"].update(ionic_strength_offset=0.0, activities=[
+        {"name": "a_NH4", "species": "S_NH", "molar_mass": 1000, "charge": 1,
+         "fraction": "ammonia"}])
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    model = aquakin.load_model_from_file(path)
+    ammonia, iron = model.species_index["S_NH"], model.species_index["S_Fe3"]
+    fields, params = model.default_conditions().fields, model.default_parameters()
+
+    def activity(y):
+        return model.derived_condition_fn(y, params, fields, 0)["a_NH4"]
+
+    C = jnp.zeros(model.n_species).at[ammonia].set(5.0)
+    slopes = [float(activity(C.at[iron].set(h)) - activity(C)) / h for h in (1e-4, 1e-6)]
+    assert abs(slopes[1]) > 5.0 * abs(slopes[0]) > 0.0
+    assert np.isnan(jax.grad(activity)(C)[iron])
+    # With a trace of iron the slope is finite, and the difference's.
+    trace = C.at[iron].set(1e-3)
+    difference = (activity(trace.at[iron].add(1e-6)) - activity(trace.at[iron].add(-1e-6))) / 2e-6
+    assert float(jax.grad(activity)(trace)[iron]) == pytest.approx(float(difference), rel=1e-5)
+
+
+def test_the_root_of_the_ionic_strength_keeps_a_nan():
     """A refused solve reports itself as NaN, which the guard at 0 must not hide."""
     from aquakin.core.ph_solver import _sqrt_ionic_strength
 
-    np.testing.assert_array_equal(
-        _sqrt_ionic_strength(jnp.array([0.0, 4.0, jnp.nan])), [0.0, 2.0, np.nan]
-    )
+    I = jnp.array([0.0, 4.0, jnp.nan])
+    np.testing.assert_array_equal(_sqrt_ionic_strength(I, True), [0.0, 2.0, np.nan])

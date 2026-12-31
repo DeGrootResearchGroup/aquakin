@@ -12,7 +12,7 @@ import jax.numpy as jnp
 
 from aquakin.core.context import CompileContext, resolve_param_key
 from aquakin.core.hints import did_you_mean
-from aquakin.core.kernels import larger_amount, safe_log, safe_pow, safe_sqrt, smaller_amount
+from aquakin.core.kernels import safe_log, safe_pow, safe_sqrt
 from aquakin.core.temperature import LN10, to_kelvin
 
 RateCallable = Callable[
@@ -694,55 +694,45 @@ class MaxNode(RateFunction):
 
 
 @dataclass(frozen=True)
-class LargerAmountNode(MaxNode):
+class MaxWithZeroNode(MaxNode):
     """
-    ``max`` of concentrations and zeros, with its derivative from above where both
-    arguments are 0 (:func:`~aquakin.core.kernels.larger_amount`).
+    ``max(x, 0)`` of an amount ``x``, which cannot be negative: it is ``x``.
 
-    Not written in a rate expression: the compiler puts it in place of a
-    :class:`MaxNode` whose arguments are such amounts (:func:`compare_amounts`).
+    Its derivative at ``x == 0`` is ``x``'s, where that of :class:`MaxNode` is half
+    of it. The maximum is still taken, since a solve can step a concentration
+    slightly below 0. Not written in a rate expression: the compiler puts it in place
+    of such a :class:`MaxNode` (:func:`amounts_above_zero`).
     """
 
-    KIND = "larger_amount"
+    KIND = "max_with_zero"
 
     @staticmethod
     def op(o):
-        return larger_amount(o[0], o[1])
+        # One argument is the constant 0, so where both are 0 the sum is the other.
+        return jnp.where((o[0] == 0.0) & (o[1] == 0.0), o[0] + o[1], jnp.maximum(o[0], o[1]))
 
 
-@dataclass(frozen=True)
-class SmallerAmountNode(MinNode):
-    """
-    ``min`` of concentrations and zeros, with its derivative from above where both
-    arguments are 0 (:func:`~aquakin.core.kernels.smaller_amount`).
-
-    Put in place of a :class:`MinNode` as :class:`LargerAmountNode` is of a
-    :class:`MaxNode`.
-    """
-
-    KIND = "smaller_amount"
-
-    @staticmethod
-    def op(o):
-        return smaller_amount(o[0], o[1])
+def _is_zero(node: ASTNode) -> bool:
+    return isinstance(node, ConstantNode) and node.value == 0.0
 
 
 def _is_amount(node: ASTNode) -> bool:
-    """Whether ``node`` is a concentration, a literal 0, or the larger or smaller
-    of such: never below 0, and at 0 able only to rise."""
+    """Whether ``node`` cannot be negative while no concentration is: concentrations
+    and numbers that are not negative, added, multiplied, divided by a positive number,
+    or compared by ``max`` and ``min``. A parameter or a condition can have either
+    sign, so nothing that reads one is known to be."""
     if isinstance(node, ConstantNode):
-        return node.value == 0.0
-    return isinstance(node, (SpeciesNode, LargerAmountNode, SmallerAmountNode))
+        return node.value >= 0.0
+    if isinstance(node, DivideNode):
+        by = node.right
+        return isinstance(by, ConstantNode) and by.value > 0.0 and _is_amount(node.left)
+    if isinstance(node, (AddNode, MultiplyNode, MaxNode, MinNode)):
+        return all(_is_amount(child) for child in node.children())
+    return isinstance(node, SpeciesNode)
 
 
-def compare_amounts(node: ASTNode) -> ASTNode:
-    """``node`` with each ``max`` or ``min`` of amounts one that knows it.
-
-    ``max([X], 0)`` and ``min([A], [B])`` have one right derivative where both
-    arguments are 0, because a concentration can only rise from there. In a general
-    ``max(x, y)`` the side depends on what ``x`` and ``y`` are, which this does not
-    decide: it keeps :class:`MaxNode`, whose derivative at a tie is the mean of the
-    two sides.
+def amounts_above_zero(node: ASTNode) -> ASTNode:
+    """``node`` with each ``max(x, 0)`` of an amount ``x`` a :class:`MaxWithZeroNode`.
 
     Parameters
     ----------
@@ -752,18 +742,16 @@ def compare_amounts(node: ASTNode) -> ASTNode:
     Returns
     -------
     ASTNode
-        The same tree with a :class:`LargerAmountNode` or
-        :class:`SmallerAmountNode` wherever both arguments are concentrations,
-        zeros or such nodes, and share no species; ``node`` itself when it has none.
+        The same tree with those replaced; ``node`` itself when it has none. Any other
+        ``max`` or ``min`` keeps the mean of its two sides at a tie: which side is
+        right there depends on what moves.
     """
-    node = node.map_children(compare_amounts)
-    if type(node) not in (MaxNode, MinNode):
-        return node
-    assert isinstance(node, (MaxNode, MinNode))
-    a, b = node.a, node.b
-    if not (_is_amount(a) and _is_amount(b)) or a.species() & b.species():
-        return node
-    return LargerAmountNode(a, b) if isinstance(node, MaxNode) else SmallerAmountNode(a, b)
+    node = node.map_children(amounts_above_zero)
+    if type(node) is MaxNode and (
+        (_is_zero(node.b) and _is_amount(node.a)) or (_is_zero(node.a) and _is_amount(node.b))
+    ):
+        return MaxWithZeroNode(node.a, node.b)
+    return node
 
 
 @dataclass(frozen=True)
