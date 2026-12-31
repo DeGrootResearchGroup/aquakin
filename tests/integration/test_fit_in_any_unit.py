@@ -154,6 +154,38 @@ def test_a_fit_started_at_its_minimum_has_converged(shared_decay_reactor, loss, 
     assert again.params_named[K] == pytest.approx(RIGHT, rel=1e-5)
 
 
+CHAIN = """
+model: {name: chain, version: "1.0", description: "A to B to C"}
+species:
+  - {name: A, default_concentration: 1.0}
+  - {name: B, default_concentration: 0.0}
+  - {name: C, default_concentration: 0.0}
+conditions: [{name: T, units: K, default: 293.15}]
+reactions:
+  - {name: r1, rate: "k1 * [A]", parameters: {k1: {value: 0.3}}, stoichiometry: {A: -1, B: 1}}
+  - {name: r2, rate: "k2 * [B]", parameters: {k2: {value: 0.1}}, stoichiometry: {B: -1, C: 1}}
+"""
+
+
+def test_a_fit_continued_from_its_minimum_has_converged(tmp_path):
+    """The second rate constant starts more than ten times away, so the search is continued in
+    its new size, from the minimum, where rounding stops its line search."""
+    path = tmp_path / "chain.yaml"
+    path.write_text(CHAIN)
+    model = aquakin.load_model_from_file(path)
+    t = np.linspace(1.5, 30.0, 20)
+    middle = 0.3 / (0.1 - 0.3) * (np.exp(-0.3 * t) - np.exp(-0.1 * t))
+    fit = aquakin.calibrate(
+        aquakin.BatchReactor(model, model.default_conditions()), model.default_concentrations(),
+        middle + 0.01 * np.random.default_rng(0).standard_normal(t.size), t, ["r1.k1", "r2.k2"],
+        observed_species=["B"], loss="nll", sigma=0.01, laplace=False,
+        initial_params=jnp.asarray([0.030996616602100433, 1.5812147768788138]),
+        optimizer=OptimizerConfig(bounds={"r1.k1": (0.0, None), "r2.k2": (0.0, None)}),
+    )  # fmt: skip
+    assert list(fit.params_named.values()) == pytest.approx([0.30443, 0.10079], rel=1e-4)
+    assert fit.converged
+
+
 @pytest.mark.parametrize("transform", ["none", "positive_log"])
 @pytest.mark.parametrize("method", METHODS)
 def test_a_fit_that_gained_nothing_on_a_flat_start_has_not_converged(shared_decay_reactor, method, transform):

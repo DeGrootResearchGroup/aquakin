@@ -275,8 +275,9 @@ def searched(run, evaluate, untransformed, x_start, bounds, attempted, *, judge=
     strict, and its steps too long. A parameter that hardly changed the loss at the start
     may also have been unable to until the others were fitted. Where one did, the point
     the run ended on is placed again (:func:`_place_start`), and the run continued when
-    that moves it. Only a run that finished is continued, and what it found is kept
-    where the solve fails in the next one.
+    that moves it. Only a run that finished is continued. What it found is kept where the
+    solve fails in the next one, and it has still finished where the next one gains nothing
+    and is stopped.
 
     Parameters
     ----------
@@ -323,7 +324,12 @@ def searched(run, evaluate, untransformed, x_start, bounds, attempted, *, judge=
         again, _error = attempted(lambda c=coords, x=start.x: run(c, x))
         if again is None:
             break
-        out = again._replace(nit=out.nit + again.nit)
+        again = again._replace(nit=out.nit + again.nit)
+        if not again.success and not again.fun < out.fun - _NO_GAIN * max(abs(out.fun), 1.0):
+            # What the finished run found stands: its line search found nothing lower.
+            out = again._replace(success=out.success, message=out.message)
+            break
+        out = again
     gained = out.fun < enough
     asked = judge and out.success and not gained
     if asked and not _is_minimum(evaluate, out.x, start.scale, lb, ub):

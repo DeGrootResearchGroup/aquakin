@@ -331,3 +331,25 @@ def test_a_search_is_continued_only_so_often():
     assert [scale for _, scale in starts] == [x for x, _ in starts]  # each in its own size
     assert len(starts) == 4 and out.nit == 8 and out.success
     np.testing.assert_array_equal(size, [1.0])
+
+
+@pytest.mark.parametrize(
+    "fall, converged, message",
+    [(0.0, True, "converged"), (1e-9, True, "converged"), (0.1, False, "ABNORMAL")],
+    ids=["nothing", "rounding", "gains"],
+)
+def test_a_continuation_that_gains_nothing_leaves_the_fit_converged(fall, converged, message):
+    """Its line search is stopped by rounding at the minimum the run before it reached.
+    One that was stopped on its way down has not finished."""
+    evaluate = _saturating([0.9, 0.4])
+    runs = [
+        _OptOut(np.array([20.0, 0.4]), 0.5, True, "converged", 3, 1.0),
+        _OptOut(np.array([20.0, 0.4]), 0.5 - fall, False, "ABNORMAL", 2, 0.5),
+    ]
+    left = list(runs)
+    out, _scale = searched(
+        lambda coords, x: left.pop(0), evaluate, RAW, [1.0, 0.4], (None, None), attempted
+    )
+    assert left == []
+    assert (out.success, out.message, out.nit) == (converged, message, 5)
+    assert out.fun == 0.5 - fall
