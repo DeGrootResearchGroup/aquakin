@@ -13,7 +13,7 @@ from __future__ import annotations
 import jax.numpy as jnp
 
 from aquakin.core.time_expr import is_time_expression
-from aquakin.plant.streams import within
+from aquakin.plant.streams import FLOW_ROUND_OFF, within
 
 
 def _min_setpoint(q) -> float:
@@ -72,5 +72,5 @@ def split_controlled_flows(overflow_Q, underflow_Q, Q_in: jnp.ndarray, clamp: bo
     else:
         Q_over = jnp.asarray(overflow_Q)
     if clamp:
-        Q_over = within(Q_over, 0.0, Q_in)
+        Q_over = within(Q_over, 0.0, Q_in, slack=FLOW_ROUND_OFF * Q_in)
     return Q_over, Q_in - Q_over

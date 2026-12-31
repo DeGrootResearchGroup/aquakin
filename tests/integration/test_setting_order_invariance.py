@@ -148,43 +148,85 @@ def test_every_reactor_with_settings_is_checked():
     assert declared == set(ROUTES)
 
 
-@pytest.mark.parametrize("setting", sorted(SETTINGS))
-@pytest.mark.parametrize("route", sorted(set(ROUTES) - set(AWAITING_FIX)), ids="-".join)
-def test_a_setting_changed_after_a_solve_reaches_the_next(simple_model, route, setting):
+@dataclasses.dataclass(frozen=True)
+class _EditedRuns:
+    """What one route returned in each run of :func:`edited_runs`, in run order."""
+
+    alone: np.ndarray  #: a reactor built tight on its own copy of the model
+    before: np.ndarray  #: a reactor built loose
+    after: np.ndarray  #: that reactor, set tight
+    fresh: np.ndarray  #: a reactor built tight on the model the edited one used
+
+
+@pytest.fixture(
+    scope="module",
+    params=[
+        pytest.param((route, setting), id="-".join((*route, setting)))
+        for route in sorted(set(ROUTES) - set(AWAITING_FIX))
+        for setting in sorted(SETTINGS)
+    ],
+)
+def edited_runs(request, simple_model):
+    """One route run by four reactors around one edit of a setting.
+
+    Both tests below read the same four runs. Each needs the loose run, the
+    edited one and the fresh one, and every run of a route whose programs a
+    reactor keeps to itself (a sensitivity solve, the CFD step) is a compile of
+    its own. The arrays are read-only.
+    """
+    (name, method), setting = request.param
+    loose, tight = SETTINGS[setting]
+    params = simple_model.default_parameters()
+
+    def build(model, value):
+        return BUILDERS[name](model, aquakin.SolverSettings(**{setting: value}))
+
+    def run(reactor):
+        result = np.array(ROUTES[name, method](reactor, params))
+        result.setflags(write=False)
+        return result
+
+    alone = run(build(dataclasses.replace(simple_model), tight))
+    edited = build(simple_model, loose)
+    before = run(edited)
+    setattr(edited, setting, tight)
+    after = run(edited)
+    return _EditedRuns(alone, before, after, fresh=run(build(simple_model, tight)))
+
+
+def test_a_setting_changed_after_a_solve_reaches_the_next(edited_runs):
     """Set after a first run, the setting gives the next run exactly what a
     reactor built with it gives, which differs from the loose reactor's."""
-    name, _ = route
-    loose, tight = SETTINGS[setting]
-    run = ROUTES[route]
-    params = simple_model.default_parameters()
-    reactor = BUILDERS[name](simple_model, aquakin.SolverSettings(**{setting: loose}))
-    before = np.asarray(run(reactor, params))
-    setattr(reactor, setting, tight)
-    after = np.asarray(run(reactor, params))
-    built = np.asarray(
-        run(BUILDERS[name](simple_model, aquakin.SolverSettings(**{setting: tight})), params)
-    )
-    assert not np.array_equal(before, built), f"{name}: {setting} does not change this route"
-    np.testing.assert_array_equal(after, built)
+    runs = edited_runs
+    assert not np.array_equal(runs.before, runs.fresh), "the setting does not change this route"
+    np.testing.assert_array_equal(runs.after, runs.fresh)
 
 
-@pytest.mark.parametrize("setting", sorted(SETTINGS))
-@pytest.mark.parametrize("route", sorted(set(ROUTES) - set(AWAITING_FIX)), ids="-".join)
-def test_an_edited_reactor_s_programs_do_not_reach_a_fresh_one(simple_model, route, setting):
+def test_an_edited_reactor_s_programs_do_not_reach_a_fresh_one(edited_runs):
     """A reactor built at the tight setting after another was loosened, run,
     tightened and run again gives, bit for bit, what a reactor sharing no
     program with them gives."""
-    name, _ = route
-    loose, tight = SETTINGS[setting]
-    run = ROUTES[route]
+    np.testing.assert_array_equal(edited_runs.fresh, edited_runs.alone)
+
+
+def test_rtol_set_after_a_solve_reaches_the_next_at_a_given_atol(simple_model):
+    """``rtol`` is part of the compiled program's key in its own right. A default
+    ``atol`` is made from ``rtol``, so in the cases above a new ``rtol`` also
+    brings a new ``atol``, which would hide a key without it; an ``atol`` that
+    was given does not move. Every reactor's key is made by one function."""
+    loose, tight = SETTINGS["rtol"]
     params = simple_model.default_parameters()
-    isolated = BUILDERS[name](
-        dataclasses.replace(simple_model), aquakin.SolverSettings(**{setting: tight})
-    )
-    alone = np.asarray(run(isolated, params))
-    edited = BUILDERS[name](simple_model, aquakin.SolverSettings(**{setting: loose}))
-    run(edited, params)
-    setattr(edited, setting, tight)
-    run(edited, params)
-    fresh = BUILDERS[name](simple_model, aquakin.SolverSettings(**{setting: tight}))
-    np.testing.assert_array_equal(np.asarray(run(fresh, params)), alone)
+
+    def reactor(rtol):
+        settings = aquakin.SolverSettings(rtol=rtol, atol=1e-12)
+        return BUILDERS["BatchReactor"](dataclasses.replace(simple_model), settings)
+
+    def solve(r):
+        return np.asarray(ROUTES["BatchReactor", "solve"](r, params))
+
+    edited = reactor(loose)
+    before = solve(edited)
+    edited.rtol = tight
+    after = solve(edited)
+    assert not np.array_equal(before, after)
+    np.testing.assert_array_equal(after, solve(reactor(tight)))

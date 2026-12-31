@@ -160,7 +160,14 @@ def project(request, tmp_path):
 
 
 @pytest.fixture
-def page(browser, tmp_path, project, relay):
+def init_script(request):
+    """JavaScript the page runs before any of its own: none, unless a test gives
+    one (``parametrize("init_script", [js], indirect=True)``)."""
+    return getattr(request, "param", "")
+
+
+@pytest.fixture
+def page(browser, tmp_path, project, relay, init_script):
     """The editor on a copy of the BSM1 project, drawn in a fresh page, its
     websocket passed through ``relay``, once the checks it starts with have
     finished (:func:`checks_finished`): a test's own requests then find the
@@ -184,6 +191,7 @@ def page(browser, tmp_path, project, relay):
         else:
             raise AssertionError("the editor did not start:\n" + "".join(seen))
         pg = browser.new_page(viewport={"width": 1400, "height": 900})
+        pg.add_init_script(init_script)
         pg.route_web_socket(re.compile(".*"), relay.route)
         pg.goto(found.group(1))  # the address with the launch's secret
         pg.wait_for_selector(".vue-flow__node", timeout=BUILD_TIMEOUT_MS)

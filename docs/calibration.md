@@ -60,6 +60,9 @@ result.params_named_std   # Laplace standard deviations
 result.converged          # True
 ```
 
+% invisible-code-block: python
+%     assert result.converged
+
 `observations` has shape `(n_t,)` for one observed output or `(n_t,
 n_observed)` for several, its columns in the order of `observed_species`.
 `t_obs` is in the model's time unit unless you pass `time_unit=`. Pass
@@ -105,6 +108,9 @@ result_est = aquakin.calibrate(reactor, C0, observations, t_obs, free_params,
 result_est.sigma_estimate     # (2,) estimated noise std of each observed output
 result_est.params_named_std   # Laplace std at the estimated noise level
 ```
+
+% invisible-code-block: python
+%     assert clean.shape == (12, 2) and result_est.sigma_estimate.shape == (2,)
 
 This is the
 [concentrated likelihood](analysis_concepts.md#fitting-likelihood-posterior-and-the-laplace-approximation):
@@ -194,17 +200,17 @@ result_prior.priors_applied     # {'O3_Br_direct.k1': (160.0, 40.0)}
 
 A model can also declare priors on its parameters with a `prior:` block
 ([Model file format](model_format.md#bounds-transforms-and-priors)); the
-shipped `asm1`, `adm1` and `wats_*` models do. **They are not applied
-unless you ask**: the default `priors=None` applies no rate prior, and
-`priors=aquakin.PriorConfig()` applies the declared prior of every free
-parameter that has one, pulling the fit toward the literature values. The
-declared priors are centred on the model's textbook defaults, so a system run
-at other values (the BSM plants run the benchmark's own ASM1 set) is pulled
-away from them. An `extra` entry adds a prior or replaces the declared prior
-of that parameter, and `PriorConfig(use_model=False)` keeps only the `extra`
-ones. Check
-`result.priors_applied` to see which priors a fit used. A fitted initial pool
-takes a prior in log space with `FreeICConfig(prior_log_std=)`.
+shipped `asm1`, `asm1_ammonia_limitation`, `adm1` and `wats_sewer` models
+do. **They are not applied unless you ask**: the default `priors=None`
+applies no rate prior, and `priors=aquakin.PriorConfig()` applies the
+declared prior of every free parameter that has one, pulling the fit toward
+the literature values. The declared priors are centred on the model's
+textbook defaults, so a system run at other values (the BSM plants run the
+benchmark's own ASM1 set) is pulled away from them. An `extra` entry adds a
+prior or replaces the declared prior of that parameter, and
+`PriorConfig(use_model=False)` keeps only the `extra` ones. Check
+`result.priors_applied` to see which priors a fit used. A fitted initial
+pool takes a prior in log space with `FreeICConfig(prior_log_std=)`.
 
 A prior is weighed against the data term, so use it with `loss="nll"` and a
 `sigma`: the objective is then a log posterior. With `"mse"` the data term is
@@ -302,6 +308,9 @@ result_fn = aquakin.calibrate(reactor, C0, data_fn, t_obs, free_params,
                               sigma=jnp.array([sigma[0], 0.03 * ox_clean.max()]))
 ```
 
+% invisible-code-block: python
+%     assert ox_clean.shape == (12,)
+
 The columns of `observations` follow the function's outputs, and `sigma` may
 give one value per output, as here. `profile_likelihood` and `aquakin.Experiment` accept
 `observation_fn` the same way.
@@ -369,6 +378,10 @@ joint.joint_hessian      # the Hessian it inverts
 joint.params_named_std   # rate std devs, now marginal over the pools
 joint.ic_named_std       # [{'Br-': ...}] pool std devs in mol/L, per dataset
 ```
+
+% invisible-code-block: python
+%     assert joint.joint_names == ["O3_Br_direct.k1", "O3_decay_OH.k_dec", "ic[0].Br-"]
+%     assert [list(pools) for pools in joint.ic_named_std] == [["Br-"]]
 
 Strong correlation between a rate and a pool in `joint_cov` is a sign that the
 experiment cannot separate them; the

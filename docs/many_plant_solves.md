@@ -31,7 +31,10 @@ for kla in (160.0, 200.0, 240.0):
 ```
 
 % invisible-code-block: python
-%     assert round(float(bsm1.stream(run, "effluent").C_named("SNH")[-1]), 2) == 1.73
+%     def ammonia(kla):
+%         run = bsm1.solve(t_span=(0.0, 20.0), y0=start, params=p0.at[i_kla].set(kla))
+%         return f"{bsm1.stream(run, 'effluent').C_named('SNH')[-1]:.2f}"
+%     assert [ammonia(kla) for kla in (160.0, 200.0, 240.0)] == ["5.12", "2.60", "1.73"]
 
 Here the first run took 18 s and each other about 1 s.
 

@@ -303,3 +303,31 @@ def test_the_first_step_leaves_a_parameter_most_of_its_size(unit):
     first = next(x for x in tried if x[0] != 3.05)
     assert first[0] == pytest.approx(0.5 * 3.05, rel=1e-9)
     assert out.x[0] / unit == pytest.approx(2.7, rel=1e-4)
+
+
+def test_a_loss_that_falls_for_ever_is_followed_only_so_far():
+    """Forty tenfold steps a pass, in five passes."""
+
+    def evaluate(x):
+        level = 100.0 + np.log10(x[0])
+        return 1.0 / level, np.array([-1.0 / (level**2 * np.log(10.0) * x[0])])
+
+    start = _place_start(np.array([True]), [1e-60], evaluate)
+    np.testing.assert_allclose(start.x, [1e140], rtol=1e-10)
+
+
+def test_a_search_is_continued_only_so_often():
+    """Each run ends at a hundred times its start, and a hundredth of the loss."""
+    starts = []
+
+    def evaluate(x):
+        return 1.0 / x[0], np.array([-1.0 / x[0] ** 2])
+
+    def run(coords, x):
+        starts.append((x[0], coords.scale[0]))
+        return _OptOut(100.0 * x, 0.01 / x[0], True, "", 2, 1.0 / x[0])
+
+    out, size = searched(run, evaluate, np.array([True]), [1.0], (None, None), attempted)
+    assert [scale for _, scale in starts] == [x for x, _ in starts]  # each in its own size
+    assert len(starts) == 4 and out.nit == 8 and out.success
+    np.testing.assert_array_equal(size, [1.0])

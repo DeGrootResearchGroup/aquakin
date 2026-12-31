@@ -239,12 +239,11 @@ def _fit_result(
             if cfg.laplace
             else "a local (Laplace) uncertainty is not valid for them"
         )
-        # stacklevel 3: past this helper and the calibrate entry point.
         warnings.warn(
             f"calibrate: {at_bound} ended on an optimiser bound, so {what}. Check "
             "the bound, or use profile_likelihood for a one-sided interval.",
             RuntimeWarning,
-            stacklevel=3,
+            skip_file_prefixes=USER_CALL_SKIP,
         )
 
     # Concentrated likelihood: the noise level of each output at the MAP.

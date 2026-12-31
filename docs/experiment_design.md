@@ -136,6 +136,10 @@ total, per_site = aquakin.fisher_information_from_fn(
 per_site["zone A"].matrix     # what sampling zone A alone contributes
 ```
 
+% invisible-code-block: python
+%     assert decay_sites(jnp.array([0.25, 1.5])).shape == (3, 12)
+%     assert np.allclose(sum(site.matrix for site in per_site.values()), total.matrix)
+
 If `fn` calls `reactor.solve`, pass `mode="reverse"`: a reactor solve is
 differentiated in reverse mode.
 

@@ -7,7 +7,7 @@ edited one (:mod:`aquakin.plant.derived_models`) report a model's problems by.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from aquakin.core.compiler import compile_model
 from aquakin.core.model import CompiledModel
 from aquakin.plant.catalog import settler_tss
-from aquakin.schema.loader import model_text_data, resolve_model_data
+from aquakin.schema.loader import model_text_data, resolve_model_data, text_unconverted_units
 from aquakin.schema.model_spec import ModelSpec
 
 
@@ -33,18 +33,35 @@ def _field_of(loc: tuple, data: dict) -> str:
     return ".".join(parts) or "model"
 
 
-def parameter_set_errors(text: str, source: str, base_dir, parameter_set: str) -> list[dict]:
-    """The values of a published parameter set that a model's text, valid without
-    it, cannot be loaded with, by field.
+def parameter_set_errors(
+    text: str, source: str, base_dir, parameter_set: str, new_units: Container[str]
+) -> list[dict]:
+    """The values of a published parameter set that do not fit a model's text,
+    which is valid without it, by field.
 
     A value is converted to the unit the text gives the parameter, and can then
-    be outside the parameter's bounds, which are as the text has them."""
+    be outside the parameter's bounds, which are as the text has them: the model
+    does not load. One that cannot be converted is used as published, so a unit
+    of another quantity would only relabel it. That is reported of the parameters
+    in ``new_units``, those whose unit is being changed: a model that had such a
+    unit before can still have its other values edited."""
     data = model_text_data(text, source, base_dir, parameter_set)
+    errors = []
     try:
         ModelSpec.model_validate(data)
     except ValidationError as exc:
-        return [_set_error(e, data["parameters"], parameter_set) for e in exc.errors()]
-    return []
+        errors = [_set_error(e, data["parameters"], parameter_set) for e in exc.errors()]
+    return errors + [
+        _error(
+            f"parameters.{name}",
+            f"the flowsheet loads the model with the parameter set '{parameter_set}', which "
+            f"gives {name} in {have or 'no unit'}, and that cannot be converted to "
+            f"{want or 'no unit'}. Choose a unit of the same quantity, or load the model "
+            f"without the set first",
+        )
+        for name, have, want in text_unconverted_units(text, source, base_dir, parameter_set)
+        if name in new_units
+    ]
 
 
 def _set_error(error: Mapping, parameters: dict, parameter_set: str) -> dict:
