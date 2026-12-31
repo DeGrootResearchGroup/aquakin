@@ -24,7 +24,6 @@ ASM3) has its solids weighed by its own TSS factors instead.
 
 from __future__ import annotations
 
-import contextlib
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -440,16 +439,40 @@ def activated_sludge_effluent(plant, effluent: str, wastage: str | None = None) 
         wastage = plant.named_streams.get("wastage")
     reactors = set(plant.activated_sludge_reactors(require_volume=False))
     past = _past_clarifier(plant, reactors, wastage)
-    with contextlib.suppress(ValueError):
+    try:
         return _trace_effluent(plant, effluent, reactors, past)
-    # No one stream stands for the sludge ahead of those units: the effluent is
-    # read as if they belonged to the system.
-    return _trace_effluent(plant, effluent, reactors, frozenset())
+    except _AheadOfUnitError:
+        # The streams no one port separates join ahead of a unit after the
+        # clarifier: the effluent is read as if those units were in the system.
+        return _trace_effluent(plant, effluent, reactors, frozenset())
+
+
+class _AheadOfUnitError(ValueError):
+    """No single port separates the sludge ahead of a unit after the clarifier."""
 
 
 def _trace_effluent(plant, effluent: str, reactors, past) -> str:
     """:func:`activated_sludge_effluent`, traced back through the units ``past``
-    the clarifier and through mixers."""
+    the clarifier and through mixers.
+
+    Raises
+    ------
+    _AheadOfUnitError
+        If no single port stands for the sludge ahead of a unit after the clarifier.
+    ValueError
+        If none does at a mixer with no such unit behind it.
+    """
+    unit = plant.units.get(effluent.split(".", 1)[0])
+    try:
+        return _trace_inlets(plant, effluent, reactors, past)
+    except ValueError as exc:
+        if isinstance(unit, MixerUnit):
+            raise
+        raise _AheadOfUnitError(str(exc)) from exc
+
+
+def _trace_inlets(plant, effluent: str, reactors, past) -> str:
+    """One step of :func:`_trace_effluent`: from a unit's outlet to its inlets."""
     unit_name = effluent.split(".", 1)[0]
     is_mixer = isinstance(plant.units.get(unit_name), MixerUnit)
     if not is_mixer and unit_name not in past:
@@ -468,17 +491,17 @@ def _trace_effluent(plant, effluent: str, reactors, past) -> str:
 
     carrying = [c for c, t in treated.items() if t is not False]
     traced = [ahead(c) for c in carrying]
-    if (
-        is_mixer
-        and all(t is True for t in treated.values())
-        and traced == [f"{c.from_unit}.{c.from_port}" for c in carrying]
-    ):
-        return effluent
+    sources = [f"{c.from_unit}.{c.from_port}" for c in carrying]
+    joined = is_mixer and all(t is True for t in treated.values())
+    if joined and (traced == sources or len(set(traced)) > 1):
+        return effluent  # joined trains, a unit after the clarifier on one or none
     if len(set(traced)) == 1 and traced[0] is not None:
         return traced[0]
     raise ValueError(
         f"the effluent {effluent!r} mixes activated sludge with untreated streams in a way "
-        "no single port separates; name the clarified effluent as effluent_port="
+        "no single port separates; name the clarified effluent as effluent_port=, or, where "
+        "several trains join the untreated stream in one mixer, join the trains in a mixer "
+        "of their own first"
     )
 
 
@@ -496,10 +519,12 @@ def _past_clarifier(plant, reactors, wastage: str | None) -> frozenset[str]:
     activated sludge: fed with water a clarifier (or a membrane) has separated
     from mixed liquor and with no mixed liquor, and leading neither back to
     themselves (a recycle) nor to the ``wastage`` endpoint. Any other tank is
-    part of the system. Empty when no reactor of fixed volume is left ahead of
+    part of the system, and so is a reactor that separates and wastes its own
+    sludge (a second-stage MBR). Empty when no reactor of fixed volume is left ahead of
     them (an SBR's effluent), since the sludge age then has no inventory."""
     waste_unit = wastage.split(".", 1)[0] if wastage else None
-    once = {n for n in plant.units if _outside(plant, n, {waste_unit})}
+    own_sludge = {n for n in reactors if isinstance(plant.units[n], SolidsSeparatingUnit)}
+    once = {n for n in plant.units if _outside(plant, n, {waste_unit, *own_sludge})}
 
     def entering(name, seen) -> set[str]:
         """What feeds a unit: ``"raw"``, ``"clarified"`` or ``"liquor"``."""

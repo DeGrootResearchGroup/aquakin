@@ -1184,7 +1184,12 @@ def _sludge_age(run: _SolvedRun) -> dict:
     try:
         effluent = activated_sludge_effluent(plant, roles["effluent"], roles["wastage"])
     except ValueError as exc:
-        notes.append(f"sludge: {exc}")
+        # The rest of the message names an argument `evaluate` does not take.
+        reason = str(exc).partition(";")[0]
+        notes.append(
+            f"sludge: {reason}; join the trains in a mixer of their own, ahead of the "
+            "untreated stream, to report its age"
+        )
         return {}
     m = sludge_metrics(
         plant,
