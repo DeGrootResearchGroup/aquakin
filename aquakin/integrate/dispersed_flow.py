@@ -839,7 +839,8 @@ class _AxialFlowReactor(
             Convergence tolerance on the scaled residual
             ``max_i |f_i| / max(|y_i|, floor_i)``, the floor the starting
             profile's own scale (:func:`aquakin.integrate.steady.steady_scale_floor`),
-            so the test stays relative for concentrations far below 1.
+            so the test stays relative for concentrations far below 1. It is a rate,
+            per the model's time unit.
         max_iter : int, optional
             Iteration cap.
 

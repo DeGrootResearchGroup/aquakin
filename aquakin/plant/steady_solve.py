@@ -30,6 +30,7 @@ from aquakin.core.tolerance import default_atol
 from aquakin.core.tracing import is_traced, outside_trace
 from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly_solve_errors
 from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
+from aquakin.integrate.day_tolerance import PerDay, rate_on_clock
 from aquakin.integrate.seam import _run_diffeqsolve
 from aquakin.integrate.steady import root_growth_rate, steady_scale_floor
 from aquakin.plant.clock_defaults import Days, time_on_clock
@@ -60,6 +61,13 @@ _DEFAULT_INTEGRATOR = IntegratorConfig()
 #: :func:`steady_state` and of its check for a lost organism.
 FORWARD_RUN_TIME = Days(1000)
 
+#: The scaled residual at which a state counts as steady, on any clock: the default ``tol`` of
+#: :func:`steady_state`, :func:`run_to_steady_state` and the forward fallback.
+STEADY_TOL = PerDay(1e-6)
+
+#: The default ``ss_rtol`` and ``ss_atol`` of the ``criterion="norm"`` test, on any clock.
+STEADY_NORM_TOL = PerDay(1e-3)
+
 
 def run_to_steady_state(
     self,
@@ -67,14 +75,14 @@ def run_to_steady_state(
     y0: jnp.ndarray | None = None,
     *,
     max_time: float = FORWARD_RUN_TIME,
-    ss_rtol: float = 1e-3,
-    ss_atol: float = 1e-3,
+    ss_rtol: float = STEADY_NORM_TOL,
+    ss_atol: float = STEADY_NORM_TOL,
     rtol: float = 1e-6,
     atol: float | jnp.ndarray | None = None,
     atol_factor: float = 1e-6,
     max_steps: int = 500_000,
     criterion: str = "scaled_residual",
-    tol: float = 1e-6,
+    tol: float = STEADY_TOL,
     scale_floor: float | jnp.ndarray | None = None,
 ) -> SteadyStateResult:
     """Integrate forward until the plant settles to steady state.
@@ -137,8 +145,9 @@ def run_to_steady_state(
         (``Plant(time_unit=...)``): 48 is two days on an hour clock. The default is
         1000 days on every clock.
     ss_rtol, ss_atol : float
-        Tolerances of the ``criterion="norm"`` test on ``||dstate/dt||``.
-        Ignored for ``"scaled_residual"``.
+        Tolerances of the ``criterion="norm"`` test on ``||dstate/dt||``, per the
+        plant's time unit; the defaults are 1e-3 per day on every clock. Ignored for
+        ``"scaled_residual"``.
     rtol : float
         Relative tolerance of the underlying integrator.
     atol : float or jnp.ndarray, optional
@@ -151,10 +160,9 @@ def run_to_steady_state(
     criterion : {"scaled_residual", "norm"}
         Stopping test (see above). Default ``"scaled_residual"``.
     tol : float
-        Tolerance on the scaled residual for ``criterion="scaled_residual"``
-        (the :meth:`steady_state` default, ``1e-6``), per the plant's time unit:
-        on a clock in seconds, pass ``1e-6 / 86400`` for the test a plant on days
-        gets. Ignored for ``"norm"``.
+        Tolerance on the scaled residual for ``criterion="scaled_residual"``,
+        as in :meth:`steady_state`: per the plant's time unit, 1e-6 per day on every
+        clock by default. Ignored for ``"norm"``.
     scale_floor : float or array, optional
         Floor on ``|y|`` in the scaled residual, as in :meth:`steady_state`.
         Default ``None`` uses the per-state floor :meth:`steady_state`
@@ -191,6 +199,7 @@ def run_to_steady_state(
     self._build_state_layout()
     y0 = self.initial_state() if y0 is None else jnp.asarray(y0)
     max_time = time_on_clock(max_time, self.time_unit)
+    tol, ss_rtol, ss_atol = (rate_on_clock(r, self.time_unit) for r in (tol, ss_rtol, ss_atol))
     if atol is None:
         atol = self._default_atol(y0, atol_factor=atol_factor)
     event, floor = self._steady_forward_event(
@@ -745,14 +754,14 @@ def _steady_forward_frozen(
     y0,
     *,
     max_time: float = FORWARD_RUN_TIME,
-    ss_rtol: float = 1e-3,
-    ss_atol: float = 1e-3,
+    ss_rtol: float = STEADY_NORM_TOL,
+    ss_atol: float = STEADY_NORM_TOL,
     rtol: float = 1e-6,
     atol: float | jnp.ndarray | None = None,
     atol_factor: float = 1e-6,
     max_steps: int = 500_000,
     criterion: str = "scaled_residual",
-    tol: float = 1e-6,
+    tol: float = STEADY_TOL,
     scale_floor: float | jnp.ndarray | None = None,
 ) -> SteadyStateResult:
     """Forward-integration steady state of the frozen-influent ``rhs``.
@@ -791,6 +800,7 @@ def _steady_forward_frozen(
     """
     y0 = jnp.asarray(y0)
     max_time = time_on_clock(max_time, self.time_unit)
+    tol, ss_rtol, ss_atol = (rate_on_clock(r, self.time_unit) for r in (tol, ss_rtol, ss_atol))
     if atol is None:
         atol = self._default_atol(y0, atol_factor=atol_factor)
     test = dict(criterion=criterion, ss_rtol=ss_rtol, ss_atol=ss_atol, tol=tol)
@@ -986,7 +996,7 @@ def steady_state(
     dt_max: float = 1e10,
     growth_cap: float = 10.0,
     max_iter: int = 400,
-    tol: float = 1e-6,
+    tol: float = STEADY_TOL,
     scale_floor: float | None = None,
     nonneg: bool = True,
     design: dict | None = None,
@@ -1039,7 +1049,11 @@ def steady_state(
     max_iter : int
         PTC iteration cap.
     tol : float
-        Convergence tolerance on the scaled residual.
+        Convergence tolerance on the scaled residual, the largest rate at which a
+        state still changes relative to its size, per the plant's time unit
+        (``Plant(time_unit=...)``). The default is 1e-6 per day on every clock, which
+        is 1.2e-11 per second. A number passed is on the plant's clock: ``1e-6`` on
+        a clock in seconds lets a state still move by 9 % of itself per day.
     scale_floor : float or array, optional
         Floor on ``|y|`` where a rate or a step's error is taken relative to a
         state's size (so near-zero states do not distort the step length or the
@@ -1169,6 +1183,7 @@ def steady_state(
 
     self = self._solution_plant()  # the plant as it stands, compiled
     params, y0, t = _steady_start(self, params, y0, influent_time, design)
+    tol = rate_on_clock(tol, self.time_unit)
     warn_if_outside_records(self.influents, float(influent_time), None, self.time_unit)
 
     # Per-state scaling of rates and errors (see ``_steady_scale_floor``).

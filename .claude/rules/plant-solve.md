@@ -134,7 +134,9 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   another stable steady state. Keep `_PTC_GROWTH_GUARD`, or a long step reverses a growth.
 - **Clamp per state**: `nonneg` takes a mask (`nonneg_mask`); a unit declares a
   signed state `signed=True` in its layout, read by `_clamped_states`.
-- **A default time limit is a `clock_defaults.Days`, read by `time_on_clock`** (#2243); a caller's is on the plant's clock.
+- **A default time limit is a `clock_defaults.Days`, read by `time_on_clock`; a default tolerance on a rate is a
+  `PerDay`, read by `rate_on_clock`** (`integrate/day_tolerance.py`): a literal 1e-6 is 86 400 times looser on a clock in
+  seconds, and stops there at a wrong state. A caller's number is on the plant's clock; pass the converted one down.
 - **A floor comes from the state's own scale** (`steady_scale_floor`, the kernels'
   default), never a literal 1, which makes the test absolute for mol/L.
 
