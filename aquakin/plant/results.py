@@ -81,7 +81,8 @@ class PlantCheck:
         What a solve would warn about that can be told without solving (rate
         constants read at another temperature than they hold at, a digester far from
         the temperature its kinetics hold at, a feed far from the design
-        flow, a concentration that is too high to be real), and findings that make a
+        flow, a concentration that is too high to be real, a stream passed between two
+        models that give its species different contents), and findings that make a
         figure wrong without stopping a solve: suspended solids missing from the
         plant's TSS, a clarifier or separator that leaves out a particulate of its
         model, or counts the model's solids state together with its parts

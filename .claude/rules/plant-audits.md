@@ -89,7 +89,9 @@ paths:
   which also refuses a port fed twice and an outlet used twice;
   through `dynamic_solve.check_start_finite`, and by `outputs_at`, `derivative`
   and `signals_at`; `plant.check()` reports it): another
-  species list, order or unit is refused, other parameter values are not. A
+  species list, order or unit is refused, as is one without the channel an instrument that follows its tank measures
+  (`edited_models.unreadable_channels`); other parameter values are not, but units left on
+  different contents are warned of (`differing_contents`, at every solve and in `check`; owner's decisions, #2286, #2287). A
   feed is checked in the model it was made with, not `end_models`' source,
   which is the units' model of its name. A translator that reads a model's
   parameters says what it cannot read in `models_problem`

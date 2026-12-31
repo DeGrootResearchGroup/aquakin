@@ -537,9 +537,15 @@ class SensedModelReader(Protocol):
 
     model: CompiledModel | None
 
-    def in_sensed_model(self, model: CompiledModel) -> Unit | None:
-        """The unit reading in ``model``, or ``None`` when ``model`` cannot give
-        what it measures. The unit itself is left as it is."""
+    @property
+    def weighs_contents(self) -> bool:
+        """Whether what it measures depends on the species' contents."""
+        ...
+
+    def in_sensed_model(self, model: CompiledModel) -> Unit:
+        """The unit reading in ``model``; the unit itself is left as it is.
+        Raises :class:`~aquakin.plant.control_law.ControlLawError` when ``model``
+        cannot give what it measures."""
         ...
 
 

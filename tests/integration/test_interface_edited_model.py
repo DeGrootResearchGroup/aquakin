@@ -5,6 +5,7 @@ units; the interface was built with the model as it was before.
 """
 
 import dataclasses
+import warnings
 
 import jax
 import jax.numpy as jnp
@@ -18,9 +19,11 @@ from aquakin.plant.balance import _content_by_model
 from aquakin.plant.control import ExpressionController, PIController
 from aquakin.plant.design import sludge_metrics
 from aquakin.plant.digester import ADM1DigesterUnit
+from aquakin.plant.dosing import DosingUnit, Reagent
 from aquakin.plant.errors import WiringError
 from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
 from aquakin.plant.sensor import Sensor
+from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.wiring import translator_mismatch
 from aquakin.schema.loader import load_model_from_file, shipped_model_data
 from aquakin.utils.composition import canonical_content
@@ -609,7 +612,7 @@ def test_an_instrument_behind_a_unit_conversion_keeps_its_own_model(tmp_path, as
     assert float(_reading(plant)) == pytest.approx(_tkn(SHIPPED), rel=1e-9)
 
 
-def test_a_copy_that_cannot_give_the_channel_leaves_the_instrument_s_own(asm1):
+def test_a_copy_that_cannot_give_the_channel_is_refused(asm1):
     """Every species of the copy is dissolved, so it has no solids to weigh as TSS."""
     plant = Plant("metered", time_unit="d")
     plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}))
@@ -621,6 +624,9 @@ def test_a_copy_that_cannot_give_the_channel_leaves_the_instrument_s_own(asm1):
     plant.units["tank"].model = dataclasses.replace(
         asm1, name="dissolved", species_phases=dict.fromkeys(asm1.species, "soluble")
     )
+    with pytest.raises(WiringError, match="cannot give what 'meter' measures"):
+        _reading(plant)
+    plant.units["tank"].model = asm1
     assert float(_reading(plant)) == want
 
 
@@ -722,3 +728,187 @@ def test_the_model_a_connection_was_made_with_is_not_shown_or_compared(asm1):
     assert link.shared_model is asm1
     bare = dataclasses.replace(link, shared_model=None)
     assert link == bare and repr(link) == repr(bare)
+
+
+# ----- a copy given to some of the units ----------------------------------------
+
+
+def _through(model, *units):
+    """A fed tank and units its water passes, in a line."""
+    plant = Plant("line", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", model, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", model.influent(SLUDGE, Q=170.0, T=293.15), to="tank.in")
+    source = "tank"
+    for unit in units:
+        plant.add_unit(unit)
+        plant.connect(source, unit.name)
+        source = f"{unit.name}.{unit.output_ports[0]}" if unit.output_ports else source
+    return plant
+
+
+def _solve(plant, **kw):
+    return plant.solve(t_span=(0.0, 0.1), t_eval=T_EVAL, **kw)
+
+
+def _content_warnings(run):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        run()
+    return [str(w.message) for w in caught if "different contents" in str(w.message)]
+
+
+def _judged(plant, params=None):
+    """The warnings of what every solve checks before it runs, without solving."""
+    plant.check()
+    params = plant.default_parameters() if params is None else params
+    return _content_warnings(lambda: check_solve_start(plant, params))
+
+
+def _splitter(model, name="split"):
+    return RatioSplitter(name, model, {"on": 0.5, "off": 0.5})
+
+
+@pytest.mark.parametrize("run", ["solve", "steady state", "compiled"])
+def test_a_splitter_left_on_the_old_model_is_warned_of(tmp_path, asm1, run):
+    """The same water has two TKNs; assigning the copy, as the message says,
+    makes them one and ends the warning."""
+    plant = _through(asm1, _splitter(asm1))
+    assert _content_warnings(lambda: _solve(plant)) == []
+    copy = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED})
+    plant.units["tank"].model = copy
+    (message,) = _content_warnings(lambda: SOLVES[run](plant, None))
+    assert "tank.out -> split.in ('mine' to 'asm1'; N of XB_H: 0.06 and 0.086)" in message
+    assert "feed" not in message  # it is read in the model of the unit it enters
+    assert [w for w in plant.check().warnings if "different contents" in w] == [message]
+    assert plant.check().ok
+
+    def tkn(solution, port):
+        return float(plant.stream(solution, port).reading("TKN")[-1])
+
+    solution = _solve(plant)
+    assert tkn(solution, "split.on") > 1.1 * tkn(solution, "tank.out")
+    plant.units["split"].model = copy
+    assert _content_warnings(lambda: _solve(plant)) == []
+    solution = _solve(plant)
+    assert tkn(solution, "split.on") == pytest.approx(tkn(solution, "tank.out"), rel=1e-12)
+
+
+def test_a_dosing_unit_s_warning_names_its_reagent(tmp_path, asm1):
+    """A dosing unit has no model of its own to assign: the advice is followed."""
+    dose = DosingUnit("dose", Reagent.from_species(asm1, XB_H=1.0e4), flow=5.0)
+    plant = _through(asm1, dose)
+    copy = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED})
+    plant.units["tank"].model = copy
+    (message,) = _content_warnings(lambda: _solve(plant))
+    assert "plant.units['dose'].reagent = dataclasses.replace(plant.units['dose'].reagent" in message
+    solution = _solve(plant, balance=True)
+    assert abs(plant.mass_balance(solution)["N"].relative_imbalance) > 0.01
+    plant.units["dose"].reagent = dataclasses.replace(plant.units["dose"].reagent, model=copy)
+    assert _content_warnings(lambda: _solve(plant)) == []
+    solution = _solve(plant, balance=True)
+    assert abs(plant.mass_balance(solution)["N"].relative_imbalance) < 1e-8
+
+
+def test_the_warning_goes_by_the_run_s_parameters(tmp_path, asm1):
+    """Two models that differ in a rate constant alone are one to a reader of
+    contents, until a run gives one of them another content; and the reverse."""
+    plant = _through(asm1, _splitter(asm1))
+    plant.units["tank"].model = _copy(tmp_path, "asm1", "mine", values={"muH": 5.0})
+    assert _judged(plant) == []
+    apart = plant.parameter_values({"mine.i_XB": 0.1})
+    (message,) = _judged(plant, apart)
+    assert "N of XB_H: 0.1 and 0.086" in message
+    both = plant.parameter_values({"mine.i_XB": 0.1, "asm1.i_XB": 0.1})
+    assert _judged(plant, both) == []
+
+
+def test_a_traced_run_is_not_judged(tmp_path, asm1):
+    """Its contents have no value to compare; the same run with values is."""
+    plant = _through(asm1, _splitter(asm1))
+    plant.units["tank"].model = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED})
+    params, y0 = plant.default_parameters(), plant.initial_state()
+    traced = jax.jit(lambda p: _solve(plant, params=p, y0=y0).state)
+    assert _content_warnings(lambda: traced(params)) == []
+    closed_over = jax.jit(lambda k: k * _solve(plant, params=params, y0=y0).state)
+    assert len(_content_warnings(lambda: closed_over(2.0))) == 1
+
+
+def test_a_long_list_of_connections_is_cut_short(tmp_path, asm1):
+    """Every second unit of a line has the copy: five links differ."""
+    plant = _through(asm1, *(_splitter(asm1, f"s{i}") for i in range(1, 6)))
+    copy = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED})
+    for name in ("tank", "s2", "s4"):
+        plant.units[name].model = copy
+    (message,) = _judged(plant)
+    assert "tank.out -> s1.in" in message and "s2.on -> s3.in" in message
+    assert "s3.on" not in message.split(" and 2 more.")[0]
+
+
+@pytest.mark.parametrize("instrument", INSTRUMENTS)
+def test_an_instrument_is_warned_of_only_where_it_reads_other_contents(tmp_path, asm1, instrument):
+    copy = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED})
+    follows = _metered(asm1, instrument)
+    follows.units["tank"].model = copy
+    assert _judged(follows) == []
+    apart = _metered(asm1, instrument)
+    apart.units["meter"].model = copy
+    (message,) = _judged(apart)
+    assert "tank.out -> meter.measured ('asm1' to 'mine'" in message
+
+
+def test_an_instrument_of_one_species_or_behind_a_conversion_is_not_warned_of(
+    tmp_path, asm1, asm1_kg
+):
+    """A species' concentration has no contents in it, and an instrument behind a
+    unit conversion keeps its model by the owner's decision."""
+    plant = _through(asm1, Sensor("meter", model=asm1, measured="SNH", signal_name="s", tau=0.01))
+    copy = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED})
+    plant.units["meter"].model = copy
+    assert _judged(plant) == []
+    behind = _metered(asm1, "sensor", asm1_kg)
+    behind.units["tank"].model = copy
+    assert _judged(behind) == []
+
+
+def _dissolved(model):
+    """``model`` with every species dissolved, so with no solids to weigh as TSS."""
+    return dataclasses.replace(
+        model, name="dissolved", species_phases=dict.fromkeys(model.species, "soluble")
+    )
+
+
+CANNOT = r"'tank' was given model 'dissolved', which cannot give what 'meter' measures"
+
+
+@pytest.mark.parametrize("read", [r for r in {**SOLVES, **READS} if r != "calibration"])
+@pytest.mark.parametrize("instrument", ["sensor", "control law"])
+def test_an_instrument_whose_tank_cannot_give_its_channel_is_refused(asm1, instrument, read):
+    meter = (
+        Sensor("meter", model=asm1, measured="TSS", signal_name="tss", tau=0.01)
+        if instrument == "sensor"
+        else ExpressionController("meter", model=asm1, signal_name="tss", law="TSS")
+    )
+    plant = _through(asm1, meter)
+    plant.units["tank"].model = _dissolved(asm1)
+    (problem,) = plant.check().wiring_errors
+    assert "tank.out -> meter.measured" in problem
+    with pytest.raises(WiringError, match=CANNOT):
+        {**SOLVES, **READS}[read](plant, plant.initial_state())
+
+
+def test_the_refusal_s_advice_can_be_followed(tmp_path, asm1):
+    """A tank model that gives the channel, or an instrument that measures
+    something else; and an instrument on a model of its own is not refused."""
+    plant = _through(asm1, Sensor("meter", model=asm1, measured="TSS", signal_name="s", tau=0.01))
+    tank, meter = plant.units["tank"], plant.units["meter"]
+    tank.model = _dissolved(asm1)
+    with pytest.raises(WiringError, match=CANNOT):
+        _solve(plant)
+    meter.measured = "SNH"
+    assert _reading(plant) == pytest.approx(SLUDGE["SNH"], rel=1e-12)
+    meter.measured = "TSS"
+    tank.model = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED})
+    assert _reading(plant) == pytest.approx(0.75 * 4900.0, rel=1e-12)
+    tank.model = _dissolved(asm1)
+    meter.model = _copy(tmp_path, "asm1", "probe")
+    assert _reading(plant) == pytest.approx(0.75 * 4900.0, rel=1e-12)
