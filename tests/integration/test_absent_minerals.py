@@ -247,7 +247,6 @@ def test_the_check_of_a_copied_reactor_keeps_its_settings(bounded_model, build, 
         params = bounded_model.default_parameters()
         fields = reactor.conditions.fields
         with warnings.catch_warnings(record=True) as told:
-            warnings.simplefilter("ignore")
             warnings.simplefilter("always", AbsentMineralWarning)
             if build is _film:
                 reactor._check_minerals("check", [1.0], bare, params, fields)
@@ -255,7 +254,7 @@ def test_the_check_of_a_copied_reactor_keeps_its_settings(bounded_model, build, 
                 constants = bounded_model.concentrations(METAL, base="zero")
                 reactor._check_minerals(
                     "check", [1.0], bare, (params, 0.0, constants), fields, lambda t, c: c, "constant")
-        return [str(w.message) for w in told]
+        return [str(w.message) for w in told if w.category is AbsentMineralWarning]
 
     said = check(original)
     copied = copy.copy(original)
