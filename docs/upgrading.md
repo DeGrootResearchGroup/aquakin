@@ -398,6 +398,10 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   further off: 16% low at 55 °C. The effluent moves little: with BSM2's digester at
   55 °C, its alkalinity goes from 4.71 to 4.75 mol/m³. A digester at 35 °C, as BSM2's,
   gives the same results.
+
+  If you set the interface's `T_op` to the digester's temperature, as 0.7.0's notes
+  advised, your results stay as they are. You can take it out: the alkalinity then
+  moves by 0.01% for ordinary sludge, and by 1.6% for the more alkaline one.
 - **A BSM2 from `build_bsm2()` that you solve without `params`.** It runs the
   benchmark's ASM1 parameters, as `build_bsm1()` does, and no longer `asm1`'s general
   ones. Eight differ, such as `muA`, the nitrifiers' growth rate: 0.5 per day, not 0.8.
@@ -410,6 +414,12 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   | the same: nitrate in the last tank, g N/m³ | 7.17 | 9.20 |
   | Seven dry days from `bsm2_warm_start`: OCI | 7522 | 10033 |
   | the same: EQI, kg/d | 5008 | 5242 |
+
+  Most of the rise in that OCI comes from the start, not from the parameters. The warm
+  start is close to the benchmark's steady state, so a plant on `asm1`'s general
+  parameters loses 536 kg/d of solids from it, and one on the benchmark's gains 343, and
+  the index counts both as sludge. From each plant's own steady state it is 9724 with the
+  general parameters and 9653 with the benchmark's.
 
   For the earlier numbers, pass the models' own defaults to the solve; an evaluation of
   that solution then uses them too:
@@ -436,8 +446,6 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   `aquakin.load_model("asm1", parameter_set="bsm")` for the plant and its influent.
 
   A flowsheet you saved from `build_bsm2` with 0.7.0 keeps the general parameters. For
-  the benchmark's, build and save it again, or start from the `bsm2` template.
-
-  If you set the interface's `T_op` to the digester's temperature, as 0.7.0's notes
-  advised, your results stay as they are. You can take it out: the alkalinity then
-  moves by 0.01% for ordinary sludge, and by 1.6% for the more alkaline one.
+  the benchmark's, start from the `bsm2` template, or build the plant and its influent on
+  `aquakin.load_model("asm1", parameter_set="bsm")` and save that. A plain `build_bsm2()`
+  cannot be saved, because its model is a modified copy of `asm1`.
