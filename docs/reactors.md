@@ -502,7 +502,7 @@ passed as `integrator=` to `plant.solve`, or to a reactor inside its
 ```python
 aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
                          dtmax=None, max_steps=100_000, solver=None,
-                         persistent_newton=False)
+                         persistent_newton=False, reuse_jacobian=False)
 ```
 
 - `order`: the ESDIRK method, `3` (`Kvaerno3`, the default, with fewer stages
@@ -549,6 +549,11 @@ aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
   tolerances. It reaches a reactor's `solve` and `solve_sensitivity`. It cannot
   be combined with `solver`, and a plant solve with `forward_fast=True`
   refuses it.
+- `reuse_jacobian`: keeps the Jacobian over many steps instead of forming it at every one.
+  **Use it** for a long run or many repeated solves of a plant: once compiled, it saved 20
+  to 40 % of the time at the default `rtol=1e-6` on BSM1, BSM2 and A²O, for about the same
+  error. **Leave it off** where accuracy matters at a loose tolerance (at `rtol=1e-4` the average
+  error can double) or for a small, very stiff system. `IntegratorConfig` lists what refuses it.
 
 `rtol` and `atol` are separate fields of `SolverSettings` and separate arguments of `plant.solve`.
 For faster plant solves, including `forward_fast`, see
@@ -571,7 +576,8 @@ than a bug. Try, in order:
 4. **Raise the budget**, `IntegratorConfig(max_steps=...)` (default 100 000).
 5. **Let each implicit step keep iterating**, `IntegratorConfig(persistent_newton=True)`,
    when the step size collapses where a rate turns sharply (a dissolved metal
-   reaching its solubility, say): raising the budget does not help there.
+   reaching its solubility, say): raising the budget does not help there. It
+   takes the place of `reuse_jacobian=True`, if you had set that.
 
 A solve whose step size fell to the floating-point spacing of `t` says so in
 its error, with the time it stopped at; steps 2 to 4 do not help it. A batch

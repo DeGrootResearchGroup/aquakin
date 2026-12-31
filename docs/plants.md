@@ -380,9 +380,9 @@ its result is **not differentiable**. It honours only `rtol`, `atol` and
 rather than being ignored, and it cannot be combined with `events=`.
 
 The ordinary solve takes the integrator settings of
-[Choosing the integrator](reactors.md#choosing-the-integrator), including the
-sparse Jacobian (`colored_jacobian`) that pays on plants of many states;
-`plant.colored_jacobian_decision()` reports whether a plant uses it. How a gradient flows
+[Choosing the integrator](reactors.md#choosing-the-integrator), such as the sparse
+Jacobian (`colored_jacobian`; `plant.colored_jacobian_decision()` reports whether a plant uses
+it) and `reuse_jacobian=True`, which shortens a long run. How a gradient flows
 through a solve is set by `diff=` ([Differentiation options](sensitivity_and_calibration.md#differentiation-options)).
 For many runs of one plant, see [Many solves of one plant](many_plant_solves.md).
 
