@@ -29,7 +29,7 @@ paths:
   no name is kept alive there for an importer. **New calibration code
   goes in the `integrate/calibration/` module for its concern** (`config`,
   `observation`, `loss`, `coords`, `result`, `problem`, `objective`,
-  `multistart`, `laplace`, `driver`, `criteria`, `saved`), never back into
+  `search_scale`, `multistart`, `laplace`, `driver`, `criteria`, `saved`), never back into
   `calibrate.py`. A public name defined there (`criteria`'s `aic`, ...) is
   imported by `aquakin` and `aquakin.integrate` from that module.
 - `calibration/*` modules must not import `calibrate.py` (it imports them), and
@@ -50,23 +50,23 @@ paths:
 
 ### The optimizer's objective scale
 
-- SciPy's stopping tests are absolute once the objective is below 1, so an
-  `"mse"` fit on mol/L data (loss ~1e-13) used to stop at its start.
-  **The optimizer sees the objective divided by `_ObjectiveBundle.loss_scale`**,
-  set by `_scale_objective` in the multistart runner from the loss at each start via
-  `_objective_scale` (`min(1, start loss)`, floored at `_SCALE_FLOOR` times
-  `_CalibrationProblem.data_mean_square`; `"mse"` only, `data_mean_square` is
-  `None` for the other losses). Both resolvers set `data_mean_square` with
-  `_data_mean_square`. **`fit()` (deprecated; removed later) reuses the same two helpers** (its floor is
-  the data's sum of squares, its loss being a sum); do not write another scale.
-- **Only the optimizer sees the scaled objective.** The reported `loss`
-  (multiplied back in `_fit_result`), the Laplace Hessian and the profile use
-  the unscaled loss: do not fold the scale into `_data_term`,
-  `_residual_parts` or the compiled programs (it is applied outside them, so
-  it is not in `struct_key`). **Each start is scaled by its own starting loss,
-  and starts are compared on the unscaled loss** (`fun * loss_scale`): a start
-  then runs exactly as it would alone, so a start list returns the best of
-  separate fits from its starts, whatever their order.
+- SciPy's stopping tests are absolute once the objective is below 1, so an `"mse"` fit on
+  mol/L data (loss ~1e-13) used to stop at its start. **The optimizer sees the objective
+  divided by `_ObjectiveBundle.loss_scale`**, set by `_scale_objective` from the loss at each
+  start via `_objective_scale` (`min(1, start loss)`, floored at `_SCALE_FLOOR` times
+  `data_mean_square`, which both resolvers set, over `sigma` for `"wmse"`, and `None` for
+  `"nll"`). `fit()` (deprecated) reuses the helpers; do not write another scale.
+- **The optimizer sees each untransformed parameter divided by its size** (`search_scale.py`,
+  #2026), or its tests and steps depend on the parameter's unit. Every optimizer, `fit()`
+  included, goes through `searched`, and a restart is perturbed in the same scale. **No number
+  that carries a unit may enter there** (no threshold on a parameter's value, no fallback run
+  in its own units): `test_fit_in_any_unit.py` compares sizes.
+- **Only the optimizer sees either scale.** The reported `loss` and values, the Laplace Hessian,
+  the profile and a saved fit are in the user's units: do not fold a scale into `_data_term`,
+  `_residual_parts` or the compiled programs. **Each start is scaled by its own loss and
+  sizes, and starts are compared on the unscaled loss**, as separate fits would be.
+- **A search that gained nothing has converged only at a minimum** (`_is_minimum`): SciPy also
+  stops on a flat part of the loss. A fit started at its minimum must still report it.
 
 ### Information criteria (`calibration/criteria.py`)
 

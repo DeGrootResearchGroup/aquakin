@@ -16,12 +16,17 @@ from dataclasses import dataclass
 import jax
 import jax.numpy as jnp
 import numpy as np
-from scipy.optimize import minimize
 
 from aquakin.integrate._common import Reactor, native_time_factor
 from aquakin.integrate._config import on_inlet_clock
 from aquakin.integrate.calibration.loss import _data_mean_square, _objective_scale
+from aquakin.integrate.calibration.multistart import (
+    attempted,
+    minimize_lbfgsb,
+    unless_unsolved,
+)
 from aquakin.integrate.calibration.problem import _check_dataset
+from aquakin.integrate.calibration.search_scale import searched
 from aquakin.integrate.reactor_parameters import parameter_model, parameter_vector
 
 _DEPRECATED = (
@@ -222,9 +227,8 @@ def fit(
     data_sum_square = mean_square * observations.size
     loss_scale = _objective_scale(data_sum_square, start_loss)
 
-    def _np_loss_and_grad(x_np):
-        x = jnp.asarray(x_np)
-        val, grad = loss_value_and_grad(x)
+    def scaled_loss(x_np):
+        val, grad = loss_value_and_grad(jnp.asarray(x_np))
         return float(val) / loss_scale, np.asarray(grad) / loss_scale
 
     # Per-parameter bounds: each free parameter keeps its declared box bounds;
@@ -249,12 +253,15 @@ def fit(
     # All free parameters unbounded => no box constraints at all.
     use_bounds = len(unbounded) < len(free_params)
 
-    result = minimize(
-        _np_loss_and_grad,
+    # Every parameter is fitted as it is, so each is divided by its size, as
+    # calibrate() does.
+    result, _scale = searched(
+        lambda coords, x: minimize_lbfgsb(scaled_loss, coords, x),
+        unless_unsolved(scaled_loss),
+        np.ones(x0_np.shape, dtype=bool),
         x0_np,
-        jac=True,
-        method="L-BFGS-B",
-        bounds=bounds_list if use_bounds else None,
+        tuple(np.asarray(bounds_list).T) if use_bounds else (None, None),
+        attempted,
     )
 
     final_full = p0_full.at[free_indices_arr].set(jnp.asarray(result.x))

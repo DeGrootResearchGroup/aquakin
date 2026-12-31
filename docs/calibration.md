@@ -245,7 +245,9 @@ the parameter's own units. `OptimizerConfig(use_model_bounds=False)` ignores
 the declared bounds. A starting value outside the bounds is moved to the
 nearest bound, with a warning.
 
-`OptimizerConfig(n_starts=...)` adds jittered restarts around one start. To
+`OptimizerConfig(n_starts=...)` adds jittered restarts around one start, moved by
+about `jitter` (0.5) in the transformed space: a factor of about 1.6 for a
+`positive_log` parameter, and half its own size for an untransformed one. To
 run a fixed set of starts instead, such as a grid, pass them as `starts`, each
 a full parameter vector or a `{name: value}` dict over the free parameters (the
 others start from `initial_params`). Every start runs through one compiled
@@ -431,7 +433,9 @@ Anything in the model's parameter vector can be fitted, and is also reached by
 `calibrate` does not warn when the optimizer stops without converging: check
 `result.converged` before using a fit. It is `False`, with a warning, when no
 observation responds to a small change of any fitted quantity: check that what you
-observe depends on what you fit. For any other fit that did not converge:
+observe depends on what you fit. It is also `False` when the search did not lower the
+loss and its start is not a minimum, as with a rate constant so large that everything
+it consumes is gone at every sample: start from another value. For any other fit that did not converge:
 
 1. **Read `result.message`**, the optimizer's reason for stopping. If
    `result.n_iter` reached `OptimizerConfig(max_iter=)` (default 500), raise
@@ -445,7 +449,9 @@ observe depends on what you fit. For any other fit that did not converge:
    more robust on a stiff reaction model.
 4. **Fit positive parameters in log space** with
    `transforms={name: "positive_log"}` (or `transform:` in the model file),
-   so that a rate constant of 1e9 and one of 0.1 take steps of the same size.
+   when the start may be off by a factor of ten or more. The unit of a parameter
+   does not matter either way: an untransformed one is searched in steps of its
+   own size.
 5. **Keep a stiff model's solve feasible.** A start whose solve fails is
    skipped with a warning. If the optimizer keeps stepping into such a region,
    bound the search with `OptimizerConfig(param_halfwidth=np.log(100.0))` (two
