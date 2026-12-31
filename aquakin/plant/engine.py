@@ -22,6 +22,7 @@ from aquakin.plant.flow_setpoint import (
 from aquakin.plant.kinetic import model_temperature_scale
 from aquakin.plant.signal_bus import (
     producer_inputs,
+    unit_as_run,
 )
 from aquakin.plant.streams import Stream
 from aquakin.plant.temperature import TEMPERATURE_KEY, with_own_temperature
@@ -36,9 +37,7 @@ from aquakin.plant.units import (
     FixedTemperatureTranslator,
     PHAtTemperature,
     PHOperating,
-    SignalProducer,
     SourcePHTranslator,
-    unit_as,
     unit_model,
 )
 from aquakin.plant.wiring import refuse_miswired
@@ -365,9 +364,8 @@ def _compute_signals(
     """
     signals: dict = {}
     for name in self._signal_order:
-        unit = unit_as(self.units, name, SignalProducer)
         inputs = producer_inputs(self, name, t, states, params_full, signals)
-        params = self._params_for_unit(name, params_full)
+        unit, params = unit_as_run(self, name, params_full)
         signals.update(unit.signal_outputs(t, states[name], inputs, params, dict(signals)))
     return signals
 

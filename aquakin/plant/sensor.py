@@ -39,7 +39,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.hints import did_you_mean
-from aquakin.plant.control import check_sensed_model
+from aquakin.plant.control import ReadsSensedModel, check_sensed_model
 from aquakin.plant.control_law import CHANNELS, ControlLaw, compile_law, measured_law_text
 from aquakin.plant.derived import derived, settings
 from aquakin.plant.flow_setpoint import FlowParameterized
@@ -55,7 +55,7 @@ __all__ = ["Sensor"]
 
 
 @dataclass
-class Sensor(DeclaredStateUnit, FlowParameterized):
+class Sensor(ReadsSensedModel, DeclaredStateUnit, FlowParameterized):
     """An instrument whose reading lags what it measures.
 
     The measured value passes through ``order`` first-order lags in series, each

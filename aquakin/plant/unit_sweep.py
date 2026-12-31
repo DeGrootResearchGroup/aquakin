@@ -13,6 +13,7 @@ from typing import NamedTuple
 
 import jax.numpy as jnp
 
+from aquakin.plant.signal_bus import unit_as_run
 from aquakin.plant.temperature import (
     OPERATING_T_SIGNAL,
     TEMPERATURE_KEY,
@@ -136,7 +137,8 @@ def state_derivatives(plant, t, states, sweep: UnitSweep, params_full) -> jnp.nd
             inlet_by_unit[name], held = tank_inlet(unit, state, inputs, params_unit)
             if held is not None:
                 volumes[name] = held
-        dstates.append(unit.rhs(t, state, inputs, params_unit, sweep.signals[name]))
+        run, params_unit = unit_as_run(plant, name, params_full)
+        dstates.append(run.rhs(t, state, inputs, params_unit, sweep.signals[name]))
     if plant._temperature_block[1]:
         T, kw = states[TEMPERATURE_KEY], {"volumes": volumes} if volumes else {}
         dstates.append(
