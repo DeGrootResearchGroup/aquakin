@@ -270,6 +270,8 @@ class PrimaryClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit):
             self.sludge_port: Stream(Q=Qu, C=C_sludge, model=self.model, scalars=scalars_out),
         }
 
+    constant_flow_gain = True
+
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """Exact linear flow rule: underflow = f_PS·Q_in, effluent the rest."""
         Q_in = total_flow(input_flows[name] for name in self.input_port_names)

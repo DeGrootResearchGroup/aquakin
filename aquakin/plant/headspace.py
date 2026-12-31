@@ -304,6 +304,8 @@ class HeadspaceDigesterUnit(
             )
         }
 
+    constant_flow_gain = True
+
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         return {self.output_port: total_flow(input_flows[name] for name in self.input_port_names)}
 

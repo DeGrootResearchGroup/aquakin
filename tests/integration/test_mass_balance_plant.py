@@ -92,14 +92,25 @@ def _aerated_cstr_plant(net, *, Q=5000.0, T=293.15, aeration=None):
     return plant
 
 
-def test_mass_balance_closes_on_aerated_cstr():
+#: The save grid of the shared aerated tank's one-day solves (one length, so
+#: they share a compiled solve).
+_DAY = jnp.linspace(0.0, 1.0, 25)
+
+
+@pytest.fixture(scope="module")
+def aerated_cstr(asm1):
+    """``(plant, steady-state result)`` of :func:`_aerated_cstr_plant` on ASM1. The
+    tests solve it again from states of their own and change neither."""
+    plant = _aerated_cstr_plant(asm1)
+    return plant, plant.run_to_steady_state(max_time=200.0)
+
+
+def test_mass_balance_closes_on_aerated_cstr(aerated_cstr):
     """At steady state a single aerated CSTR closes COD (oxygen removes it via
     aeration) and N (no gas at neutral, fully-aerobic conditions)."""
-    net = aquakin.load_model("asm1")
-    plant = _aerated_cstr_plant(net)
-    ss = plant.run_to_steady_state(max_time=200.0)
+    plant, ss = aerated_cstr
     assert ss.converged
-    sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 5), y0=ss.state)
+    sol = plant.solve(t_span=(0.0, 1.0), t_eval=_DAY, y0=ss.state)
     mb = plant.mass_balance(sol, components=("COD", "N"))
 
     assert isinstance(mb, MassBalance)
@@ -126,16 +137,14 @@ def test_mass_balance_counts_the_temperature_corrected_aeration():
     assert abs(mb["COD"].relative_imbalance) < 1e-3, mb.summary()
 
 
-def test_mass_balance_closes_with_time_unit_override():
+def test_mass_balance_closes_with_time_unit_override(aerated_cstr):
     """solve(time_unit=...) reports t in hours, but the flows are per day: the
     balance still closes and its gram totals match the native-unit solve."""
-    net = aquakin.load_model("asm1")
-    plant = _aerated_cstr_plant(net)
-    ss = plant.run_to_steady_state(max_time=200.0)
+    plant, ss = aerated_cstr
     assert ss.converged
     # Perturb the start so the accumulation term is non-trivial.
     y0 = ss.state * 1.2
-    sol_d = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 25), y0=y0)
+    sol_d = plant.solve(t_span=(0.0, 1.0), t_eval=_DAY, y0=y0)
     sol_h = plant.solve(t_span=(0.0, 24.0), t_eval=jnp.linspace(0.0, 24.0, 25), y0=y0,
                         time_unit="h")
     mb_d = plant.mass_balance(sol_d, components=("COD", "N"))
@@ -313,10 +322,9 @@ def test_unit_capabilities_for_the_gas_term():
     assert not isinstance(mixer, OxygenTransferUnit)
 
 
-def test_mass_balance_default_ports_are_influents_and_dangling_outputs():
-    net = aquakin.load_model("asm1")
-    plant = _aerated_cstr_plant(net)
-    sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.array([0.0, 1.0]))
+def test_mass_balance_default_ports_are_influents_and_dangling_outputs(aerated_cstr):
+    plant, _ = aerated_cstr
+    sol = plant.solve(t_span=(0.0, 1.0), t_eval=_DAY)
     mb = plant.mass_balance(sol, components=("COD",))
     assert mb.influent_ports == ["feed"]
     assert mb.effluent_ports == plant.check().dangling_outputs   # ["tank.out"]
@@ -634,14 +642,22 @@ def _aerated_tank(model):
     return p
 
 
-def test_a_model_that_creates_mass_is_named_in_the_balance(asm1, overyielding_asm1):
+@pytest.fixture(scope="module")
+def aerated_tank_run(asm1):
+    """``(plant, solution)`` of :func:`_aerated_tank` on ASM1 over two days,
+    saved every 0.05 d. The tests read the solution or solve the plant again."""
+    plant = _aerated_tank(asm1)
+    return plant, plant.solve(t_span=(0.0, 2.0), t_eval=jnp.linspace(0.0, 2.0, 41))
+
+
+def test_a_model_that_creates_mass_is_named_in_the_balance(aerated_tank_run, overyielding_asm1):
     """The gas term is what the reactions remove, so a reaction that creates
     COD and N is booked as gas and the closure stays at sampling noise (the
     broken model closes as well as ASM1). The notes now name the reaction per
     component, and the negative N gas term (N created, not released as N2)."""
     t_eval = jnp.linspace(0.0, 2.0, 41)
-    good_plant = _aerated_tank(asm1)
-    good = good_plant.mass_balance(good_plant.solve(t_span=(0.0, 2.0), t_eval=t_eval))
+    good_plant, good_sol = aerated_tank_run
+    good = good_plant.mass_balance(good_sol)
     assert all(good[q].notes == [] for q in ("COD", "N", "P"))
     assert good["N"].gas > 0.0
 
@@ -662,12 +678,12 @@ def test_a_model_that_creates_mass_is_named_in_the_balance(asm1, overyielding_as
     assert "note (N): the N gas term is negative" in broken.summary()
 
 
-def test_a_balance_over_one_saved_point_is_refused_and_its_advice_closes(asm1):
+def test_a_balance_over_one_saved_point_is_refused_and_its_advice_closes(aerated_tank_run):
     """A one-point solution (a run_to_steady_state result) gave in = out = gas =
     accumulation = 0 and closed() True. It is refused; solving over a window
     from its state, as the message says, balances to the sampling error."""
-    plant = _aerated_tank(asm1)
-    point = plant.solve(t_span=(0.0, 2.0), t_eval=jnp.asarray([2.0]))
+    plant, sol = aerated_tank_run
+    point = dataclasses.replace(sol, t=sol.t[-1:], state=sol.state[-1:])
     with pytest.raises(ValueError, match=r"has 1 saved time\(s\) spanning t = 2 to 2.*"
                                          r"plant\.solve\(t_span=\(0, 1\), "
                                          r"y0=solution\.state\[-1\]\)"):
@@ -713,14 +729,6 @@ def test_a_digester_whose_effluent_leaves_the_plant_closes_its_cod_balance(adm1)
     assert abs(p.mass_balance(sol)["COD"].relative_imbalance) < 1e-3
 
 
-def _sbr_imbalance(plant, dt):
-    """The COD imbalance of the small continuously fed SBR over ten cycles
-    saved every ``dt`` seconds."""
-    t = jnp.linspace(0.0, 270.0, round(270.0 / dt) + 1)
-    sol = plant.solve(t_span=(0.0, 270.0), t_eval=t, rtol=1e-9, atol=1e-11)
-    return plant.mass_balance(sol, components=("COD",))["COD"].relative_imbalance
-
-
 def test_an_sbr_balance_converges_with_its_sampling_across_the_phase_switches(
     make_small_sbr_plant,
 ):
@@ -731,7 +739,15 @@ def test_an_sbr_balance_converges_with_its_sampling_across_the_phase_switches(
     the leak is that of a smooth trapezoid: 1.1e-3 and 2.8e-4, a quarter for
     half the spacing."""
     plant = make_small_sbr_plant("continuous")
-    coarse, fine = _sbr_imbalance(plant, 1.0), _sbr_imbalance(plant, 0.5)
+    # Ten cycles saved every 0.5 s; every other save is the run saved every 1 s.
+    sol = plant.solve(t_span=(0.0, 270.0), t_eval=jnp.linspace(0.0, 270.0, 541),
+                      rtol=1e-9, atol=1e-11)
+
+    def imbalance(sol):
+        return plant.mass_balance(sol, components=("COD",))["COD"].relative_imbalance
+
+    fine = imbalance(sol)
+    coarse = imbalance(dataclasses.replace(sol, t=sol.t[::2], state=sol.state[::2]))
     assert abs(coarse) < 2e-3
     assert abs(fine) < 5e-4
     assert abs(fine) / abs(coarse) == pytest.approx(0.25, abs=0.05)
@@ -819,7 +835,7 @@ def test_hydraulic_delay_holds_tau_times_its_load(asm1, delayed_tank_balance):
     assert mb["COD"].accumulation_by_unit["lag"] == pytest.approx(expected, rel=1e-12)
 
     params = plant.default_parameters().at[plant.parameter_index("lag.tau")].set(0.02)
-    sol2 = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 5), params=params)
+    sol2 = plant.solve(t_span=(0.0, 1.0), t_eval=sol.t, params=params)
     loads2 = np.asarray(sol2.state[-1][start : start + size - 1])
     mb2 = plant.mass_balance(sol2, components=("COD",))
     assert mb2["COD"].accumulation_by_unit["lag"] == pytest.approx(
@@ -907,8 +923,8 @@ def test_a_controlled_last_tank_still_has_its_outflow_in_the_balance():
     assert not any("outlet" in note for note in n.notes)
 
 
-def test_a_balance_without_an_outlet_says_so():
-    plant = _aerated_cstr_plant(aquakin.load_model("asm1"))
+def test_a_balance_without_an_outlet_says_so(aerated_cstr):
+    plant, _ = aerated_cstr
     sol = held_solution(plant, 3)
     mb = plant.mass_balance(sol, components=("COD", "N"), effluent_ports=[])
     for q in ("COD", "N"):

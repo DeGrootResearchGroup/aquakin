@@ -32,6 +32,7 @@ from aquakin.schema.parameter_sets import (
     in_units_of,
     parameter_set_cautions,
     parameter_sets_of,
+    unconverted_units,
 )
 from aquakin.utils.yaml_text import load_yaml, read_yaml_text
 
@@ -458,6 +459,21 @@ def model_text_data(text: str, where: str, base_dir, parameter_set: str | None =
     """
     data, bases = _resolve_text(text, where, base_dir)
     return _with_parameter_set(data, where, bases, parameter_set)[0]
+
+
+def text_unconverted_units(
+    text: str, where: str, base_dir, parameter_set: str
+) -> list[tuple[str, str, str]]:
+    """The constants of ``parameter_set`` whose values cannot be converted to the
+    unit a model file's ``text`` declares, as
+    :func:`~aquakin.schema.parameter_sets.unconverted_units` lists them.
+
+    ``where`` and ``base_dir`` are as :func:`model_text_data` takes them.
+    """
+    data, bases = _resolve_text(text, where, base_dir)
+    data, pset = _with_parameter_set(data, where, bases, parameter_set)
+    assert pset is not None, "a set was named"
+    return unconverted_units(pset, data, shipped_model_data(pset.model))
 
 
 def _shipped_file(name: str):

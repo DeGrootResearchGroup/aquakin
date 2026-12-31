@@ -196,7 +196,15 @@ def total_flow(flows) -> jnp.ndarray:
     return total
 
 
-def within(x, low, high) -> jnp.ndarray:
+#: How far past a bound, as a share of the flow, a flow still counts as on it when a
+#: derivative is taken. A recycle loop that no water enters runs at exactly its pumps'
+#: flow, less the round-off of the flow solve; read as a shortage, that round-off returns
+#: every outlet to the loop, whose equation is then singular and its derivative NaN. Far
+#: wider than round-off, and far below any flow that matters.
+FLOW_ROUND_OFF = 1e-10
+
+
+def within(x, low, high, slack=None) -> jnp.ndarray:
     """``clip(x, low, high)``, whose derivative is ``x``'s on either bound too.
 
     The two-sided :func:`~aquakin.core.kernels.at_least`: a pump that is off, or that takes the whole feed.
@@ -205,14 +213,18 @@ def within(x, low, high) -> jnp.ndarray:
     ----------
     x, low, high : jax.typing.ArrayLike
         The value and its bounds. As in ``jnp.clip``, ``high`` wins where they cross.
+    slack : jax.typing.ArrayLike, optional
+        How far past a bound still counts as on it for the derivative (default none).
 
     Returns
     -------
     jnp.ndarray
         The bounded value.
     """
-    x = at_least(x, low)
-    return jnp.where(x > high, high, x)
+    x = at_least(x, low, slack)
+    if slack is None:
+        return jnp.where(x > high, high, x)
+    return -at_least(-x, -jnp.asarray(high), slack)
 
 
 def _feeds(inputs: dict[str, Stream], names) -> list[tuple[jnp.ndarray, jnp.ndarray]]:

@@ -90,7 +90,10 @@ class ReactorParameters:
 
     def __getattr__(self, name):
         # Only reached for what the view does not define: the model's units,
-        # time unit and the rest.
+        # time unit and the rest. Not ``model`` itself, which a view being copied
+        # does not have yet: asking the model for it would never end.
+        if name == "model":
+            raise AttributeError(f"this {type(self).__name__} has no model set")
         return getattr(self.model, name)
 
     @property

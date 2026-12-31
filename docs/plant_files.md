@@ -513,10 +513,11 @@ you edit and lists any errors.
   move it up or down, or remove it. Its settling model is a choice of kind,
   after which that model's arguments appear.
 
-The **Model** tab shows a model the flowsheet uses. Its **Parameter set** is
-the published set the flowsheet loads it with, listed with the temperature its
-values hold at. The flowsheet's own value for a parameter is shown under it, and
-**Drop it** removes it. A value typed over it, or over the set's, takes its place.
+The **Model** tab shows a model the flowsheet uses, and the published **Parameter set** it is
+loaded with, listed with the temperature its values hold at. A value typed over the set's, or
+**Use the model's value** beside it (the model file's number, which the field already holds),
+becomes the flowsheet's own, read at the temperature of the set's; **Drop it** removes it.
+A unit you type must be one the set's value can be converted to.
 
 The model's species, reactions and parameters can be edited. An error appears under a
 field as you leave it, and an edited expression lists the names it uses. A rate naming a

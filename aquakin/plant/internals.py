@@ -114,6 +114,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_parse_endpoint",
             "_solution_plant",
             "_state_layout",
+            "_unit_groups",
             "_unit_or_raise",
         }
     ),
