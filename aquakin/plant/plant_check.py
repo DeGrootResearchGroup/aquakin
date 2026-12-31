@@ -9,12 +9,12 @@ from __future__ import annotations
 
 from aquakin.plant import unlocated_switches
 from aquakin.plant.dynamic_solve import check_inlet_schedules, check_volume_budget
-from aquakin.plant.errors import UnitsError, WiringError
+from aquakin.plant.errors import UnitsError
 from aquakin.plant.results import PlantCheck
 from aquakin.plant.solids_check import solids_warnings
 from aquakin.plant.state_checks import plant_warnings
 from aquakin.plant.units_check import PlantUnitsReport, check_plant_units
-from aquakin.plant.wiring import connection_model_errors, is_tap, wiring_errors
+from aquakin.plant.wiring import connection_model_errors, is_tap, refuse_miswired, wiring_errors
 
 
 def check(
@@ -98,8 +98,8 @@ def check(
             f"in): {unfed}. Wire them with connect()/add_influent() before "
             f"solving."
         )
-    if raise_on_error and result.wiring_errors:
-        raise WiringError(result.wiring_errors[0])
+    if raise_on_error:
+        refuse_miswired(self)
     if raise_on_error and result.inlet_flow_errors:  # solve checks the inlets first
         raise ValueError(result.inlet_flow_errors[0])
     if raise_on_error and result.schedule_errors:

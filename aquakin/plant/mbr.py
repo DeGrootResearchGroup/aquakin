@@ -38,7 +38,7 @@ from aquakin.plant.cstr import Aeration, AerationUnit
 from aquakin.plant.derived import derived
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
-from aquakin.plant.streams import Stream, mixed_scalars
+from aquakin.plant.streams import FLOW_ROUND_OFF, Stream, mixed_scalars
 from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -277,7 +277,7 @@ class MBRUnit(
         wasted (the waste pump cannot draw more than arrives at constant
         volume) and the permeate stops."""
         waste_flow = self._setting("waste_flow", params)
-        q_perm = at_least(q_in - waste_flow, 0.0)
+        q_perm = at_least(q_in - waste_flow, 0.0, slack=FLOW_ROUND_OFF * q_in)
         return q_perm, q_in - q_perm
 
     def _permeate_multiplier(self, params) -> jnp.ndarray:
@@ -306,6 +306,8 @@ class MBRUnit(
             ),
             self.waste_port: Stream(Q=q_waste, C=C, model=self.model, scalars=scalars_out),
         }
+
+    constant_flow_gain = True
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """The pumped waste and the exact affine permeate ``Q_in - waste_flow``.

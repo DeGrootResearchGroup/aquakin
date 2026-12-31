@@ -1,10 +1,9 @@
 # Reactors
 
-A **reactor** couples a compiled model to a spatial context and integrates it.
-`aquakin` ships reactors for the well-mixed batch (0-D), plug flow (1-D),
-dispersed flow and tanks in series (non-ideal 1-D), Lagrangian particle
-tracks, and a depth-resolved biofilm. They share one
-contract:
+A **reactor** couples a compiled model to a spatial context and integrates it. `aquakin`
+ships reactors for the well-mixed batch (0-D), plug flow (1-D), dispersed flow and tanks
+in series (non-ideal 1-D), Lagrangian particle tracks, and a depth-resolved biofilm.
+They share one contract:
 
 - Construct once from a model and its spatial context: operating conditions
   for the batch, plug-flow and biofilm reactors, a particle `Track` for the
@@ -42,10 +41,9 @@ conditions = model.default_conditions()                    # all declared defaul
 conditions = model.default_conditions().with_(pH=8.0)      # ...run it at pH 8
 ```
 
-For a simple case you can also build one from scratch with
-`OperatingConditions`, the 0-D (single-tank) shorthand — but then you must
-supply **every** field the model needs, or building a reactor from it raises a
-`ValueError` naming the missing ones:
+For a simple case you can also build one from scratch with `OperatingConditions`, the
+0-D (single-tank) shorthand — but then you must supply **every** field the model needs,
+or building a reactor from it raises a `ValueError` naming the missing ones:
 
 ```python
 conditions = aquakin.OperatingConditions(pH=7.5, OH_scavenging=5.0e4)   # OH_scavenging in 1/s
@@ -110,7 +108,7 @@ Every reactor takes its solver configuration as one keyword-only value,
   strategy. See [Choosing the integrator](#choosing-the-integrator).
 - `diff=DifferentiationConfig(...)` — how a solve under `jax.grad` is
   differentiated. For a stiff model (the activated-sludge models ASM1–ASM3, the
-  anaerobic digestion model ADM1, the WATS sewer models) a reverse-mode gradient
+  anaerobic digestion model ADM1, the WATS sewer model) a reverse-mode gradient
   through a reactor solve needs a step cap; see
   [Differentiating a solve](sensitivity_and_calibration.md#differentiating-a-solve).
 
@@ -140,9 +138,8 @@ sol.x        # (n_points,) axial positions, 0 to 10 m
 sol.C        # (n_points, n_species) profile
 ```
 
-The conditions passed here are the pH gradient built above: a
-`SpatialConditions` with `n_points` locations describes a temperature or pH
-that changes down the channel.
+The conditions passed here are the pH gradient built above: a `SpatialConditions` with
+`n_points` locations describes a temperature or pH that changes down the channel.
 
 To fit rate constants to a profile, note that plug flow under the same conditions all
 along the reactor is a batch in residence time: fit a `BatchReactor` with
@@ -217,7 +214,8 @@ steady.profile_named("HOCl")   # (1, n_cells): the profile along the basin
 ```
 
 % invisible-code-block: python
-%     assert round(float(steady.C_named("HOCl")[0]), 2) == 0.64
+%     assert round(float(steady.C_named("HOCl")[0]), 2) == 0.64 and steady.profile_named("HOCl").shape == (1, 40)
+%     assert (float(sol.x[0]), float(sol.x[-1])) == (0.0, 10.0)   # the plug-flow profile above
 
 The inlet is a mapping of species to values, and a species left out enters at
 zero; a full vector of every species works too. A value may also be an
@@ -252,7 +250,7 @@ in_hours.t[-1]                 # 4.0 hours
 ```
 
 % invisible-code-block: python
-%     assert float(in_hours.t[-1]) == 4.0
+%     assert float(in_hours.t[-1]) == 4.0 and dose.profile.shape == (241, 40, 2)
 %     assert float(jnp.max(jnp.abs(in_hours.C - dose.C))) < 1e-6
 
 The scheme is cell-centred finite volume, second order in space: advection is
@@ -364,13 +362,12 @@ S.shape                         # (18, 2, 2): time, species, parameter
 
 ## Biofilm reactor (1-D over depth)
 
-The biofilm reactor resolves a biofilm into `n_layers` between a well-mixed bulk
-and a no-flux wall, so **penetration-controlled** processes are captured — an
-electron acceptor consumed in the outer layers never reaches the deep organisms,
-and deep uptake is diffusion-limited. A lumped area-to-volume reactor cannot
-represent this. Solubles diffuse (Fick's law with an effective diffusivity) and
-exchange with the bulk across a boundary layer; particulates stay in the layer
-they are in.
+The biofilm reactor resolves a biofilm into `n_layers` between a well-mixed bulk and a
+no-flux wall, so **penetration-controlled** processes are captured — an electron
+acceptor consumed in the outer layers never reaches the deep organisms, and deep uptake
+is diffusion-limited. A lumped area-to-volume reactor cannot represent this. Solubles
+diffuse (Fick's law with an effective diffusivity) and exchange with the bulk across a
+boundary layer; particulates stay in the layer they are in.
 
 By default the reactor also **freezes** every particulate: its reactions are
 switched off, and it warns when that includes reactive biomass. Pass
@@ -393,6 +390,9 @@ sol.depth                # (n_layers,) layer mid-depths from the surface
 sol.profile_named("SNO") # (n_t, n_layers+1) one species' depth profile over time
 ```
 
+% invisible-code-block: python
+%     assert sol.profile.shape == (*sol.profile_named("SNO").shape, asm1.n_species) == (11, 7, 13)
+
 `solve` also takes `time_unit=`, as the batch reactor does. The reactor
 supports attachment/detachment, a bulk feed (CSTR-style) and biomass-density
 limits, and `reactor.steady_state(...)` matures a multispecies biofilm to its
@@ -410,13 +410,12 @@ Both are documented in the [API reference](api.md).
 
 ## Solutions
 
-Every single-vector solution (batch, plug-flow, particle-track, biofilm bulk)
-shares the by-name accessors listed in
-[Reading results](getting_started.md#reading-results): `C_named`,
-`C_named_many`, `final_named`, `final`, `units_named`, `to_dataframe`, `to_csv`
-and `plot`; the readers take `units=` to return species in another unit. The
-independent axis is `sol.t` for a solve in time and `sol.x`
-for the plug-flow reactor's position.
+Every single-vector solution (batch, plug-flow, particle-track, biofilm bulk) shares the
+by-name accessors listed in [Reading results](getting_started.md#reading-results):
+`C_named`, `C_named_many`, `final_named`, `final`, `units_named`, `to_dataframe`,
+`to_csv` and `plot`; the readers take `units=` to return species in another unit. The
+independent axis is `sol.t` for a solve in time and `sol.x` for the plug-flow reactor's
+position.
 
 ```{note}
 `final_named` and `final` return plain Python floats for reporting. For a
@@ -426,10 +425,9 @@ for the plug-flow reactor's position.
 
 ## Events: pumps, dosing, phase switches
 
-Discontinuous operations — on/off pumps, dosing, SBR phases, level limits — are
-handled with **located events**, which `BatchReactor.solve` and the plant's
-`Plant.solve` accept as `events=`. An event has a trigger and an optional state
-reset:
+Discontinuous operations — on/off pumps, dosing, SBR phases, level limits — are handled
+with **located events**, which `BatchReactor.solve` and the plant's `Plant.solve` accept
+as `events=`. An event has a trigger and an optional state reset:
 
 - `at_times=[...]` fires at known times. This is **AD-safe**: the segment
   boundaries are static, so `jax.grad` stays finite through the solve, and the
@@ -488,6 +486,9 @@ sol = reactor.solve(C0_anoxic, t_span=(0.0, 0.5),
                     t_eval=jnp.linspace(0.0, 0.5, 101), events=events)
 sol.events_log     # audit trail: [(0.1, 'event0'), (0.208..., 'denitrified')]
 ```
+
+% invisible-code-block: python
+%     assert [(round(t, 3), name) for t, name in sol.events_log] == [(0.1, "event0"), (0.208, "denitrified")]
 
 After a terminal event, the remaining `t_eval` points repeat the state the
 solve stopped in, so `sol.t` still runs to 0.5 here. With `t_eval=None` the
@@ -591,10 +592,9 @@ plain solve completes but its `solve_sensitivity` stops that way, the
 derivative itself is the problem:
 see [Derivatives across a sharp kink](sensitivity_and_calibration.md#derivatives-across-a-sharp-kink).
 
-If none of these help, the model may be unstable at those parameters or
-inputs. A gradient that comes out non-finite is a different problem, a stiff
-solve differentiated in reverse mode; `dtmax` and the cap-free methods that
-avoid it are in
-[Differentiating a solve](sensitivity_and_calibration.md#differentiating-a-solve).
-A plant solve that finishes but slowly can use `forward_fast=True`
-([Faster dynamic solves](plants.md#faster-dynamic-solves)).
+If none of these help, the model may be unstable at those parameters or inputs. A
+gradient that comes out non-finite is a different problem, a stiff solve differentiated
+in reverse mode; `dtmax` and the cap-free methods that avoid it are in [Differentiating
+a solve](sensitivity_and_calibration.md#differentiating-a-solve). A plant solve that
+finishes but slowly can use `forward_fast=True` ([Faster dynamic
+solves](plants.md#faster-dynamic-solves)).

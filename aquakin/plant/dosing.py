@@ -386,6 +386,8 @@ class DosingUnit(StatelessUnit, FlowParameterized):
         # a large flow does not move the temperature appreciably.
         return {self.output_port: Stream(Q=q_out, C=c_out, model=self.model, scalars=s_in.scalars)}
 
+    constant_flow_gain = True
+
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """Output flow = inflow + dose flow, the dose :meth:`compute_outputs`
         adds: a feedback or signal-driven one is read from the bus in ``ctx``.

@@ -18,9 +18,9 @@ from pathlib import Path
 
 import numpy as np
 
-from aquakin.plant.performance import source_unit
 from aquakin.plant.saved.saving import state_positions
 from aquakin.plant.saved.writer import saved_streams
+from aquakin.plant.unit_group import stream_unit
 from aquakin.study.common import (
     FINAL_STATE_FILE,
     MEASURED_FILE,
@@ -120,7 +120,7 @@ def saved_stream_series(plant, out: Path, streams, boundaries: bool, time_unit: 
     t, columns = read_trajectory(out / STREAMS_FILE) if names else (np.zeros(0), {})
     series = {}
     for name in names:
-        model = plant.units[source_unit(plant, name)].model
+        model = plant.units[stream_unit(plant, name)].model
         C = np.column_stack([columns[f"{name}.{sp}"] for sp in model.species])
         T = columns.get(f"{name}.T")
         series[name] = StreamSeries(
