@@ -11,6 +11,7 @@ a plain solve of each model and compiles in under a second.
 
 import gc
 from dataclasses import replace
+from types import SimpleNamespace
 
 import diffrax
 import jax
@@ -21,7 +22,6 @@ import pytest
 import aquakin
 from aquakin.integrate import _cache
 from aquakin.integrate.trace_release import release_traces
-from tests.conftest import FIXTURES
 from tests.helpers import FORWARD_MODE_MAX_STEPS
 
 #: An explicit solver compiles in a quarter of the time of the default one.
@@ -30,29 +30,17 @@ SETTINGS = aquakin.SolverSettings(
 EXPERIMENT = aquakin.Experiment(C0=jnp.array([1.0, 0.1]), t_obs=jnp.array([1.0, 5.0]), sigma=0.01)
 
 
-@pytest.fixture(autouse=True)
-def empty_cache(monkeypatch):
-    """No program of another test: the first design here compiles its own."""
-    monkeypatch.setattr(_cache, "_SOLVER_CACHE", {})
-
-
 @pytest.fixture(scope="module")
-def decay():
-    """First-order decay of A at ``0.1 f`` per unit time."""
-    return aquakin.load_model_from_file(FIXTURES / "dose_decay.yaml")
-
-
-@pytest.fixture(scope="module")
-def fits(decay):
+def fits(temperature_decay_model):
     """Two fits of the decay rate, the second half as fast again: two rival models."""
     fit = aquakin.calibrate(
-        _batch(decay), jnp.array([1.0, 0.0]), jnp.array([[0.9], [0.6]]), EXPERIMENT.t_obs, ["A_to_B.k"],
+        _batch(temperature_decay_model), jnp.array([1.0, 0.0]), jnp.array([[0.9], [0.6]]), EXPERIMENT.t_obs, ["A_to_B.k"],
         observed_species=["A"], loss="nll", sigma=0.05, laplace=False)
     return fit, replace(fit, params=1.5 * fit.params)
 
 
 def _uniform():
-    return aquakin.SpatialConditions.uniform(f=1.0)
+    return aquakin.SpatialConditions.uniform(T=293.15)
 
 
 def _batch(model):
@@ -88,15 +76,15 @@ def ranked(fits):
     "build, name, value",
     [(_tanks, "residence_time", 2.0), (_film, "area_per_volume", 5000.0), (_film, "dilution_rate", 20000.0),
      (_film, "packing_fraction", 0.1), (_film, "clamp_bulk", True), (_film, "fixed_mask", jnp.array([True, False]))])
-def test_an_assigned_setting_reaches_the_next_design(decay, ranked, xla_compiles, build, name, value):
+def test_an_assigned_setting_reaches_the_next_design(temperature_decay_model, ranked, xla_compiles, build, name, value):
     """And the design at the settings used before is still there: nothing compiles for it."""
-    reactor = build(decay)
+    reactor = build(temperature_decay_model)
     before, given = ranked(reactor), getattr(reactor, name)
     xla_compiles.clear()
     assert ranked(reactor) == before and xla_compiles == []
     setattr(reactor, name, value)
     after = ranked(reactor)
-    assert after == ranked(build(decay, **{name: value}))
+    assert after == ranked(build(temperature_decay_model, **{name: value}))
     assert after != pytest.approx(before, rel=1e-6)
     if name != "fixed_mask":  # a mask assigned again is a new one
         setattr(reactor, name, given)
@@ -104,7 +92,7 @@ def test_an_assigned_setting_reaches_the_next_design(decay, ranked, xla_compiles
         assert ranked(reactor) == before and xla_compiles == []
 
 
-def test_an_assigned_residence_time_reaches_an_optimized_experiment(decay):
+def test_an_assigned_residence_time_reaches_an_optimized_experiment(temperature_decay_model):
     """The value reported is the one its experiments have in a new reactor. Slow for
     this file: each of the two designs compiles a second derivative."""
 
@@ -112,16 +100,16 @@ def test_an_assigned_residence_time_reaches_an_optimized_experiment(decay):
         return aquakin.optimize_experiment(
             reactor, EXPERIMENT, ["A_to_B.k"], optimize_times=False, initial_bounds={"A": (0.5, 2.0)})
 
-    edited = _tanks(decay)
+    edited = _tanks(temperature_decay_model)
     before = design(edited)
     edited.residence_time = 2.0
     after = design(edited)
-    new = aquakin.fisher_information(_tanks(decay, 2.0), after.experiments, ["A_to_B.k"])
+    new = aquakin.fisher_information(_tanks(temperature_decay_model, 2.0), after.experiments, ["A_to_B.k"])
     assert after.value == pytest.approx(aquakin.design_criterion(new, "D"), rel=1e-6)
     assert abs(after.value - before.value) > 0.1
 
 
-def test_an_assigned_residence_time_reaches_an_optimized_discrimination(decay, fits):
+def test_an_assigned_residence_time_reaches_an_optimized_discrimination(temperature_decay_model, fits):
     """Assigned on the reactor of the second model alone."""
 
     def design(*reactors):
@@ -130,19 +118,19 @@ def test_an_assigned_residence_time_reaches_an_optimized_discrimination(decay, f
             design=aquakin.DesignConfig(time_bounds=(0.5, 20.0), max_iter=2))
         return np.array([found.value, *found.experiments[0].t_obs])
 
-    first, second = _tanks(decay), _tanks(decay)
+    first, second = _tanks(temperature_decay_model), _tanks(temperature_decay_model)
     before = design(first, second)
     second.residence_time = 2.0
     after = design(first, second)
-    np.testing.assert_array_equal(after, design(first, _tanks(decay, 2.0)))
+    np.testing.assert_array_equal(after, design(first, _tanks(temperature_decay_model, 2.0)))
     assert abs(after[0] / before[0] - 1.0) > 0.01
 
 
-def test_an_atol_assigned_at_its_default_reaches_the_next_design(decay, ranked):
+def test_an_atol_assigned_at_its_default_reaches_the_next_design(temperature_decay_model, ranked):
     """A default ``atol`` is lowered for a start far below the model's reference
     concentrations, and one the caller gives is not, whatever its value."""
     small = replace(EXPERIMENT, C0=jnp.array([1e-6, 1e-7]))
-    edited, new = _batch(decay), _batch(decay)
+    edited, new = _batch(temperature_decay_model), _batch(temperature_decay_model)
     before = ranked(edited, small, 1e-8)
     for reactor in (edited, new):
         reactor.atol = np.asarray(reactor.atol)
@@ -150,15 +138,15 @@ def test_an_atol_assigned_at_its_default_reaches_the_next_design(decay, ranked):
     assert after == ranked(new, small, 1e-8) != before
 
 
-def test_each_clock_of_an_inlet_has_its_own_design(decay, ranked):
+def test_each_clock_of_an_inlet_has_its_own_design(temperature_decay_model, ranked):
     """An experiment's ``time_unit`` sets the unit of ``t`` in the inlet, which a
     reactor can already read in another: the sampling times are the same here."""
 
     def reactor():
-        return _tanks(decay, inlet="exp(-t)").with_inlet_clock("h")
+        return _tanks(temperature_decay_model, inlet="exp(-t)").with_inlet_clock("h")
 
     seconds = replace(EXPERIMENT, time_unit="s")
-    assert decay.time_unit == "s"
+    assert temperature_decay_model.time_unit == "s"
     kept = reactor()
     in_hours = ranked(kept)
     in_seconds = ranked(kept, seconds)
@@ -166,23 +154,23 @@ def test_each_clock_of_an_inlet_has_its_own_design(decay, ranked):
     assert in_seconds != pytest.approx(in_hours, rel=1e-3)
 
 
-def test_conditions_edited_in_place_do_not_reach_a_kept_design(decay, ranked):
+def test_conditions_edited_in_place_do_not_reach_a_kept_design(temperature_decay_model, ranked):
     """JAX traces the kept design again once its caches are cleared, and it must read
     the conditions it was compiled for."""
-    reactor = _tanks(decay)
+    reactor = _tanks(temperature_decay_model)
     before = ranked(reactor)
-    reactor.conditions.fields["f"] = jnp.array([4.0])
+    reactor.conditions.fields["T"] = jnp.array([400.0])
     assert ranked(reactor) != pytest.approx(before, rel=1e-3)
     reactor.conditions = _uniform()
     jax.clear_caches()
     assert ranked(reactor) == before
 
 
-def test_a_loop_of_edits_keeps_a_bounded_number_of_reactors(decay, ranked, monkeypatch):
+def test_a_loop_of_edits_keeps_a_bounded_number_of_reactors(temperature_decay_model, ranked, monkeypatch):
     """A kept design holds its own copies of the reactor, one for each model, and the
     shared cache drops the oldest design."""
     monkeypatch.setattr(_cache, "SOLVER_LIMIT", 2)
-    reactor = _tanks(decay)
+    reactor = _tanks(temperature_decay_model)
 
     def alive():
         release_traces()  # as aquakin does every so many programs
@@ -196,3 +184,25 @@ def test_a_loop_of_edits_keeps_a_bounded_number_of_reactors(decay, ranked, monke
         counts.append(alive())
     assert max(counts) <= 1 + 2 * _cache.SOLVER_LIMIT
     assert len(_cache._SOLVER_CACHE) == _cache.SOLVER_LIMIT
+
+
+class _ExactDecay:
+    """A caller's own reactor, with no conditions: the decay in closed form."""
+
+    adjoint = None
+
+    def __init__(self, model):
+        self.model = model
+
+    def solve(self, C0, *, params, t_span, t_eval):
+        left = C0[0] * jnp.exp(-params[0] * t_eval)
+        return SimpleNamespace(C=jnp.stack([left, C0[0] + C0[1] - left], axis=1))
+
+
+def test_a_reactor_without_conditions_has_a_fisher_information(temperature_decay_model):
+    """``sum((t exp(-k t) / sigma)^2)`` for the rate constant and a measured A."""
+    found = aquakin.fisher_information(
+        _ExactDecay(temperature_decay_model), replace(EXPERIMENT, observed_species=["A"]), ["A_to_B.k"],
+        transforms={"A_to_B.k": "none"})
+    t, k = np.array([1.0, 5.0]), 0.1
+    np.testing.assert_allclose(found.matrix, [[np.sum((t * np.exp(-k * t) / 0.01) ** 2)]], rtol=1e-10)
