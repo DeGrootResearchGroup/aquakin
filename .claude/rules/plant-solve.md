@@ -134,6 +134,7 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   another stable steady state. Keep `_PTC_GROWTH_GUARD`, or a long step reverses a growth.
 - **Clamp per state**: `nonneg` takes a mask (`nonneg_mask`); a unit declares a
   signed state `signed=True` in its layout, read by `_clamped_states`.
+- **A default time limit is a `clock_defaults.Days`, read by `time_on_clock`** (#2243); a caller's is on the plant's clock.
 - **A floor comes from the state's own scale** (`steady_scale_floor`, the kernels'
   default), never a literal 1, which makes the test absolute for mol/L.
 

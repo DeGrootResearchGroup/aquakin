@@ -657,8 +657,8 @@ scaled residual `max_i |F_i| / max(|y_i|, floor_i) <= tol` (the `steady_state`
 test; `criterion="norm"` is diffrax's `steady_state_event`,
 `||dstate/dt|| <= ss_atol + ss_rtol*||state||`, which on BSM1 stops at day 36,
 5% off in effluent SNH, #1370) — no fixed horizon to guess and no
-chunked re-integration; `max_time` is only a safety cap (reached ⇒
-`converged=False`). Returns a `SteadyStateResult(state, converged, time,
+chunked re-integration; `max_time` (1000 days on every clock by default) is only a
+safety cap (reached ⇒ `converged=False`). Returns a `SteadyStateResult(state, converged, time,
 solution)`. Implemented by threading an `event=` argument through
 `Plant.solve` → `_run_diffeqsolve` → `diffeqsolve` (forward `jax_adjoint` path
 only; rejected under `stable_adjoint`). Warm-started BSM2 settled in ~51 d /

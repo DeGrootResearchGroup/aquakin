@@ -32,7 +32,7 @@ from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly
 from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
 from aquakin.integrate.seam import _run_diffeqsolve
 from aquakin.integrate.steady import root_growth_rate, steady_scale_floor
-from aquakin.plant.biogas import per_day_factor
+from aquakin.plant.clock_defaults import Days, time_on_clock
 from aquakin.plant.concrete import is_concrete
 from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import check_start_finite
@@ -41,7 +41,7 @@ from aquakin.plant.results import (
     SteadyStateResult,
 )
 from aquakin.plant.state_checks import check_returned_state, check_solve_start
-from aquakin.plant.washed_out import CHECK_RUN_DAYS, warn_washed_out
+from aquakin.plant.washed_out import warn_washed_out
 
 #: How far past ``ss_rtol`` a single state's scaled residual may sit before a
 #: ``criterion="norm"`` convergence is reported as misleading (see
@@ -55,13 +55,18 @@ NORM_RESIDUAL_WARN_FACTOR = 100.0
 #: ``factormax`` the forward fallback (:func:`_steady_forward_frozen`) uses too.
 _DEFAULT_INTEGRATOR = IntegratorConfig()
 
+#: How long a forward run to a steady state may take to settle, on any clock: the default
+#: ``max_time`` of :func:`run_to_steady_state`, of the forward fallback of
+#: :func:`steady_state` and of its check for a lost organism.
+FORWARD_RUN_TIME = Days(1000)
+
 
 def run_to_steady_state(
     self,
     params: jnp.ndarray | None = None,
     y0: jnp.ndarray | None = None,
     *,
-    max_time: float = 1000.0,
+    max_time: float = FORWARD_RUN_TIME,
     ss_rtol: float = 1e-3,
     ss_atol: float = 1e-3,
     rtol: float = 1e-6,
@@ -128,7 +133,9 @@ def run_to_steady_state(
         Initial state / warm start (defaults to :meth:`initial_state`). A
         healthy warm start reaches steady state far faster than a cold start.
     max_time : float
-        Safety cap on integration time (plant units, typically days).
+        Safety cap on integration time, in the plant's own time unit
+        (``Plant(time_unit=...)``): 48 is two days on an hour clock. The default is
+        1000 days on every clock.
     ss_rtol, ss_atol : float
         Tolerances of the ``criterion="norm"`` test on ``||dstate/dt||``.
         Ignored for ``"scaled_residual"``.
@@ -145,8 +152,9 @@ def run_to_steady_state(
         Stopping test (see above). Default ``"scaled_residual"``.
     tol : float
         Tolerance on the scaled residual for ``criterion="scaled_residual"``
-        (the :meth:`steady_state` default, ``1e-6``). Ignored for
-        ``"norm"``.
+        (the :meth:`steady_state` default, ``1e-6``), per the plant's time unit:
+        on a clock in seconds, pass ``1e-6 / 86400`` for the test a plant on days
+        gets. Ignored for ``"norm"``.
     scale_floor : float or array, optional
         Floor on ``|y|`` in the scaled residual, as in :meth:`steady_state`.
         Default ``None`` uses the per-state floor :meth:`steady_state`
@@ -182,6 +190,7 @@ def run_to_steady_state(
     """
     self._build_state_layout()
     y0 = self.initial_state() if y0 is None else jnp.asarray(y0)
+    max_time = time_on_clock(max_time, self.time_unit)
     if atol is None:
         atol = self._default_atol(y0, atol_factor=atol_factor)
     event, floor = self._steady_forward_event(
@@ -716,7 +725,7 @@ def _run_past_unstable(self, rhs, theta, y0, growth, kwargs) -> SteadyStateResul
     ``growth`` (at most ``max_time``) without a stopping test, holding traces to their
     own size, since long steps would lose them; then on to its steady state.
     """
-    max_time = float(kwargs.get("max_time", 1000.0))
+    max_time = float(time_on_clock(kwargs.get("max_time", FORWARD_RUN_TIME), self.time_unit))
     atol = default_atol(y0, atol_factor=1e-3, floor_frac=float(jnp.finfo(y0.dtype).eps))
     # A scaled residual is never negative, so this run does not stop early.
     # The time is rounded up to a power of 2: a run is compiled for its length.
@@ -735,7 +744,7 @@ def _steady_forward_frozen(
     theta,
     y0,
     *,
-    max_time: float = 1000.0,
+    max_time: float = FORWARD_RUN_TIME,
     ss_rtol: float = 1e-3,
     ss_atol: float = 1e-3,
     rtol: float = 1e-6,
@@ -781,6 +790,7 @@ def _steady_forward_frozen(
         If ``criterion`` is not ``"norm"`` or ``"scaled_residual"``.
     """
     y0 = jnp.asarray(y0)
+    max_time = time_on_clock(max_time, self.time_unit)
     if atol is None:
         atol = self._default_atol(y0, atol_factor=atol_factor)
     test = dict(criterion=criterion, ss_rtol=ss_rtol, ss_atol=ss_atol, tol=tol)
@@ -1091,7 +1101,8 @@ def steady_state(
         given and the direct solve did not converge.
     fallback_kwargs : dict, optional
         Extra keyword arguments for the forward fallback (those of
-        :meth:`run_to_steady_state`). A ``criterion``, ``tol`` or
+        :meth:`run_to_steady_state`): ``max_time`` is in the plant's own time unit,
+        1000 days on every clock by default. A ``criterion``, ``tol`` or
         ``scale_floor`` given here replaces the default taken from this call;
         ``converged`` is then judged against the ``tol`` given here.
     continuation_from : tuple, optional
@@ -1115,7 +1126,7 @@ def steady_state(
         not follow the plant's path in time, so it can find a true steady state
         without them that the plant does not reach. Where one is lost, the plant is
         run forward from ``y0`` as ``fallback`` does it (with ``fallback_kwargs``;
-        for at most 1000 d unless they set ``max_time``),
+        for at most 1000 days unless they set ``max_time``),
         and a :class:`~aquakin.plant.washed_out.WashedOutWarning` is given if the
         organism survives there or the run cannot tell. ``state`` is not changed.
         The run takes seconds to minutes and is repeated on each call; without a
@@ -1209,8 +1220,7 @@ def steady_state(
             )
         check_returned_state(self, result.state, params, influent_time, 3, design=design)
         if check_washout:
-            run_time = {"max_time": CHECK_RUN_DAYS * per_day_factor(self)}
-            args = (rhs, params, y0, design, tol, scale_floor, run_time | (fallback_kwargs or {}))
+            args = (rhs, params, y0, design, tol, scale_floor, fallback_kwargs)
             warn_washed_out(self, y0, result, lambda: _forward_fallback(self, *args))
         return result
 
