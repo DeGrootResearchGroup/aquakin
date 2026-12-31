@@ -182,6 +182,7 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   solve entry point (dynamic, `steady_state`, forward sensitivity) calls it first
   on concrete inputs; a new entry point must too. Likewise `dynamic_solve.check_start_finite` (a NaN / infinite `y0`,
   `params`); one that traces its solve (reverse `dynamic_sensitivity`, `calibrate`) calls it first: `solve` skips a tracer.
+- **A limit of an outlet to the inflow takes `slack=FLOW_ROUND_OFF * Q_in`** (`at_least`, `within`; #2149): an unfed loop sits on it, and round-off past it makes the loop's equation singular.
 - **The one-time concrete guards run before the `events=` branch** of the
   dynamic solve (`_run_one_time_guards`): the flow-affinity check,
   `_check_recycle_convergence` (warns, never blocks; skipped under tracing and
