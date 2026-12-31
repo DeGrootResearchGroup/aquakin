@@ -13,6 +13,7 @@ import pytest
 
 import aquakin
 from aquakin.core.kernels import at_least
+from aquakin.plant.streams import within
 
 
 def test_at_least_is_the_clip_with_the_derivative_from_above():
@@ -94,3 +95,21 @@ def test_the_precipitation_equilibrium_counts_all_of_a_first_dose(name, product)
         return model.precipitation_equilibrium(C.at[i].set(dose))[model.species_index[product]]
 
     assert float(jax.grad(formed)(0.0)) == pytest.approx(1.0, rel=1e-6)
+
+
+def test_a_slack_moves_the_derivative_and_not_the_value():
+    """Within the slack below the bound the value is the bound and the derivative is
+    ``x``'s; past it the bound's."""
+    x = jnp.asarray([1.0, 0.5, 0.5 - 1e-12, 0.5 - 1e-6, jnp.nan])
+    np.testing.assert_array_equal(at_least(x, 0.5, 1e-9), at_least(x, 0.5))
+    slope = jax.vmap(jax.grad(lambda v, b: at_least(v, b, 1e-9), argnums=(0, 1)), (0, None))
+    by_x, by_bound = slope(x[:4], 0.5)
+    np.testing.assert_array_equal(by_x, [1.0, 1.0, 1.0, 0.0])
+    np.testing.assert_array_equal(by_bound, [0.0, 0.0, 0.0, 1.0])
+
+
+def test_a_slack_applies_at_both_bounds_of_a_range():
+    x = jnp.asarray([-1e-6, -1e-12, 0.5, 1.0 + 1e-12, 1.0 + 1e-6])
+    np.testing.assert_array_equal(within(x, 0.0, 1.0, 1e-9), jnp.clip(x, 0.0, 1.0))
+    slope = jax.vmap(jax.grad(lambda v: within(v, 0.0, 1.0, 1e-9)))(x)
+    np.testing.assert_array_equal(slope, [0.0, 1.0, 1.0, 1.0, 0.0])

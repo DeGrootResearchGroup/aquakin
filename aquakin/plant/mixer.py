@@ -6,13 +6,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+import jax
 import jax.numpy as jnp
 
 from aquakin.core.kernels import at_least
 from aquakin.plant._constants import EPS_Q
 from aquakin.plant._flow_split import negative_setpoint
 from aquakin.plant.flow_setpoint import FlowParameterized, NamedConstantsUnit
-from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars
+from aquakin.plant.streams import FLOW_ROUND_OFF, Stream, mixed_feed, mixed_scalars
 from aquakin.plant.units import StatelessUnit
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -398,10 +399,14 @@ class SetpointSplitter(_SplitterBase, NamedConstantsUnit):
         for q in setpts.values():
             total_set = total_set + q
         # A tie (a closed feed with the pumps off) is not starved: a ``where``, not a
-        # ``minimum``, so the outlets have the affine rule's derivative there.
-        scale = jnp.where(total_set > s_in.Q, s_in.Q / jnp.maximum(total_set, EPS_Q), 1.0)
+        # ``minimum``, so the outlets have the affine rule's derivative there, and a
+        # shortage of round-off counts as a tie (FLOW_ROUND_OFF).
+        slack = FLOW_ROUND_OFF * s_in.Q
+        share = s_in.Q / jnp.maximum(total_set, EPS_Q)
+        share = jnp.where(total_set > s_in.Q + slack, share, jax.lax.stop_gradient(share))
+        scale = jnp.where(total_set > s_in.Q, share, 1.0)
         outputs = {port: self._outlet(q * scale, s_in) for port, q in setpts.items()}
-        outputs[self.remainder_port] = self._outlet(at_least(s_in.Q - total_set, 0.0), s_in)
+        outputs[self.remainder_port] = self._outlet(at_least(s_in.Q - total_set, 0.0, slack), s_in)
         return outputs
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
