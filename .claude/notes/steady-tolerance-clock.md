@@ -15,9 +15,15 @@ start where that is larger, against a run on days at `tol=1e-9`.
 | PN/A tank of `examples/pna_sidestream.py`: anammox (9.364 right) | 10.54, not converged | 10.54, not converged | 11.79, `converged` | 146, `converged` |
 | `adm1` fed acetate: butyrate (0.0150 right) | 0.01499, not converged | 0.01495 | 0.01349, `converged` | 0.00028, `converged` |
 | IFAS tank: ammonia (0.6744 right) | 0.6744 | 0.6740 | 0.648 | 0.310, `converged` |
+| BSM1: ammonia in tank 5 (1.733 right) | 1.733 | 1.733 | 1.713 | 0.031, `converged` |
+| BSM2: nitrate in tank 5 (9.126 right; 9.109 on seconds) | 9.126 | not run | 9.145 | 9.445, `converged` |
+
+BSM2 was run at 1e-6 per day on days and seconds only. Its root on seconds is 0.2 % off in nitrate whatever the
+tolerance: `PrimaryClarifier._removal_fraction` adds an absolute 1e-3 to the flow, which is
+not on the plant's clock (a separate defect, not fixed here).
 
 The search refines its answer by two Newton steps, so it goes wrong later: right on days, hours
-and minutes everywhere; on seconds the tank gives 7.22 and the digester is 3 % off. The
+and minutes everywhere; on seconds the tank gives 7.22, the digester is 3 % off and BSM2's nitrate 5 %; BSM1 is right. The
 natural continuation is not refined: 0.5 % off on seconds. The arclength one is right everywhere.
 
 ## The candidates
@@ -30,8 +36,9 @@ natural continuation is not refined: 0.5 % off on seconds. The arclength one is 
   several (a tank, a sludge age, a digester), and results on days move.
 - **Newton step at most 1e-5 of the state**: right on every clock. Each check of a forward run needs a
   Jacobian, and up to 3 runs, and a result on days moves wherever a mode is slower than 10 days.
-- **Not converged when residual × run time exceeds 0.2**: catches the worst errors, and accepts
-  the IFAS tank on minutes (0.02), whose ammonia is 3.9 % low. It turns a wrong answer into none, and the
+- **Not converged when residual × run time exceeds 0.2**: catches many errors, and accepts
+  the IFAS tank on minutes (0.02), whose ammonia is 3.9 % low, and BSM2 on seconds (0.09), with a settler layer
+  38 % off after a run of 1.1 days. It turns a wrong answer into none, and the
   search has no run time.
 
 ## The reactors
