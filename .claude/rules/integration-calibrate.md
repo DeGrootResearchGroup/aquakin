@@ -189,7 +189,7 @@ fixes `t_end` per optimized experiment so sampling times can be traced, and runs
 SLSQP on `(value, jacfwd)` of the criterion over a [0, 1]-scaled design vector
 (`param_draws` `vmap`ped), going on while a moved sample helps (`_moved_samples`; without it rounding picks the optimum, #2134). That program is held in `cached_jitted_solver` under
 `_FisherSetup.structure_key()`: anything new `_FisherSetup.information` bakes
-in must join that key, or a repeat call reuses a stale program.
+in must join that key, or a repeat call reuses a stale program; a reactor's own assignable settings join it through `EditableReactor` (`_config.py`, #2280).
 `discrimination.py` shares that driver (its rivals must agree on species units and clock, `_check_same_units`), builds one `_FisherSetup` per model in
 its fit's coordinates under one common noise (`sigma_estimate`, else `fit_sigma`,
 kept out of `struct_key`), and keys its programs on both setups' `structure_key()`.

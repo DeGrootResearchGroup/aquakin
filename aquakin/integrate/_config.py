@@ -894,6 +894,21 @@ class ConditionedReactor(Reactor, Protocol):
     conditions: SpatialConditions
 
 
+@runtime_checkable
+class EditableReactor(Protocol):
+    """A reactor with settings of its own that can be assigned after it is built.
+
+    They are what its solves read besides the solver settings and the conditions
+    every reactor has: a residence time, a biofilm's exchange area. A program
+    compiled from the reactor is keyed on them, so one compiled before an
+    assignment is not used after it.
+    """
+
+    def _settings_read_at_solve(self) -> tuple:
+        """Their values now, hashable, equal for settings that compile one program."""
+        ...
+
+
 class FixedWhenBuilt:
     """A reactor some of whose attributes cannot be assigned once it is built.
 
