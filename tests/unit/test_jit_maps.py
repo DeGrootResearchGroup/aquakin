@@ -53,7 +53,12 @@ def test_the_release_returns_freed_heap_to_the_system():
     """Freed heap stays resident under glibc until it is trimmed: 200 MB of
     2 kB blocks (above Python's small-object allocator, so from ``malloc``),
     freed below a block still in use, keep the process's resident memory up;
-    the release (through ``return_freed_heap``) gives it back."""
+    the release (through ``return_freed_heap``) gives it back.
+
+    The heap is trimmed before ``base`` is read: freed heap left by earlier
+    tests would otherwise take the blocks, and the memory would grow by less
+    than their size."""
+    jit_maps.return_freed_heap()
     base = _resident_mb()
     blocks = [bytes(2048) + bytes([i % 256]) for i in range(100_000)]
     pinned = bytes(2048) + b"top"  # still in use, above the freed blocks
