@@ -152,9 +152,11 @@ def run_to_steady_state(
         Stopping test (see above). Default ``"scaled_residual"``.
     tol : float
         Tolerance on the scaled residual for ``criterion="scaled_residual"``
-        (the :meth:`steady_state` default, ``1e-6``), per the plant's time unit:
-        on a clock in seconds, pass ``1e-6 / 86400`` for the test a plant on days
-        gets. Ignored for ``"norm"``.
+        (the :meth:`steady_state` default, ``1e-6``), a relative rate per the
+        plant's time unit. On a clock in minutes or seconds the default is loose
+        enough to report a state far from the steady one as ``converged``: pass
+        ``1e-6 / 1440`` or ``1e-6 / 86400``, the test a plant on days gets.
+        Ignored for ``"norm"``.
     scale_floor : float or array, optional
         Floor on ``|y|`` in the scaled residual, as in :meth:`steady_state`.
         Default ``None`` uses the per-state floor :meth:`steady_state`
@@ -1039,7 +1041,10 @@ def steady_state(
     max_iter : int
         PTC iteration cap.
     tol : float
-        Convergence tolerance on the scaled residual.
+        Convergence tolerance on the scaled residual, a relative rate per the plant's
+        time unit, for the search and the forward fallback. On minutes or seconds
+        pass ``1e-6 / 1440`` or ``1e-6 / 86400``: with the default, a state far from
+        the steady one can be reported as ``converged``.
     scale_floor : float or array, optional
         Floor on ``|y|`` where a rate or a step's error is taken relative to a
         state's size (so near-zero states do not distort the step length or the

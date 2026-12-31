@@ -260,8 +260,8 @@ instead, its influent held at `influent_time` as PTC holds it, to the same `tol`
 
 A run forward gives up after 1000 days (`converged` is `False`); a `max_time` you pass is in the
 plant's own time unit. Both methods stop on the scaled residual, `max_i |dy_i/dt| / max(|y_i|,
-scale_floor)`, reported as `residual`, at the same default `tol`. That is per time unit too: on
-a clock in seconds pass `tol=1e-6/86400`, or either can stop far from the steady state.
+scale_floor)`, at the same default `tol`, a rate per time unit too. On minutes or seconds pass
+`tol=1e-6/1440` or `1e-6/86400`, or a wrong state can be returned with `converged` `True`.
 
 **`steady_state()` follows the plant's path from `y0`, but coarsely.** Of several steady
 states, it can still find one the plant would not reach, with `converged` `True`. If an
