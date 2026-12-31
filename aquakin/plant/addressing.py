@@ -167,8 +167,10 @@ def default_parameters(self) -> jnp.ndarray:
     blocks = [np.asarray(net.default_parameters()) for net in self._ordered_models()]
     blocks += [self._unit_flow_defaults(o) for o in self._parameter_owners().values()]
     vector = np.concatenate([np.zeros((0,)), *blocks]).astype(float)
-    for name, value in self._parameter_defaults.items():
-        vector[self._plant_param_index()[name]] = value
+    if self._parameter_defaults:
+        index = self._plant_param_index()
+        for name, value in self._parameter_defaults.items():
+            vector[index[name]] = value
     with jax.ensure_compile_time_eval():
         return jnp.asarray(vector)
 
