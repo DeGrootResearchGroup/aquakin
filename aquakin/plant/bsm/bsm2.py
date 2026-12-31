@@ -235,7 +235,7 @@ def set_benchmark_defaults(plant: Plant, model: CompiledModel) -> None:
 def _warn_replaced_values(plant: Plant, model: CompiledModel) -> None:
     """Warn, from the user's own line, which of ``model``'s values the benchmarks'
     set replaces in ``plant``. A value that is the shipped ``asm1``'s is the
-    model's default and not a choice, so it is not named."""
+    model's default, or cannot be told from it, so it is not named."""
     import aquakin
 
     own, shipped = (

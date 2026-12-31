@@ -198,8 +198,8 @@ def test_the_set_round_trips_through_a_spec(adm1):
 
 @pytest.fixture(scope="module")
 def slow_nitrifiers(tmp_path_factory):
-    """ASM1 with the benchmark's set but slower nitrifiers, and BSM's 0.3 per day
-    decay of heterotrophs left at asm1's own 0.62."""
+    """ASM1 with the benchmark's set but slower nitrifiers, and the
+    heterotrophs' decay left at asm1's own 0.62 per day, not the set's 0.3."""
     values = {**BSM2_ASM1_PARAMETERS, "muA": 0.4}
     del values["bH"]
     lines = "".join(f"  {name}: {{value: {value}}}\n" for name, value in values.items())
