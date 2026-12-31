@@ -310,6 +310,8 @@ class Unit(Protocol):
 
     - :class:`SignalProducer` (``signal_outputs``) -- produces control signals for
       the shared signal bus (e.g. a PI controller), given the bus built so far.
+    - :class:`SensedModelReader` (``in_sensed_model``) -- a sensor or controller
+      that weighs the stream it senses in the model that stream is in now.
     - :class:`StateSensor` (``reading``) -- a signal producer whose signals are
       read from its own state alone (an instrument's lagged reading), so it
       senses the swept stream in its ``rhs`` and can sense any stream.
@@ -518,6 +520,23 @@ class SpeciesReader(Protocol):
 
     def species_read(self, port: str) -> frozenset[str]:
         """The species read from the stream on input ``port``."""
+        ...
+
+
+@runtime_checkable
+class SensedModelReader(Protocol):
+    """A unit that weighs a sensed stream with a model of its own: a sensor or a
+    controller on a measurement channel, whose contents (``i_XB``) are a model's.
+
+    The tank it senses can be given a changed copy of the model afterwards. The
+    plant then evaluates the unit read in the model of the stream it is given
+    (:func:`aquakin.plant.signal_bus.unit_as_run`)."""
+
+    model: CompiledModel | None
+
+    def in_sensed_model(self, model: CompiledModel) -> Unit | None:
+        """The unit reading in ``model``, or ``None`` when ``model`` cannot give
+        what it measures. The unit itself is left as it is."""
         ...
 
 
