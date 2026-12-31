@@ -31,6 +31,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.typing import ArrayLike
 
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     ConditionedReactor,
     Reactor,
@@ -45,6 +46,7 @@ from aquakin.integrate._config import (
     DTMAX_REACTOR_SETTINGS,
     EditableReactor,
     ScaleCheckedConditions,
+    SolverAttributes,
     on_inlet_clock,
 )
 from aquakin.integrate._linalg import _NULL_RTOL, _null_directions, _null_inverse
@@ -589,7 +591,7 @@ def _design_reactor(reactor, time_unit: str | None):
     """The copy of ``reactor`` an experiment is solved on.
 
     It can be differentiated in forward mode, reads its inlet on the clock of the
-    experiment's ``time_unit``, and holds conditions of its own (the same arrays).
+    experiment's ``time_unit``, and holds conditions of its own, their arrays too.
     A compiled design keeps it, and JAX can trace that program again later, so
     nothing assigned to the caller's reactor since, its conditions edited in place
     included, may reach it.
@@ -597,7 +599,11 @@ def _design_reactor(reactor, time_unit: str | None):
     copied = with_adjoint(reactor, forward_adjoint())
     if isinstance(copied, ScaleCheckedConditions):
         copied._conditions = copy.copy(copied.conditions)
-        copied._conditions.fields = dict(copied.conditions.fields)
+        # Copied first: JAX can keep reading the memory of a NumPy array it was given.
+        copied._conditions.fields = {
+            name: value if is_traced(value) else jax.device_put(np.array(value))
+            for name, value in copied.conditions.fields.items()
+        }
     return on_inlet_clock(copied, time_unit)
 
 
@@ -761,7 +767,8 @@ class _FisherSetup:
                     type(rctr),
                     id(rctr.model),
                     reactor_settings_key(rctr),
-                    rctr.atol_reference_scale,
+                    # A caller's own reactor need not be one of these.
+                    rctr.atol_reference_scale if isinstance(rctr, SolverAttributes) else None,
                     conditions,
                     rctr._settings_read_at_solve() if isinstance(rctr, EditableReactor) else None,
                     tuple(int(i) for i in np.asarray(self.obs_idx[e])),
