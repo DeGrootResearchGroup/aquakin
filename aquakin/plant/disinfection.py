@@ -291,6 +291,8 @@ class UVUnit(StatelessUnit, SizedUnit):
             )
         }
 
+    constant_flow_gain = True
+
     def flow_outputs(self, input_flows: dict, params, ctx=None) -> dict:
         return {self.output_port: input_flows[self.input_port]}
 
@@ -461,6 +463,8 @@ class ChlorineContactUnit(DeclaredStateUnit, SizedUnit):
                 Q=s_in.Q, C=s_in.C, model=self.model, scalars={**s_in.scalars, "org": org_out}
             )
         }
+
+    constant_flow_gain = True
 
     def flow_outputs(self, input_flows: dict, params, ctx=None) -> dict:
         return {self.output_port: input_flows[self.input_port]}

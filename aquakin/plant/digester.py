@@ -314,6 +314,8 @@ class ADM1DigesterUnit(
         C_out = state * self._liquid_mask
         return {self.output_port: Stream(Q=Q_total, C=C_out, model=self.model, scalars=scalars_out)}
 
+    constant_flow_gain = True
+
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         Q_total = total_flow(input_flows[name] for name in self.input_port_names)
         return {self.output_port: Q_total}

@@ -307,6 +307,8 @@ class MBRUnit(
             self.waste_port: Stream(Q=q_waste, C=C, model=self.model, scalars=scalars_out),
         }
 
+    constant_flow_gain = True
+
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """The pumped waste and the exact affine permeate ``Q_in - waste_flow``.
 

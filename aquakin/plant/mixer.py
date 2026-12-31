@@ -72,6 +72,8 @@ class MixerUnit(StatelessUnit):
         scalars_out = mixed_scalars(inputs, self.input_port_names)
         return {"out": Stream(Q=Q_total, C=C_out, model=self.model, scalars=scalars_out)}
 
+    constant_flow_gain = True
+
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """Output port flows from input port flows (the linear flow rule).
 
@@ -245,6 +247,8 @@ class RatioSplitter(_SplitterBase):
             port: self._outlet(s_in.Q * ratio, s_in) for port, ratio in self._ratios(params).items()
         }
 
+    constant_flow_gain = True
+
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """Output port flows: each a fixed fraction of the inlet flow (affine)."""
         Q_in = input_flows["in"]
@@ -408,6 +412,8 @@ class SetpointSplitter(_SplitterBase, NamedConstantsUnit):
         outputs = {port: self._outlet(q * scale, s_in) for port, q in setpts.items()}
         outputs[self.remainder_port] = self._outlet(at_least(s_in.Q - total_set, 0.0, slack), s_in)
         return outputs
+
+    constant_flow_gain = True
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """Output port flows: the fixed setpoints plus the exact AFFINE remainder
