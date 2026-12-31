@@ -207,8 +207,9 @@ def test_a_run_that_did_not_finish_is_not_continued():
         ([0.9, 0.4], (None, None), True),
         ([0.3, 0.4], ([0.0, 0.0], [0.3, 1.0]), True),  # least on the bound, not at 0.9
         ([60.0, 70.0], (None, None), False),  # flat: both terms are at their limit
+        ([60.0, 70.0], ([60.0, 70.0], [60.0 + 1e-10, 70.0]), True),  # no room for a step
     ],
-    ids=["minimum", "bound", "flat"],
+    ids=["minimum", "bound", "flat", "no-room"],
 )
 def test_a_search_that_gained_nothing_has_converged_only_at_a_minimum(x, bounds, converged):
     bounds = tuple(None if edge is None else np.asarray(edge) for edge in bounds)
@@ -216,6 +217,18 @@ def test_a_search_that_gained_nothing_has_converged_only_at_a_minimum(x, bounds,
     np.testing.assert_allclose(out.x, x, rtol=1e-6)
     assert out.success is converged
     assert (out.message == STAYED) is not converged
+
+
+def test_a_grid_point_of_a_profile_is_not_asked_whether_it_is_at_a_minimum():
+    """What is left to fit once one quantity is held may change nothing."""
+    evaluate, x = _saturating([0.9, 0.4]), np.array([60.0, 70.0])
+
+    def run(coords, x0):
+        return minimize_lbfgsb(evaluate, coords, x0)
+
+    for judge in (True, False):
+        out, _scale = searched(run, evaluate, RAW, x, (None, None), attempted, judge=judge)
+        assert out.success is not judge
 
 
 def test_a_start_beside_a_lower_loss_is_not_a_minimum():
@@ -243,7 +256,8 @@ def test_restarts_are_perturbed_in_proportion_to_the_parameter(unit, fails):
 
     raw = np.array([True, False])
     cfg = SimpleNamespace(
-        optimizer="lbfgsb", max_iter=50, tol=1e-6, n_starts=2, jitter=0.5, jitter_schedule=(0.1,), seed=4
+        optimizer="lbfgsb", max_iter=50, tol=1e-6, n_starts=2, jitter=0.5, jitter_schedule=(0.1,), seed=4,
+        compiled_cache=None,
     )
     open_bounds = (None, None, None, (-np.inf, np.inf), False)
     bundle = _ObjectiveBundle(value_and_grad, None, None, False, untransformed=raw)

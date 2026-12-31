@@ -167,6 +167,17 @@ def test_a_fit_that_gained_nothing_on_a_flat_start_has_not_converged(shared_deca
     assert fit.message == STAYED
 
 
+def test_a_grid_point_where_nothing_is_left_to_fit_has_converged(shared_decay_reactor):
+    """With no ``A`` to begin with the rate constant does nothing, which is the best that
+    can be done there."""
+    profile = aquakin.profile_likelihood(
+        shared_decay_reactor, A0, OBS, T_OBS, [K], profile_ic="A", grid=np.array([0.0, 0.9, 1.0, 1.1]),
+        observed_species=["A"], loss="nll", sigma=SIGMA, priors=None,
+        optimizer=OptimizerConfig(n_starts=1),
+    )  # fmt: skip
+    assert all(fit.converged for fit in profile.fits)
+
+
 def test_a_constant_of_ordinary_size_beside_a_large_one(zero_order_pair):
     """``B = k1 t`` and ``D = k2 t``, with k1 near 1 and k2 near 1e9, are two
     independent lines through the origin, whose slopes have a closed form."""

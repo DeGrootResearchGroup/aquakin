@@ -402,6 +402,7 @@ def _optimize_from(cfg: _FitConfig, bundle: _ObjectiveBundle, opt_bounds, tick, 
         x_start,
         (lb, ub),
         attempted,
+        judge=cfg.compiled_cache is None,
     )
 
 

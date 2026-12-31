@@ -182,26 +182,28 @@ def _is_minimum(evaluate, x, scale, lb=None, ub=None) -> bool:
     -------
     bool
         ``False`` when the loss is lower 1 % of ``scale`` either side of ``x`` along some
-        coordinate, or the same up to 10 % along every one. A side past a bound is not
-        looked at.
+        coordinate, or the same up to 10 % along every one. A side is looked at no
+        farther than its bound, and bounds that leave no coordinate room for a step
+        leave no lower loss either.
     """
     x = np.asarray(x, dtype=float)
     loss = float(evaluate(x)[0])
     level = max(abs(loss), 1.0)
     for probe in _PROBES:
-        rises = False
+        rises, room = False, False
         for i in range(x.size):
             lo = -np.inf if lb is None else lb[i]
             hi = np.inf if ub is None else ub[i]
             for step in (-probe * scale[i], probe * scale[i]):
                 value = float(np.clip(x[i] + step, lo, hi))
+                room = room or value == x[i] + step
                 if value == x[i]:
                     continue
                 tried = _loss_with(evaluate, x, i, value)
                 if tried < loss - _LOWER * level:
                     return False
                 rises = rises or tried > loss + _CHANGED * level
-        if rises:
+        if rises or not room:
             return True
     return False
 
@@ -265,7 +267,7 @@ _NO_GAIN = 1e-6
 STAYED = "the search did not lower the loss, and did not start at a minimum of it"
 
 
-def searched(run, evaluate, untransformed, x_start, bounds, attempted):
+def searched(run, evaluate, untransformed, x_start, bounds, attempted, *, judge=True):
     """One search from ``x_start``, each untransformed parameter divided by its size.
 
     A run that took a parameter to another size altogether is continued from where it
@@ -290,13 +292,16 @@ def searched(run, evaluate, untransformed, x_start, bounds, attempted):
     attempted : callable
         ``attempted(f)``: ``(f(), None)``, or ``(None, error)`` where a forward solve
         fails in it.
+    judge : bool
+        Whether to ask of a search that gained nothing if it ended at a minimum. A grid
+        point of a profile does not: what is left to fit there may do nothing.
 
     Returns
     -------
     out : named tuple
         The last run's result, with the iterations of all of them. A search that gained
         nothing has succeeded only if it ended at a minimum (:func:`_is_minimum`), as
-        one started there does.
+        one started there does, unless ``judge`` is off.
     scale : np.ndarray
         The scale of the start, shape ``(n_theta,)``.
     """
@@ -320,6 +325,7 @@ def searched(run, evaluate, untransformed, x_start, bounds, attempted):
             break
         out = again._replace(nit=out.nit + again.nit)
     gained = out.fun < enough
-    if out.success and not gained and not _is_minimum(evaluate, out.x, start.scale, lb, ub):
+    asked = judge and out.success and not gained
+    if asked and not _is_minimum(evaluate, out.x, start.scale, lb, ub):
         out = out._replace(success=False, message=STAYED)
     return out, first_scale
