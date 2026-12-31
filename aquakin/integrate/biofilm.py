@@ -86,6 +86,7 @@ from aquakin.integrate._solver import (
     jitted_span_solve,
     warn_if_dtmax_not_rescaled,
 )
+from aquakin.integrate.day_tolerance import PerDay, rate_on_clock
 from aquakin.integrate.finite_volume import (
     diffusive_flux,
     divergence,
@@ -1024,7 +1025,7 @@ class BiofilmReactor(
         *,
         conditions: SpatialConditions | None = None,
         warmup: float = 20.0,
-        rtol: float = 1e-6,
+        rtol: float = PerDay(1e-6),
         atol: float = 1e-8,
         newton_steps: int = 200,
     ) -> BiofilmSolution:
@@ -1063,7 +1064,8 @@ class BiofilmReactor(
             Convergence tolerance on the scaled steady-state residual
             ``max_i |f_i| / max(|y_i|, floor_i)``, the floor the seed's own
             scale (:func:`aquakin.integrate.steady.steady_scale_floor`), so the
-            test stays relative for concentrations far below 1.
+            test stays relative for concentrations far below 1. It is a rate, per the
+            model's time unit; the default is 1e-6 per day on every clock.
         atol : float
             Retained for backward compatibility; unused (PTC converges on the
             relative residual ``rtol``).
@@ -1092,6 +1094,7 @@ class BiofilmReactor(
         continuous feed to drive the bulk instead.
         """
         params = self._check_params(params)
+        rtol = rate_on_clock(rtol, self.model.time_unit)
         y0 = self._coerce_y0(C0)
         n = self.model.n_species
         n_comp = self.n_layers + 1

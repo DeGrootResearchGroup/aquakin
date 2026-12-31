@@ -249,18 +249,19 @@ print("converged:", root.converged, "by", root.method, "in", root.iterations, "i
 % invisible-code-block: python
 %     assert bool(root.converged) and root.method == "ptc" and root.iterations == 32
 
-Use `steady_state()` for sweeps and gradients, and `run_to_steady_state()` when
-you also want the time to settle (`ss.time`); `ss.solution` is that solve's last
-time. To [evaluate `root`](plant_evaluation.md#what-it-reports), make it a solution.
-In a sweep, start each search from the same healthy state (`y0=root.state`), not from
-the last answer: where that one had washed out, the next starts with only a trace.
-`root.method` says how the state was found: `"ptc"`, or `"ptc->forward"` when
-PTC did not converge and `steady_state()` integrated forward instead, with the
-influent held at its value at `influent_time` as PTC holds it. That run is held to
-the same `tol` and `scale_floor`; its other options go in `fallback_kwargs`.
+Use `steady_state()` for sweeps and gradients, and `run_to_steady_state()` when you also want the
+time to settle (`ss.time`); `ss.solution` is that solve's last time. To [evaluate
+`root`](plant_evaluation.md#what-it-reports), make it a solution. In a sweep, start each search
+from the same healthy state (`y0=root.state`), not from the last answer: where that one had
+washed out, the next starts with only a trace. `root.method` says how the state was found:
+`"ptc"`, or `"ptc->forward"` when PTC did not converge and `steady_state()` integrated forward
+instead, its influent held at `influent_time` as PTC holds it, to the same `tol` and
+`scale_floor`; its other options go in `fallback_kwargs`.
 
-Both methods report and stop on `residual`, the scaled residual
-`max_i |dy_i/dt| / max(|y_i|, scale_floor)`, with the same default `tol`.
+A run forward gives up after 1000 days (`converged` is `False`). On a faster clock it can use its `max_steps`
+first: it then warns and returns the state after 1000 time units. Both methods stop when no state changes by more
+than 1e-6 of its size per day: the scaled residual, `max_i |dy_i/dt| / max(|y_i|, scale_floor)`, reported as
+`residual`, is then at most `tol`. A `max_time` or a `tol` you pass, and `residual`, are in the plant's time unit.
 
 **`steady_state()` follows the plant's path from `y0`, but coarsely.** Of several steady
 states, it can still find one the plant would not reach, with `converged` `True`. If an
@@ -268,9 +269,8 @@ organism `y0` held is lost, it runs the plant forward to check (seconds to minut
 (`WashedOutWarning`) unless that run loses it too; `check_washout=False` skips this. Not checked:
 a model without a `populations:` block, an organism the feed keeps above 1/1000 of `y0`, any other
 wrong state, calls under `jit` or `grad`, and `steady_state` of a reactor. A long solve settles it.
-
-`criterion="norm"` (the norm of `dy/dt`) stops sooner, but not at steady
-state: on BSM1, at day 36 with effluent SNH 1.82 g N/m³ rather than 1.73.
+`criterion="norm"` (the norm of `dy/dt`) stops sooner, but not at steady state: on BSM1, at day 36
+with effluent SNH 1.82 g N/m³ rather than 1.73.
 
 ## Initial states and warm starts
 

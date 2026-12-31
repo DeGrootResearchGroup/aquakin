@@ -43,11 +43,6 @@ class LostOrganism(NamedTuple):
     biomass: str
 
 
-#: How long the forward run may take to settle, in days: the default ``max_time`` of
-#: :meth:`Plant.run_to_steady_state` on a day clock, whatever the plant's clock is.
-CHECK_RUN_DAYS = 1000.0
-
-
 def washed_out(plant: Plant, start: Any, state: Any) -> list[LostOrganism]:
     """The organisms that units hold in ``start`` and have lost in ``state``.
 
