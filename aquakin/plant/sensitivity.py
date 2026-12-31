@@ -661,8 +661,10 @@ def steady_state_sensitivity(
     A state whose rate is zero whatever the other states do is held: nothing at
     the steady state sets it (the concentrations in a storage tank that is full
     and bypassing). It is taken as fixed, as the gradient of :meth:`steady_state`
-    takes it, so the derivatives of the rest of the plant are right, its own is
-    0, and a warning names the held states the outputs read.
+    takes it, so the derivatives of the rest of the plant are right and its own is
+    given as 0. That is wrong for a state that changed on the way there (a tank
+    that filled holds what it was fed), so a warning names the held states the
+    outputs read.
     """
     plant = plant._solution_plant()  # the plant as it stands, compiled
     params, wrt_list = _params_and_wrt(plant, params, wrt)
@@ -701,39 +703,47 @@ def steady_state_sensitivity(
 
     kernel = _steady_sensitivity_kernel(plant, chosen, op_meta, bool(elasticity))
     dgdth, J_y, held = kernel(y_star, params, G, g0, wrt_idx)
-    _warn_outputs_read_held_states(plant, G, held)
+    _warn_held_states_read(plant, _held_states_read(G, held), "steady_state_sensitivity")
     if return_jacobian:
         return dgdth, J_y
     return dgdth
 
 
-def _warn_outputs_read_held_states(plant, G, held) -> None:
-    """Name the held states that the outputs of :func:`steady_state_sensitivity` read.
+def _held_states_read(G, held) -> jnp.ndarray:
+    """The mask, shape ``(n,)``, of the ``held`` states that the outputs of
+    Jacobian ``G``, shape ``(m, n)``, read."""
+    return held & (G != 0.0).any(axis=0)
+
+
+def _warn_held_states_read(plant, read, what: str) -> None:
+    """Name the held states that the outputs of the analysis ``what`` read.
 
     Their part in the sensitivity is 0 because nothing at the steady state sets
     them, which a reader would take for a computed zero. Silent under a trace,
-    where neither argument has a value.
+    where ``read`` has no value: a caller that jits the sensitivity returns the
+    mask from its program and warns itself.
 
     Parameters
     ----------
     plant : Plant
-    G : jnp.ndarray
-        The outputs' Jacobian in the state, shape ``(m, n)``.
-    held : jnp.ndarray
-        The mask of held states, shape ``(n,)``.
+    read : array
+        The mask of :func:`_held_states_read`.
+    what : str
+        The analysis, as the message names it.
     """
-    if is_traced(G) or is_traced(held):
+    if is_traced(read):
         return
-    read = np.flatnonzero(np.asarray(held) & (np.asarray(G) != 0.0).any(axis=0))
-    if not read.size:
+    at = np.flatnonzero(np.asarray(read))
+    if not at.size:
         return
-    shown = ", ".join(f"'{_describe_state_index(plant, int(i))}'" for i in read[:5])
-    more = f" and {read.size - 5} more" if read.size > 5 else ""
+    shown = ", ".join(f"'{_describe_state_index(plant, int(i))}'" for i in at[:5])
+    more = f" and {at.size - 5} more" if at.size > 5 else ""
     warnings.warn(
-        f"steady_state_sensitivity: the outputs read {shown}{more}, which nothing at the "
-        "steady state sets (as in a full storage tank, which takes in no feed). Its part "
-        "of the sensitivity is given as 0, which leaves out how its value may have come "
-        "to depend on the parameters on the way there, as the tank filled.",
+        f"{what}: the outputs read {shown}{more}, which nothing at the steady state sets "
+        "(as in a full storage tank, which takes in no feed). Its part of the sensitivity "
+        "is given as 0. That is right where it kept its starting value, and wrong where it "
+        "changed on the way, as in a tank that filled: a central finite difference of a "
+        "long solve from the plant's start gives it then.",
         UserWarning,
         stacklevel=3,
     )
@@ -972,17 +982,21 @@ def steady_state_dgsm(
             p, state=ss, output_fn=output_fn, wrt=wrt_idx, mode=mode, return_jacobian=True
         )  # (m, k), (n, n)
         # A held state's zero row says nothing of how well the others are set.
-        J, _ = release_held_states(J_y, plant.derivative(ss, params=p))
-        return jnp.atleast_1d(output_fn(ss)), S, jnp.linalg.cond(J)
+        J, held = release_held_states(J_y, plant.derivative(ss, params=p))
+        G = jnp.atleast_2d(jax.jacfwd(output_fn)(ss))
+        read = _held_states_read(G, held)
+        return jnp.atleast_1d(output_fn(ss)), S, jnp.linalg.cond(J), read
 
     Z, n_drawn, poincare_const = _draw_plant_screen(
         base, wrt_idx, ranges_arr, inputs, n_samples, seed
     )
     outs, grads, conds, resids, smethods, sconv, sexist = ([], [], [], [], [], [], [])
+    held_read = np.zeros(1, dtype=bool)  # held states the outputs read, in any sample
     for i in range(n_drawn):
         p = base.at[wrt_j].set(jnp.asarray(Z[i]))
         ssr = plant.steady_state(p, y0=y0, continuation_from=known, **steady_kwargs)
-        o, S, c = _sens_at(p, ssr.state)
+        o, S, c, read = _sens_at(p, ssr.state)
+        held_read = held_read | np.asarray(read)
         S = np.asarray(S)
         if poincare_const is not None:
             S = _in_transform_space(S, Z[i], inputs)
@@ -994,6 +1008,8 @@ def steady_state_dgsm(
         sconv.append(bool(ssr.converged))
         sexist.append(ssr.operating_point_exists)  # True / False / None
         _log_dgsm_progress("steady_state_dgsm", progress, i + 1, n_drawn, f" (last: {ssr.method})")
+
+    _warn_held_states_read(plant, held_read, "steady_state_dgsm")
 
     outputs = np.stack(outs)  # (N, m)
     grad_sq = np.stack(grads) ** 2  # (N, m, k)

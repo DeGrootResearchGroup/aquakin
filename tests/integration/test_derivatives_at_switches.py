@@ -1,5 +1,7 @@
 """Plant sensitivities where a state is held or a unit changes phase (#2074)."""
 
+import warnings
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -8,6 +10,7 @@ from aquakin.plant import CSTRUnit, InterfaceSettling, PlantSensitivitySettings,
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.plant import Plant
 from aquakin.plant.sbr import SBRPhase
+from tests.finite_difference import central_fd
 
 K = "simple_decay.A_to_B.k"
 FEED, TAU = 8.0, 20.0  # inlet A, and the tank's retention time V/Q
@@ -121,6 +124,60 @@ def test_a_screen_keeps_its_samples_where_a_state_is_held(full_storage):
     np.testing.assert_allclose(
         np.asarray(res.grad_sq)[:, 0, 0], (TAU * a**2 / FEED) ** 2, rtol=1e-6
     )
+
+
+def test_a_screen_says_that_an_output_reads_a_held_state(full_storage):
+    """The screen compiles the sensitivity, which cannot warn there, so it warns itself,
+    once for all its samples: a derivative of 0 for the storage's contents is not computed.
+    It says nothing of an output that reads none."""
+    k = float(full_storage.default_parameters()[full_storage.parameter_index(K)])
+    screen = dict(wrt=[K], n_samples=4, seed=0)
+    ranges = np.array([[0.5 * k, 1.5 * k]])
+
+    def store_a(y):  # a scalar output
+        return full_storage.states_by_unit(y)["store"][0]
+
+    with pytest.warns(UserWarning, match="steady_state_dgsm: the outputs read 'store.A'") as said:
+        res = full_storage.steady_state_dgsm(ranges, output_fn=store_a, **screen)
+    assert sum("outputs read" in str(w.message) for w in said) == 1
+    np.testing.assert_array_equal(np.asarray(res.grad_sq), 0.0)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=".*outputs read")
+        full_storage.steady_state_dgsm(ranges, output_fn=lambda y: y[:1], **screen)
+
+
+def test_the_warnings_finite_difference_gives_a_filled_tanks_own_part(make_storage_plant):
+    """A tank that filled holds what it was fed, so its contents depend on the rate
+    constant though the sensitivity gives 0. The finite difference the warning advises is
+    that of the filling's mass balance, integrated here by hand: the level rises by the
+    feed, 10 m3/s, to 89 m3, then closes on 90 m3 at 10 per second as the feed turns away."""
+    plant = make_storage_plant(0.3)
+    params, at = plant.default_parameters(), plant.parameter_index(K)
+    states = plant.states_by_unit(plant.initial_state())
+    tank_start, store_start = float(states["tank"][0]), float(states["store"][0])
+    t = np.linspace(0.0, 12.0, 240_001)
+    level = np.where(t < 5.9, 30.0 + 10.0 * t, 90.0 - np.exp(-10.0 * (t - 5.9)))
+
+    def filled(k):
+        end = FEED / (1 + k * TAU)
+        fed = end + (tank_start - end) * np.exp(-(k + 1 / TAU) * t)
+        gained = np.sum(0.5 * (fed[1:] + fed[:-1]) * np.diff(level))
+        return (30.0 * store_start + gained) / 90.0
+
+    k = float(params[at])
+    by_hand = (filled(1.001 * k) - filled(0.999 * k)) / (0.002 * k)
+    with pytest.warns(UserWarning, match="a central finite difference of a long solve"):
+        got = plant.steady_state_sensitivity(
+            output_fn=lambda y: plant.states_by_unit(y)["store"][0], wrt=[K]
+        )
+    np.testing.assert_array_equal(np.asarray(got), 0.0)
+
+    def solved(p):
+        return plant.solve((0.0, 1000.0), params=p, rtol=1e-9).C_named("store", "A")[-1]
+
+    assert float(solved(params)) == pytest.approx(filled(k), rel=1e-5)
+    assert central_fd(solved, params, at, 1e-3) == pytest.approx(by_hand, rel=1e-4)
+    assert by_hand == pytest.approx(-2.165, rel=1e-3)
 
 
 # A unit that changes phase.
