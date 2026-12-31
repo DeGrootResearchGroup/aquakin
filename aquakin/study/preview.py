@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
+from aquakin.plant.stream_reading import stream_names
 from aquakin.study.common import StudyError
 
 __all__ = ["HEAD_ROWS", "preview_table"]
@@ -88,7 +89,7 @@ def preview_table(path, flowsheet=None) -> dict:
         preview["data"] = _data_columns(plant, list(columns))
         if any("error" in match for match in preview["data"].values()):
             # Named once, for the columns that match no stream.
-            preview["streams"] = [*plant.list_streams(), *plant.list_ports()]
+            preview["streams"] = stream_names(plant)
     preview["influents"] = {name: _as_influent(plant, name, path) for name in plant.influents}
     return preview
 
@@ -144,7 +145,7 @@ def _data_columns(plant, columns: list[str]) -> dict:
     from aquakin.plant.measures import channel_unit
     from aquakin.plant.saved.index import by_group, model_of
 
-    streams = [*plant.list_streams(), *plant.list_ports()]
+    streams = stream_names(plant)
     grouped = by_group({c: c for c in columns}, streams)
     out = {}
     for stream, channels in grouped.items():
