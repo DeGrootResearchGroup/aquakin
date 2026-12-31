@@ -1219,7 +1219,8 @@ def save_model_edits(
     ------
     ModelEditError
         If the edits do not make a valid model, or not one the flowsheet can load
-        with its parameter set.
+        with its parameter set, or if they give a parameter a unit its value in
+        that set cannot be converted to.
     SpeciesReferenceError
         If a reference blocks the save (never on a dry run).
     SpecError
@@ -1347,7 +1348,9 @@ def plan_model_save(
     pset = ref.get("parameter_set")
     text, errors = _edit_errors(model, model_path, edits, name, dest)
     if not errors and pset is not None:
-        errors = parameter_set_errors(text, str(dest), dest.parent, pset)
+        given = edits.get("parameters") or {}
+        new_units = [n for n, fields in given.items() if "units" in fields]
+        errors = parameter_set_errors(text, str(dest), dest.parent, pset, new_units)
     if errors:
         raise ModelEditError(errors)
     content = text.encode()

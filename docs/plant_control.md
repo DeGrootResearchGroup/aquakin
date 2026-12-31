@@ -227,6 +227,12 @@ and an `ExpressionController` law by the signal's name. A sensor given
 an actuator, such as a blower that takes a few minutes to reach the kLa its
 controller asks for, read by the tank with `Aeration(kla_signal=...)`.
 
+A sensor or a controller that measures a channel (`"TKN"`, `"COD"`) weighs the
+species with the contents of the model its tank runs, also after a changed copy
+of that model is assigned to the tank. One behind a unit conversion (its model
+in kg/m³, the tank's in g/m³), or given a model of its own, uses its own model's
+contents: assign it a changed copy too.
+
 ## Logged signals
 
 A plant logs its control signals: the kLa or air flow a DO loop sets, a recycle

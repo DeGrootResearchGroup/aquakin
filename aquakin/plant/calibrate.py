@@ -94,7 +94,9 @@ from aquakin.plant.measures import channel_name, channel_unit, measure_map, weig
 from aquakin.plant.shared_limits import continued_within_shared_limits, settings_refused
 from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.switch_constants import refuse_switch_parameters
+from aquakin.plant.unit_group import name_hint, stream_endpoint
 from aquakin.plant.units import DeclaredStateUnit, stream_model
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.compiled import CompiledPlant
@@ -345,21 +347,21 @@ def unit_factors(
 
 
 def _resolve_endpoint_species(plant: Plant | CompiledPlant, target: str):
-    """Resolve a stream ``target`` (semantic name or ``"unit.port"``) to
-    ``(endpoint, stream_model)`` -- the string ``plant.stream`` accepts and the
+    """Resolve a stream ``target`` (semantic name or ``"unit.port"``, a unit
+    group's own port included) to ``(endpoint, stream_model)`` -- the string ``plant.stream`` accepts and the
     model whose species label the reconstructed concentration columns."""
     resolved = plant.named_streams.get(target)
     if resolved is None and "." not in target and target not in plant.units:
-        suffix = did_you_mean(target, list(plant.named_streams) + list(plant.units))
+        suffix = name_hint(plant, target, [*plant.named_streams, *plant.units])
         raise KeyError(
             f"Unknown calibration target '{target}'. Pass a registered stream "
             f"name (plant.list_streams()): {sorted(plant.named_streams)}, or a "
             f"'unit.port' / unit name (plant.list_units()).{suffix}"
         )
-    endpoint = resolved if resolved is not None else target
-    unit = endpoint.split(".")[0]
+    endpoint = stream_endpoint(plant, target)
+    unit = endpoint.partition(".")[0]
     if unit not in plant.units:
-        suffix = did_you_mean(unit, list(plant.units))
+        suffix = did_you_mean(unit, [*plant.units, *plant._unit_groups])
         raise KeyError(f"Unknown unit '{unit}' in target '{target}'.{suffix}")
     return endpoint, stream_model(plant.units[unit], unit, "label a calibration target's species")
 
@@ -616,7 +618,7 @@ def _within_unit_limits(name: str, pair, limits, value: float) -> tuple:
             f"run at; the fit searches {'any' if low is None else f'{low:g}'} to "
             f"{'any' if high is None else f'{high:g}'}.",
             RuntimeWarning,
-            stacklevel=2,
+            skip_file_prefixes=USER_CALL_SKIP,
         )
     return low, high
 

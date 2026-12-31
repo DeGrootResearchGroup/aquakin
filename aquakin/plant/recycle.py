@@ -39,7 +39,12 @@ from aquakin.plant import units as _units
 from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import influent_stream
 from aquakin.plant.streams import FEED_T_SCALAR, Stream, make_scalars
-from aquakin.plant.units import FlowContext, ScheduledSetpointUnit, SignalFlowUnit
+from aquakin.plant.units import (
+    ConstantFlowGainUnit,
+    FlowContext,
+    ScheduledSetpointUnit,
+    SignalFlowUnit,
+)
 
 if TYPE_CHECKING:
     from aquakin.plant.compiled import CompiledPlant
@@ -758,6 +763,11 @@ class RecycleResolver:
         the influent. The influent's flow sets the mixing weights of a loop of
         stateless units, so when it varies a map is reused only if it is zero
         for every flow (:meth:`_passes_through`).
+
+        With ``recycle_tol=None`` nothing corrects a stale map, and a map can
+        agree at every state probed and change later (a splitter whose threshold
+        the feed has not reached yet). It is then never probed: a map is reused
+        only if it is zero for every flow, state and time.
         """
         if not self.plant._recycle_conns:
             self._recycle_map_constant = True
@@ -767,7 +777,9 @@ class RecycleResolver:
             self._recycle_map_constant = False
             self._recycle_T_map_constant = False
             return
-        if any(influent.flow_varies() for influent in self.plant.influents.values()):
+        if self.plant.recycle_tol is None or any(
+            influent.flow_varies() for influent in self.plant.influents.values()
+        ):
             through_C, through_T = self._passes_through(t, y0, params_full)
             self._recycle_map_constant = not through_C
             self._recycle_T_map_constant = not through_T
@@ -1100,6 +1112,21 @@ class RecycleResolver:
             for unit in self.plant.units.values()
         )
 
+    def _flow_gains_constant(self) -> bool:
+        """Whether the wiring proves the flow map ``A`` constant.
+
+        ``A`` is the response of the recycle flows to each other, a sum of
+        products of the flow gains of the units between one recycle edge's
+        destination and another's source. It is constant when each of those units
+        declares a constant gain (:class:`ConstantFlowGainUnit`); a unit that
+        declares nothing, a user's own included, counts as one whose gain moves.
+        """
+        edges = self.plant._recycle_conns
+        between = _units_between(
+            self.plant.connections, {c.to_unit for c in edges}, {c.from_unit for c in edges}
+        )
+        return all(_declares_constant_gain(self.plant.units[name]) for name in between)
+
     def _refuse_closed_loops(self, t, params_full, states) -> None:
         """Refuse a recycle loop with no outlet, before anything solves its flows.
 
@@ -1146,12 +1173,19 @@ class RecycleResolver:
         (not a single pair, which a split invariant under one affine shift could
         slip through; there is no mid-solve re-guard). Concrete-only; runs once
         per plant. No recycle edges -> trivially constant. (The flow analogue of
-        :meth:`_check_recycle_map_constant`.)"""
+        :meth:`_check_recycle_map_constant`.)
+
+        With ``recycle_tol=None`` nothing corrects a stale map, so the states are
+        not compared: ``A`` is reused only if the wiring proves it constant
+        (:meth:`_flow_gains_constant`)."""
         if not self.plant._recycle_conns:
             self._flow_map_constant = True
             return
         if self.has_scheduled_setpoints():
             self._flow_map_constant = False
+            return
+        if self.plant.recycle_tol is None:
+            self._flow_map_constant = self._flow_gains_constant()
             return
         A0 = self._compute_flow_map(t, params_full, self.plant._split_state(y0))
         if not A0.size:
@@ -1267,6 +1301,15 @@ def _loop_units(connections, edges) -> set[str]:
     A unit is on the loop of a back edge ``u -> v`` when it is reachable from
     ``v`` and can reach ``u`` along the plant's connections.
     """
+    units: set[str] = set()
+    for c in edges:
+        units |= _units_between(connections, {c.to_unit}, {c.from_unit})
+    return units
+
+
+def _units_between(connections, starts, ends) -> set[str]:
+    """The units reachable from one of ``starts`` that can reach one of ``ends``
+    along the plant's connections, the ``starts`` and ``ends`` included."""
     succ: dict[str, set[str]] = {}
     pred: dict[str, set[str]] = {}
     for c in connections:
@@ -1274,8 +1317,8 @@ def _loop_units(connections, edges) -> set[str]:
             succ.setdefault(c.from_unit, set()).add(c.to_unit)
             pred.setdefault(c.to_unit, set()).add(c.from_unit)
 
-    def reach(start: str, nxt: dict[str, set[str]]) -> set[str]:
-        seen, todo = {start}, [start]
+    def reach(start, nxt: dict[str, set[str]]) -> set[str]:
+        seen, todo = set(start), list(start)
         while todo:
             for v in nxt.get(todo.pop(), ()):
                 if v not in seen:
@@ -1283,7 +1326,15 @@ def _loop_units(connections, edges) -> set[str]:
                     todo.append(v)
         return seen
 
-    units: set[str] = set()
-    for c in edges:
-        units |= reach(c.to_unit, succ) & reach(c.from_unit, pred)
-    return units
+    return reach(starts, succ) & reach(ends, pred)
+
+
+def _declares_constant_gain(unit) -> bool:
+    """Whether ``unit`` declares a constant flow gain for the flow rule it runs:
+    the declaration must not come from above the class that defines
+    ``flow_outputs``, or a subclass's own rule would pass for its parent's."""
+    if not isinstance(unit, ConstantFlowGainUnit) or not unit.constant_flow_gain:
+        return False
+    pair = ("constant_flow_gain", "flow_outputs")
+    nearest = [name for cls in type(unit).__mro__ for name in pair if name in vars(cls)]
+    return nearest[:1] == ["constant_flow_gain"]

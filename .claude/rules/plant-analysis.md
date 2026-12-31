@@ -60,7 +60,9 @@ plant objective gradient against a central finite difference in the fast gate).
 ([`plant/identifiability.py`](aquakin/plant/identifiability.py), exported from
 `aquakin.plant`) are the plant versions of the reactor tools. Observables are
 resolved by `plant/calibrate.py`'s `_resolve_observable_columns` (shared with
-`_resolve_plant_problem`), free names by `_check_free_params`. **Measured
+`_resolve_plant_problem`), free names by `_check_free_params`. The unit a stream
+name stands for is `unit_group.stream_unit` (a tank's own port is its member's), never
+the text before the dot; the names a stream can have are `stream_reading.stream_names`. **Measured
 channels** (`plant/measures.py`): a channel is a species, a keyword (`Q`, `T`,
 `COD`, `TKN`, `NOx`, `TN`, `TP`, `TSS`), a `Measure` (species weights,
 `keywords=` weights on those measurements, `flow`, `temperature`) or a

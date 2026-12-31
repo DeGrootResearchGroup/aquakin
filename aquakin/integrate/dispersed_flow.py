@@ -69,6 +69,7 @@ from aquakin.integrate._config import (
     ScaleCheckedConditions,
     SolverSettings,
     _clone_reactor,
+    settings_snapshot,
 )
 from aquakin.integrate._moved import names_moved_settings
 from aquakin.integrate._solution import report_steady_convergence
@@ -618,8 +619,10 @@ class _AxialFlowReactor(
             key += (self.conditions.n_locations, inlet_key)
             return cached_jitted_solver(key, build, self.model)
 
+        make_rhs = settings_snapshot(self)._make_rhs
+
         def rhs(t, cells, args):
-            return self._make_rhs(args[1], inlet_fn)(t, cells, args[0])
+            return make_rhs(args[1], inlet_fn)(t, cells, args[0])
 
         check_profile(
             what,
@@ -706,7 +709,8 @@ class _AxialFlowReactor(
         shape = y0.shape
         inlet_factor = self._own_inlet_factor(inlet)
         inlet_fn = _compile_inlet(self.model, expressions, time_scale=1.0 / inlet_factor)
-        make_rhs, split = self._make_rhs, self._split_params
+        snapshot = settings_snapshot(self)
+        make_rhs, split = snapshot._make_rhs, snapshot._split_params
 
         def make_f_flat(args):
             rhs = make_rhs(args[0], inlet_fn)
@@ -755,7 +759,7 @@ class _AxialFlowReactor(
         (only their shapes are read) to colour the implicit step's Jacobian from
         the traced pattern of the right-hand side; ``None`` keeps it dense.
         """
-        make_rhs = self._make_rhs
+        make_rhs = settings_snapshot(self)._make_rhs
         model = self.model
         shape = (self.n_cells, model.n_species)
         atol = jnp.broadcast_to(jnp.asarray(self.atol), shape).reshape(-1)
@@ -839,7 +843,8 @@ class _AxialFlowReactor(
             Convergence tolerance on the scaled residual
             ``max_i |f_i| / max(|y_i|, floor_i)``, the floor the starting
             profile's own scale (:func:`aquakin.integrate.steady.steady_scale_floor`),
-            so the test stays relative for concentrations far below 1.
+            so the test stays relative for concentrations far below 1. It is a rate,
+            per the model's time unit.
         max_iter : int, optional
             Iteration cap.
 
@@ -937,7 +942,7 @@ class _AxialFlowReactor(
         :class:`~aquakin.integrate.colored_jacobian.StructuredJacobian`), and so
         is the implicit-function-theorem gradient. ``None`` keeps them dense.
         """
-        make_rhs = self._make_rhs
+        make_rhs = settings_snapshot(self)._make_rhs
         shape = (self.n_cells, self.model.n_species)
 
         def flat(y, args, fields):

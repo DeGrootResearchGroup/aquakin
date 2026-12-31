@@ -83,7 +83,7 @@ in forward mode build a forward-capable solve for you.
 ```{warning}
 **Silent non-finite reverse gradients on stiff models.** A reverse-mode
 gradient taken *directly* through the solve of a stiff model (the activated
-sludge models ASM, the anaerobic digestion model ADM, the WATS sewer models)
+sludge models ASM, the anaerobic digestion model ADM, the WATS sewer model)
 can come back as `NaN` or `Inf` when the integrator step is uncapped. No
 exception is raised, so the bad gradient flows into your optimizer.
 
@@ -209,9 +209,8 @@ there within about 1e-15 d. With `persistent_newton=True`
   It is finite, but on this model it is a few per cent off the finite
   difference and does not converge as `rtol` is tightened.
 
-Take a central finite difference of `solve` there instead. Here it gives the
-same value for relative steps from 1e-3 to 1e-5 and for `rtol` from 1e-6 to
-1e-11:
+Take a central finite difference of `solve` there instead. Here it gives the same value
+for relative steps from 1e-3 to 1e-5 and for `rtol` from 1e-6 to 1e-11:
 
 ```python
 fe = aquakin.load_model("precipitation_metal_phosphate_bounded")
@@ -334,6 +333,7 @@ sob.total_order_ci       # (2, 2) bootstrap 90 % intervals, from 1000 resamples
 %     assert aquakin.sobol_indices_cost(2, 64) == 256 == sob.n_evaluations
 %     assert (sob.confidence, sob.n_bootstrap) == (0.9, 1000)
 %     assert np.all(sob.total_order <= np.asarray(res.sobol_total_bound))
+%     assert sob.first_order.shape == res.sobol_total_bound.shape == (2,) and sob.total_order_ci.shape == (2, 2)
 
 The confidence intervals come from a bootstrap over the base sample. The
 bootstrap costs no extra solves. `bootstrap=aquakin.BootstrapConfig(...)` sets
@@ -395,13 +395,11 @@ sized.add_unit(CSTRUnit(name="tank", model=aquakin.load_model("asm1"), volume=10
 assert "tank.volume" in sized.parameter_names()
 ```
 
-A storage tank's initial level is a fraction of the volume it was built with.
-A setting written as an expression of time is not a parameter, but the named
-constants it reads are
-([Pumps and splits that follow a schedule](influents.md#pumps-and-splits-that-follow-a-schedule)).
-The example
-uses the BSM1 plant of
-[Plant-wide simulation](plants.md#the-benchmark-plants), with its constant
+A storage tank's initial level is a fraction of the volume it was built with. A setting
+written as an expression of time is not a parameter, but the named constants it reads
+are ([Pumps and splits that follow a
+schedule](influents.md#pumps-and-splits-that-follow-a-schedule)). The example uses the
+BSM1 plant of [Plant-wide simulation](plants.md#the-benchmark-plants), with its constant
 average-load influent:
 
 ```python
@@ -529,6 +527,7 @@ opt.x_named, opt.feasible     # about 46.2 µmol/L, True
 ```
 
 % invisible-code-block: python
+%     assert mc.percentiles((2.5, 50.0, 97.5)).shape == (3, 1) and scen.output_named("output").shape == (2,)
 %     assert opt.feasible and abs(opt.x_named["O3_dose"] - 46.2) < 0.1
 
 ## Differentiation options

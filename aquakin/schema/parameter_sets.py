@@ -333,6 +333,32 @@ def _other_units(pset: ParameterSet, data: dict, base: dict) -> list[tuple]:
     return found
 
 
+def unconverted_units(pset: ParameterSet, data: dict, base: dict) -> list[tuple[str, str, str]]:
+    """The constants of a set whose values cannot be converted to the unit a
+    model declares them in, and are used as published.
+
+    Parameters
+    ----------
+    pset : ParameterSet
+        The set.
+    data : dict
+        The model it is loaded on, its ``extends`` chain merged in.
+    base : dict
+        The shipped model the set was written for.
+
+    Returns
+    -------
+    list of (str, str, str)
+        Each one's name, its unit in ``base`` and its unit in ``data`` (either
+        empty where none is declared).
+    """
+    return [
+        (name, have, want)
+        for name, have, want, factor in _other_units(pset, data, base)
+        if factor is None
+    ]
+
+
 def apply_parameter_set(data: dict, pset: ParameterSet) -> dict:
     """A model's mapping with a set's values as its parameters' own.
 
@@ -431,8 +457,7 @@ def parameter_set_cautions(pset: ParameterSet, data: dict, base: dict) -> tuple[
         )
     unconverted = [
         f"{name} ({have or 'no unit'} there, {want or 'no unit'} here)"
-        for name, have, want, factor in _other_units(pset, data, base)
-        if factor is None
+        for name, have, want in unconverted_units(pset, data, base)
     ]
     if unconverted:
         cautions.append(

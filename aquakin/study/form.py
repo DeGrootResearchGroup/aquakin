@@ -23,6 +23,7 @@ from aquakin.plant.cost import default_prices
 from aquakin.plant.performance import BASES, EvaluationSettings
 from aquakin.plant.saved.index import finite, model_of, read_index, stream_units
 from aquakin.plant.saved.saving import plant_outlets, state_positions
+from aquakin.plant.stream_reading import stream_names
 from aquakin.study.common import (
     COMPLIANCE_FILE,
     DESIGN_FILE,
@@ -623,15 +624,16 @@ def plant_choices(spec, *, base_dir=None) -> dict:
     dict
         ``{"streams": [...], "parameters": [...], "channels": {stream: [...]},
         "units": [...], "influents": [...]}``: the named streams then every
-        ``unit.port`` output, the plant's parameter names, per stream the
-        measurements its model gives then its species (temperature only when an
-        influent carries one), the units with a state (those a simulation may
-        save over time), and the influents (those a study may feed from a table).
+        ``unit.port`` output (a zoned tank's own last), the plant's parameter
+        names, per stream the measurements its model gives then its species
+        (temperature only when an influent carries one), the units with a state
+        (those a simulation may save over time), and the influents (those a
+        study may feed from a table).
     """
     from aquakin.plant import Plant
 
     plant = Plant.from_spec(spec, base_dir=base_dir)
-    streams = [*plant.list_streams(), *plant.list_ports()]
+    streams = stream_names(plant)
     measures = _measures(plant, streams)
     channels = {s: [*measures[s], *model_of(plant, s).species] for s in streams}
     return {

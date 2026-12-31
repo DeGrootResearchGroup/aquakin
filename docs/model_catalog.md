@@ -136,8 +136,8 @@ cannot be trusted.
   nitrification, and denitrification (Henze et al. 1987): the matrix the IWA
   benchmark plants use, with the textbook 20 °C parameter values as its
   defaults. The benchmarks have a parameter set of their own (`"bsm"`), which
-  reproduces their published results: `build_bsm1` runs it by default, and
-  `bsm2_parameters` gives it for BSM2. *(13 species, 8 reactions.)*
+  reproduces their published results: `build_bsm1` and `build_bsm2` run it by
+  default. *(13 species, 8 reactions.)*
 
 `asm1_ammonia_limitation`
 : `asm1` plus a nutrient-availability switch: both heterotrophic growth rates

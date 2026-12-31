@@ -103,8 +103,8 @@ that imports both. Keep it that way rather than copying knowledge across:
 - **trame sends a value only when it differs from its last push** (`state.dirty`
   cannot force it; a page's first state does not count). A value that must reach
   the page again unchanged carries a new `revision` (`_resend_rows`,
-  `_show_kept_selection`); a flag the page also sets, perhaps late, goes through
-  its opposite (`mark_applied`). Push state set outside a page handler at once
+  `_show_kept_selection`); a flag the page also sets, perhaps late, is sent again
+  after `clear_state_client_cache`, in one message with the rows it describes (`mark_applied`, #2217). Push state set outside a page handler at once
   (`with self.state:`, `schedule_checks`), or a later change back is dropped.
 - **Python owns the flowsheet.** The canvas emits only finished edits (`connect`,
   `move`, `remove`, `dropped`, `select`); dragging and wire drawing stay in it.
@@ -112,9 +112,9 @@ that imports both. Keep it that way rather than copying knowledge across:
   `ui-widget/src/FlowsheetCanvas.vue`): replacing Vue Flow's lists rebuilds every
   node (losing its measured size) and re-validates every edge, dropping some.
 - **Wire validation sits on the handles** (`UnitNode.vue`), never on Vue Flow's
-  canvas-wide validator (prop, `useVueFlow` options or store), which runs on every
-  edge `addEdges` adds and refuses a used handle, dropping a wire Python holds.
-  `tests/ui/test_widget_source.py` pins the placement.
+  canvas-wide validator (prop, `useVueFlow` options or store), which runs on every edge `addEdges` adds and refuses a used handle, dropping a wire Python holds.
+  `tests/ui/test_widget_source.py` pins the placement. The page applies messages in the order sent only because
+  `ordered.js` keeps wslink's reads in order (#2224): a value set twice in quick succession (`busy`) relies on it.
 - **No echoes:** removals and selection changes the canvas makes while applying
   Python's update are not reported back. When Python keeps a selection the canvas
   did not make (unreadable form edits), `_show_kept_selection` sends it back.

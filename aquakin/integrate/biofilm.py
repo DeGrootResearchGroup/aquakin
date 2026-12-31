@@ -72,7 +72,12 @@ from aquakin.integrate._common import (
     to_native_time,
     validate_t_eval,
 )
-from aquakin.integrate._config import FixedWhenBuilt, ScaleCheckedConditions, SolverSettings
+from aquakin.integrate._config import (
+    FixedWhenBuilt,
+    ScaleCheckedConditions,
+    SolverSettings,
+    settings_snapshot,
+)
 from aquakin.integrate._moved import names_moved_settings
 from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
@@ -81,6 +86,7 @@ from aquakin.integrate._solver import (
     jitted_span_solve,
     warn_if_dtmax_not_rescaled,
 )
+from aquakin.integrate.day_tolerance import PerDay, rate_on_clock
 from aquakin.integrate.finite_volume import (
     diffusive_flux,
     divergence,
@@ -680,9 +686,11 @@ class BiofilmReactor(
     def _check_minerals(self, what, ts, profiles, params, condition_arrays) -> None:
         """Warn of a mineral absent from the ``profiles`` that would grow."""
 
+        make_rhs = settings_snapshot(self)._make_rhs
+
         def rhs(t, y, args):
             p, fields = args
-            return self._make_rhs(fields, p)(t, y, p)
+            return make_rhs(fields, p)(t, y, p)
 
         def cached(build):
             # The probe is compiled for this reactor's geometry, as its solves are.
@@ -862,12 +870,12 @@ class BiofilmReactor(
         request = sensitivity_request(self.model, sens_params, options)
         active = self._active_conditions(conditions)
         n = self.model.n_species
+        make_rhs = settings_snapshot(self)._make_rhs
 
         def make_f_flat(condition_arrays):
             def f_flat(t, y_flat, p):
-                return self._make_rhs(condition_arrays, p)(
-                    0.0, y_flat.reshape(n_comp, n), p
-                ).reshape(-1)
+                rhs = make_rhs(condition_arrays, p)
+                return rhs(0.0, y_flat.reshape(n_comp, n), p).reshape(-1)
 
             return f_flat
 
@@ -985,7 +993,7 @@ class BiofilmReactor(
         """Build the jit-compiled solve, ``(y0, params, condition_arrays, t0, t1[,
         t_eval])``: the time span is an argument, so one compile serves every span."""
         program_added()
-        make_rhs = self._make_rhs
+        make_rhs = settings_snapshot(self)._make_rhs
         rtol, atol, adjoint, dtmax = self.rtol, self.atol, self.adjoint, self.dtmax
         max_steps = self.max_steps
         order, factormax, solver = self.order, self.factormax, self.solver
@@ -1017,7 +1025,7 @@ class BiofilmReactor(
         *,
         conditions: SpatialConditions | None = None,
         warmup: float = 20.0,
-        rtol: float = 1e-6,
+        rtol: float = PerDay(1e-6),
         atol: float = 1e-8,
         newton_steps: int = 200,
     ) -> BiofilmSolution:
@@ -1056,7 +1064,8 @@ class BiofilmReactor(
             Convergence tolerance on the scaled steady-state residual
             ``max_i |f_i| / max(|y_i|, floor_i)``, the floor the seed's own
             scale (:func:`aquakin.integrate.steady.steady_scale_floor`), so the
-            test stays relative for concentrations far below 1.
+            test stays relative for concentrations far below 1. It is a rate, per the
+            model's time unit; the default is 1e-6 per day on every clock.
         atol : float
             Retained for backward compatibility; unused (PTC converges on the
             relative residual ``rtol``).
@@ -1085,6 +1094,7 @@ class BiofilmReactor(
         continuous feed to drive the bulk instead.
         """
         params = self._check_params(params)
+        rtol = rate_on_clock(rtol, self.model.time_unit)
         y0 = self._coerce_y0(C0)
         n = self.model.n_species
         n_comp = self.n_layers + 1

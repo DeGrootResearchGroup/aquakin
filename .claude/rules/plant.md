@@ -186,9 +186,9 @@ they list in `required_signals`; a cycle is a build error). A unit reading a use
 as a setting (`Aeration(kla_signal=)`) and lists it in `required_signals`; one whose reads must be checked is
 a `SignalCheckedUnit`. **A unit whose PI loop the plant wires is a `ControlLoopSource`**: do not write a
 second materializer to `materialize_control_loops`. **Read a sensed stream only through `producer_inputs`
-(`units.sensed_concentration`)**, never `states[sensor]`: right only for the species a `SensedUnit` declares
-(`tests/integration/test_sensed_inputs.py`). A `StateSensor` (`Sensor`) publishes from its own state and reads
+(`units.sensed_concentration`)**, never `states[sensor]`: right only for the species a `SensedUnit` declares (`test_sensed_inputs.py`). A `StateSensor` (`Sensor`) publishes from its own state and reads
 the swept stream in its `rhs`, so it senses any stream; a loop whose `sensor=` names one reads its signal.
+Evaluate a unit's `rhs` and signals through `unit_as_run`: a `SensedModelReader` reads in the sensed unit's model if connected with it.
 
 **Operating settings are plant parameters `"<unit>.<setting>"`** (`FlowParameterized.parameter_settings`,
 or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in every path and report

@@ -204,6 +204,11 @@ class Flowsheet:
         """The flowsheet's own values for parameters of ``model``."""
         return self.meta.get("models", {}).get(model, {}).get("parameters") or {}
 
+    def set_model_parameter(self, model: str, name: str, value: float) -> None:
+        """Give parameter ``name`` of ``model`` a value of the flowsheet's own."""
+        ref = self.meta.setdefault("models", {}).setdefault(model, {"source": "shipped"})
+        ref["parameters"] = {**(ref.get("parameters") or {}), name: value}
+
     def drop_model_parameters(self, model: str, names) -> None:
         """Take back the flowsheet's own values for parameters ``names`` of ``model``."""
         own = self.model_parameters(model)
