@@ -139,13 +139,13 @@ performance: `docs/plant_performance.md`; accuracy measurements:
 
 ## The steady state's IFT rule
 
-- **`_ift_state`'s JVP evaluates `J` and `dF` at `_ift_state(rhs, y_star, params)`,
-  never at the bare `y_star`**, which carries no tangent: otherwise a derivative
-  of the derivative drops how the root moves with `params`, and second
-  derivatives through a steady state come out wrong with no error.
-- **Refuse a singular `J` with `eqx.error_if` on `J`**, which the tangent and its
-  transpose both read. **Pass what a gradient may reach in `params`** (condition
-  fields too): what `rhs` closes over gets a zero derivative.
+- **`_ift_state`'s JVP evaluates `J` and `dF` at `_ift_state(rhs, y_star, params)`, never at the bare `y_star`**,
+  which carries no tangent: otherwise a derivative of the derivative drops how the root moves with `params`, and
+  second derivatives through a steady state come out wrong with no error.
+- **`steady_state_sensitivity` has its own IFT kernel**, which must release held states too (#2074); it warns that
+  their own derivative is given as 0, and `return_jacobian` keeps `dF/dy` as it is.
+- **Refuse a singular `J` with `eqx.error_if` on `J`**, which the tangent and its transpose both read. **Pass what a
+  gradient may reach in `params`** (condition fields too): what `rhs` closes over gets a zero derivative.
 - **The IFT uses `jac_fn` only when it is a `StructuredJacobian`** (a traced,
   structural pattern). A plant's probed builder is guarded at the warm start
   only, so the gradient keeps the dense `jacfwd` and solve.
