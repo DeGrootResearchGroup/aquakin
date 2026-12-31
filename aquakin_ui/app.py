@@ -502,6 +502,7 @@ class Editor:
     answer_model_dialog = model_panel.answer_model_dialog
     choose_parameter_set = parameter_sets.choose_parameter_set
     use_model_value = parameter_sets.use_model_value
+    use_file_value = parameter_sets.use_file_value
     use_set_values = parameter_sets.use_set_values
 
     # -- aquakin's checks (checks.py) --------------------------------------

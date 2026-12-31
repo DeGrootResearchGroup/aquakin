@@ -55,8 +55,11 @@ def describe_parameter_set(model: str, path, parameter_set: str) -> dict:
         ``source``, ``wastewater``, ``temperature``, ``covers`` and
         ``based_on`` of the set; ``notes`` on it; ``cautions``, what does not
         fit exactly on this model; ``starting_point``, what a published set is
-        and is not; and ``values``, ``{parameter: text}`` (the number, the
-        temperature it holds at and where its temperature factor is from).
+        and is not; ``values``, ``{parameter: text}`` (the number, the
+        temperature it holds at and where its temperature factor is from); and
+        ``temperatures``, ``{parameter: "15 degC"}``, the temperature a value
+        put in place of the set's is read at, of each parameter the model
+        corrects for temperature whose value the set gives one.
 
     Raises
     ------
@@ -66,6 +69,7 @@ def describe_parameter_set(model: str, path, parameter_set: str) -> dict:
     loaded = load_with_set(model, path, parameter_set)
     pset = loaded.parameter_set
     assert pset is not None, "it was loaded with one"
+    corrected = {idx for idx, *_ in loaded.temperature_corrections}
     return {
         "name": pset.name,
         "model": pset.model,
@@ -78,6 +82,11 @@ def describe_parameter_set(model: str, path, parameter_set: str) -> dict:
         "cautions": list(pset.cautions),
         "starting_point": STARTING_POINT,
         "values": published_values(loaded),
+        "temperatures": {
+            name: f"{v.temperature:g} degC"
+            for name, v in pset.values.items()
+            if v.temperature is not None and loaded.param_index[name] in corrected
+        },
     }
 
 
