@@ -96,7 +96,7 @@ def _degrees(kelvin: Iterable[float]) -> str:
     return " and ".join(f"{T - ZERO_CELSIUS:g}" for T in sorted(set(kelvin)))
 
 
-def _own_defaults(plant) -> str:
+def own_defaults(plant) -> str:
     """The ``params=`` that runs ``plant``'s models on their own defaults, as code."""
     models = plant._ordered_models()
     if len(models) == 1:
@@ -155,7 +155,7 @@ def misread_constants(plant, params) -> str | None:
                 f"the set that records their temperature, as in "
                 f'aquakin.load_model("asm1", parameter_set="bsm"), and make the plant and the '
                 f"influent from it. To run the constants of the model you loaded in place of the "
-                f"benchmark's, pass {_own_defaults(plant)} to the solve."
+                f"benchmark's, pass {own_defaults(plant)} to the solve."
             )
     return None
 

@@ -347,7 +347,8 @@ def build_bsm1(
         parameter set by default (:func:`bsm1_parameters`), not the model's
         textbook 20 °C defaults, so the plant reproduces the published BSM1
         results; pass ``params=model.default_parameters()`` to a solve or an
-        evaluation to run the model's own defaults instead. Any
+        evaluation to run the model's own defaults instead. A warning names the
+        values it replaces that are neither the set's nor the shipped ``asm1``'s. Any
         other activated-sludge model works, with its own defaults; the clarifier's solids then come from
         ``settling_species`` / ``tss_species`` (derived from the model when not
         given). A model that names oxygen other than ``SO`` needs its aerated

@@ -440,7 +440,8 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   -->
 
   Do the same if you gave `build_bsm2` an ASM1 model with values of your own, from its
-  file or a published parameter set: the benchmark's replace them. If you built it on
+  file or a published parameter set: the benchmark's replace them. `build_bsm2` and
+  `build_bsm1` now warn when they do, and name the values. If you built it on
   the plain `load_model("asm1")` and its feed has a temperature, a solve warns that the
   benchmark's constants are read at 20 °C, not the 15 °C they hold at. Use
   `aquakin.load_model("asm1", parameter_set="bsm")` for the plant and its influent.

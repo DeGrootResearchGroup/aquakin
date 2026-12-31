@@ -6,14 +6,22 @@ The derivative is compared rather than a solve: a solve is a function of the
 derivative and the start alone. The published steady state is a ``slow`` test.
 """
 
+import warnings
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 import aquakin
 from aquakin.plant import Plant
-from aquakin.plant.bsm import bsm2_warm_start, build_bsm2
+from aquakin.plant.bsm import (
+    bsm2_warm_start,
+    build_bsm1,
+    build_bsm1_closed_loop,
+    build_bsm2,
+)
 from aquakin.plant.bsm.bsm2 import (
+    BSM2_ASM1_PARAMETERS,
     BSM2_CONSTANT_INFLUENT,
     BSM2_CONSTANT_INFLUENT_T,
     BSM2_Q_REF,
@@ -186,3 +194,54 @@ def test_the_set_round_trips_through_a_spec(adm1):
         np.asarray(Plant.from_spec(spec).default_parameters()),
         np.asarray(plant.default_parameters()),
     )
+
+
+@pytest.fixture(scope="module")
+def slow_nitrifiers(tmp_path_factory):
+    """ASM1 with the benchmark's set but slower nitrifiers, and BSM's 0.3 per day
+    decay of heterotrophs left at asm1's own 0.62."""
+    values = {**BSM2_ASM1_PARAMETERS, "muA": 0.4}
+    del values["bH"]
+    lines = "".join(f"  {name}: {{value: {value}}}\n" for name, value in values.items())
+    return aquakin.load_model_from_file(write_yaml(
+        tmp_path_factory.mktemp("asm1"),
+        f"model: {{name: my_asm1, extends: asm1}}\nparameters:\n{lines}"))
+
+
+def _built(build):
+    """The plant ``build()`` makes and the parameter-set warnings it gives."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        plant = build()
+    return plant, [w for w in caught if w.category is aquakin.ParameterSetWarning]
+
+
+@pytest.mark.parametrize("build", [
+    lambda m, adm1: build_bsm2(bsm2_asm1_model(m), adm1),
+    lambda m, adm1: build_bsm1(m),
+    lambda m, adm1: build_bsm1_closed_loop(m),
+], ids=["bsm2", "bsm1", "bsm1_closed_loop"])
+def test_replacing_a_value_of_the_users_warns_and_the_advice_runs_it(build, slow_nitrifiers, adm1):
+    plant, (warning,) = _built(lambda: build(slow_nitrifiers, adm1))
+    message = str(warning.message)
+    assert warning.filename == __file__
+    # Only the chosen value: bH is asm1's own, and the rest are the benchmark's.
+    assert "values of model 'my_asm1': muA 0.4 by 0.5. To run" in message
+    code = message.split("pass params=")[1].split(" (each model")[0].removesuffix(" to the solve.")
+    given = eval(code, {"jnp": jnp, "my_asm1": slow_nitrifiers, "model": slow_nitrifiers, "adm1": adm1})
+    at = plant.parameter_index("my_asm1.muA")
+    assert float(plant.default_parameters()[at]) == 0.5
+    assert float(plant._coerce_params(given)[at]) == 0.4
+
+
+@pytest.mark.parametrize("name", list(_ASM1))
+@pytest.mark.parametrize("build", [build_bsm1, build_bsm1_closed_loop, build_bsm2])
+def test_replacing_asm1s_own_defaults_says_nothing(build, name):
+    model = _ASM1[name]()
+    assert _built(lambda: build(model))[1] == []
+
+
+def test_a_published_set_that_is_replaced_is_named():
+    model = aquakin.load_model("asm1", parameter_set="petersen_2002_zele")
+    _, (warning,) = _built(lambda: build_bsm2(model))
+    assert "muA 0.31 by 0.5" in str(warning.message)

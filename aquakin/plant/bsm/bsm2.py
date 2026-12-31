@@ -52,6 +52,7 @@ import dataclasses
 import warnings
 
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.core.model import CompiledModel
 from aquakin.plant._builder_support import (
@@ -64,7 +65,7 @@ from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.dosing import DosingUnit, Reagent
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
-from aquakin.plant.misread_constants import misread_benchmark_constants
+from aquakin.plant.misread_constants import misread_benchmark_constants, own_defaults
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter, ThresholdSplitter
 from aquakin.plant.plant import Plant
 from aquakin.plant.primary_clarifier import PrimaryClarifier
@@ -72,7 +73,8 @@ from aquakin.plant.separators import IdealThickener
 from aquakin.plant.streams import Stream
 from aquakin.plant.takacs import TakacsClarifier
 from aquakin.plant.temperature import TemperatureModel
-from aquakin.schema.parameter_sets import read_parameter_set
+from aquakin.schema.parameter_sets import ParameterSetWarning, read_parameter_set
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 # Reference BSM2 design values (Gernaey et al. 2014; asm1init/adm1init).
 BSM2_Q_REF = 20648.0  # m³/d, reference dry-weather average (sizes the pumps)
@@ -222,10 +224,37 @@ def set_benchmark_defaults(plant: Plant, model: CompiledModel) -> None:
     """Make the benchmarks' ASM1 set ``plant``'s defaults for ``model``'s
     parameters (:func:`benchmark_defaults`), for BSM1 and BSM2 alike, and record
     which of its rate constants ``model`` reads at another temperature than they
-    hold at, which a solve then warns of."""
+    hold at, which a solve then warns of. Warns here when the set replaces values the user
+    gave ``model``."""
     plant._parameter_defaults = benchmark_defaults(model)
     if plant._parameter_defaults:
         plant._misread_defaults = misread_benchmark_constants(model, BSM2_ASM1_PARAMETERS)
+        _warn_replaced_values(plant, model)
+
+
+def _warn_replaced_values(plant: Plant, model: CompiledModel) -> None:
+    """Warn, from the user's own line, which of ``model``'s values the benchmarks'
+    set replaces in ``plant``. A value that is the shipped ``asm1``'s is the
+    model's default and not a choice, so it is not named."""
+    import aquakin
+
+    own, shipped = (
+        dict(zip(m.parameters, np.asarray(m.default_parameters()).tolist(), strict=True))
+        for m in (model, aquakin.load_model("asm1"))
+    )
+    replaced = [
+        f"{name} {own[name]:g} by {value:g}"
+        for name, value in BSM2_ASM1_PARAMETERS.items()
+        if own[name] not in (value, shipped[name])
+    ]
+    if replaced:
+        warnings.warn(
+            f"{plant.name} runs the benchmark's ASM1 parameters by default, which replace "
+            f"values of model '{model.name}': {', '.join(replaced)}. To run the model's own, "
+            f"pass {own_defaults(plant)} to the solve.",
+            ParameterSetWarning,
+            skip_file_prefixes=USER_CALL_SKIP,
+        )
 
 
 def bsm2_parameters(asm1_model, adm1_model):
@@ -898,8 +927,9 @@ def build_bsm2(
     :func:`bsm2_parameters`: its ASM1 set in the water line and ``adm1_model``'s
     defaults, which are BSM2's for the shipped ``adm1``, in the digester. That
     holds for every ASM1 model that names the whole set (``asm1`` and the models
-    that extend it), whatever values the model itself has; another model keeps
-    its own. To run the models' own defaults instead, pass a solve
+    that extend it), whatever values the model itself has, and a
+    warning names those it replaces that are neither the set's nor the shipped
+    ``asm1``'s; another model keeps its own. To run the models' own defaults instead, pass a solve
     ``params=jnp.concatenate([asm1_model.default_parameters(),
     adm1_model.default_parameters()])``.
 
