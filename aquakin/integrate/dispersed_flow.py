@@ -453,6 +453,11 @@ class _AxialFlowReactor(
         clock = None if inlet is not None else self._inlet_clock
         return native_time_factor(self.model.time_unit, clock)
 
+    def _settings_read_at_solve(self) -> tuple:
+        """The geometry, and the clock of the reactor's own inlet, that a program
+        compiled from this reactor holds."""
+        return (*self._geometry_key(), self._own_inlet_factor(None))
+
     def _inlet(self, inlet):
         """The inlet of a call, or the reactor's own when the call gives none."""
         if inlet is not None:
