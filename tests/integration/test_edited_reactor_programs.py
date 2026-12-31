@@ -7,13 +7,18 @@ values, and served to a reactor built correctly with them.
 """
 
 import copy
+import gc
+import weakref
 
+import diffrax
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 import aquakin
 from aquakin.integrate import _cache
+from aquakin.integrate.trace_release import release_traces
 
 SETTINGS = aquakin.SolverSettings(rtol=1e-8)
 #: A lamp of triangular profile over 5 nodes, and one of 5 unequal nodes.
@@ -252,3 +257,99 @@ def test_a_copy_and_its_original_each_use_their_own_mask(decay):
         right = answers(_biofilm(decay, fixed_mask=jnp.array(mask)))
         np.testing.assert_array_equal(got[0], right[0])
         np.testing.assert_array_equal(got[1], right[1])
+
+
+# --- A kept program that JAX traces again (#2170) ---------------------------------
+#
+# It must still be the program of the settings in its key, whatever has been assigned
+# since to the reactor that built it.
+
+
+def _explicit(reactor):
+    """``reactor`` on an explicit solver, which compiles in a quarter of the time."""
+    reactor.solver = diffrax.Tsit5()
+    return reactor
+
+
+def _film(model):
+    """A film slow enough to diffuse for an explicit solver, that every setting acts on."""
+    return _explicit(_biofilm(
+        model, n_layers=2, diffusivity=2e-6, max_density=5.0, fixed_mask=jnp.array([False, False])))
+
+
+SPAN, START = (0.0, 5.0), jnp.array([1.0, 0.1])
+
+
+def _profile(reactor):
+    return np.asarray(reactor.solve(START, SPAN).profile)
+
+
+def _sweep(reactor):
+    """The solve mapped over the rate constant: like a gradient, it takes the kept
+    program into a trace of its own, and compiles far faster."""
+    rates = reactor.model.default_parameters() * jnp.array([[1.0], [2.0]])
+    return np.asarray(jax.vmap(lambda p: reactor.solve(START, SPAN, params=p).profile[-1])(rates))
+
+
+def _span_sensitivity(reactor):
+    return _sensitivity(reactor, SPAN)
+
+
+def _steady_profile(reactor):
+    return np.asarray(reactor.steady_state().profile)
+
+
+def _check_kept_program(original, others, name, value, answer, clear):
+    """``others`` answer as ``original`` did before ``name`` was assigned on it."""
+    right = answer(original)
+    others = [other(original) for other in others]
+    setattr(original, name, value)
+    for other in others:
+        clear()
+        np.testing.assert_array_equal(answer(other), right)
+    assert np.max(np.abs(answer(original) - right)) > 1e-6  # the setting matters
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [("area_per_volume", 5000.0), ("dilution_rate", 9.0), ("clamp_bulk", True), ("packing_fraction", 0.1),
+     ("fixed_mask", [True, False])])
+def test_a_copied_biofilm_reactor_keeps_its_settings(decay, name, value):
+    _check_kept_program(
+        _film(decay), [copy.copy, copy.deepcopy], name, value, _profile, jax.clear_caches)
+
+
+@pytest.mark.parametrize("answer, clear", [(_span_sensitivity, jax.clear_caches), (_sweep, release_traces)])
+def test_a_sensitivity_and_a_sweep_of_a_copied_biofilm_reactor_keep_its_settings(decay, answer, clear):
+    """The sweep traces the kept solve again once aquakin itself has released its
+    traces, as it does every so many programs: no caller has to clear anything."""
+    _check_kept_program(
+        _film(decay), [copy.copy, copy.deepcopy], "area_per_volume", 5000.0, answer, clear)
+
+
+def _lit_tanks(model):
+    return _tanks(model, aquakin.SpatialConditions(fields={"f": jnp.asarray([1.0, 4.0, 4.0, 4.0])}))
+
+
+@pytest.mark.parametrize(
+    "build, name, value, answer",
+    [(_tanks, "residence_time", 30.0, answer) for answer in (_profile, _span_sensitivity, _steady_profile)]
+    + [(_lit_tanks, "conditions", UNIFORM, _steady_profile), (_dispersed, "atol", 0.1, _steady_profile)])
+def test_an_edited_axial_reactor_does_not_reach_a_copy_or_an_equal_one(decay, build, name, value, answer):
+    """Reactors of equal settings share programs, so no copy is needed here. The
+    ``atol`` of a dispersed-flow reactor sets its limiter's scale."""
+
+    def equal(_):
+        return _explicit(build(decay))
+
+    _check_kept_program(equal(None), [copy.copy, equal], name, value, answer, jax.clear_caches)
+
+
+def test_a_kept_program_does_not_keep_its_reactor(decay):
+    """The shared cache outlives the reactors, and one holds its own compiled solves."""
+    reactor = _tanks(decay)
+    reactor.steady_state()
+    held = weakref.ref(reactor)
+    del reactor
+    gc.collect()
+    assert held() is None and _cache._SOLVER_CACHE

@@ -610,6 +610,31 @@ def _clone_reactor(reactor, **attributes):
     return clone
 
 
+def settings_snapshot(reactor):
+    """A copy of ``reactor`` as it stands, for a compiled program to be built from.
+
+    JAX traces a kept program again after its caches are cleared, for an argument
+    of another type, and when the program was copied with its reactor. A program
+    that reads its reactor then compiles the settings the reactor holds at that
+    moment, under a key that names the ones it was built with, and gives that
+    answer to every reactor sharing it: a copy, or another of equal settings. So
+    a program takes its right-hand side from this copy, which nothing assigns to.
+
+    The copy shares the reactor's arrays and holds none of its compiled programs.
+
+    Parameters
+    ----------
+    reactor : Reactor
+        The reactor a program is about to be built from.
+
+    Returns
+    -------
+    Reactor
+        The copy.
+    """
+    return _clone_reactor(reactor)
+
+
 def check_finite_gradient(value, *, what: str, remedy: str) -> None:
     """Raise a friendly ``RuntimeError`` if ``value`` is non-finite.
 

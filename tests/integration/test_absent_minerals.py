@@ -6,6 +6,7 @@ warn when a trace of the solid would grow, and stay quiet when its absence is
 right.
 """
 
+import copy
 import warnings
 from contextlib import contextmanager
 
@@ -220,6 +221,47 @@ def test_a_biofilm_warns_and_names_its_compartments(bounded_model):
         film.steady_state(bare, bounded_model.default_parameters(), warmup=0.0)
     with quiet():
         film.solve(bounded_model.concentrations(METAL), (0.0, 1.0))
+
+
+def _film(model):
+    return aquakin.BiofilmReactor(
+        model, model.default_conditions(), n_layers=2, thickness=8e-4, area_per_volume=50.0,
+        diffusivity=1e-4, boundary_layer=1e-4, fixed_mask=jnp.zeros(model.n_species, bool))
+
+
+def _train(model):
+    return aquakin.TanksInSeries(
+        model, model.default_conditions(), n_tanks=3, residence_time=0.5, inlet=model.concentrations(METAL, base="zero"))
+
+
+@pytest.mark.parametrize(
+    "build, name, value", [(_film, "fixed_mask", True), (_train, "residence_time", 1e-6)])
+def test_the_check_of_a_copied_reactor_keeps_its_settings(bounded_model, build, name, value):
+    """Its kept program is traced again after the caches are cleared, and the setting
+    assigned on the original stops the solid growing there: held fixed, or washed out."""
+    original = build(bounded_model)
+    bare = jnp.broadcast_to(bounded_model.concentrations(METAL, base="zero"), (1, 3, bounded_model.n_species))
+
+    def check(reactor):
+        """What ``reactor``'s own check says of a profile with no solid."""
+        params = bounded_model.default_parameters()
+        fields = reactor.conditions.fields
+        with warnings.catch_warnings(record=True) as told:
+            warnings.simplefilter("always")
+            if build is _film:
+                reactor._check_minerals("check", [1.0], bare, params, fields)
+            else:
+                constants = bounded_model.concentrations(METAL, base="zero")
+                reactor._check_minerals(
+                    "check", [1.0], bare, (params, 0.0, constants), fields, lambda t, c: c, "constant")
+        return [str(w.message) for w in told]
+
+    said = check(original)
+    copied = copy.copy(original)
+    setattr(original, name, jnp.full(bounded_model.n_species, value) if name == "fixed_mask" else value)
+    jax.clear_caches()
+    assert check(copied) == said != []
+    assert check(original) == []
 
 
 # --- The plant --------------------------------------------------------------------

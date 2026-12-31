@@ -220,6 +220,9 @@ recompile (timings: `docs/plant_performance.md`; the plant's caches:
   and call signature, across instances; `BiofilmReactor` keeps its own. **An attribute a program is compiled from is
   in every key (the sensitivity's `rhs_key` too), or in the class's `_fixed` (`FixedWhenBuilt`)**, else an edit gives a
   stale or another reactor's answer (#2052). What is compiled on first use and kept is built outside a caller's trace.
+- **A kept program closes over values, or over `settings_snapshot(self)`, never over `self`** (#2170). JAX traces it
+  again once its traces are released (aquakin does that itself, `trace_release.py`), and it then compiled what had been
+  assigned to its reactor since, for every reactor sharing it. `tests/integration/test_edited_reactor_programs.py` has the check.
 - **Times are runtime arguments, never baked into a compiled solve or its
   key**: the batch, biofilm and plant `t0` / `t1` (the plant's diffrax,
   `forward_fast` and sensitivity solves), the particle track's sample times
