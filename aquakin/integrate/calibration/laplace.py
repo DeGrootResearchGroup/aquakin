@@ -31,6 +31,7 @@ from aquakin.integrate.calibration.objective import (
     _objective_fn,
     _residual_parts,
 )
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:
     from aquakin.integrate.calibration.objective import _FitConfig, _ObjectiveBundle
@@ -506,7 +507,7 @@ def _warn_undetermined(problem: _CalibrationProblem, info, unidentified) -> None
             "The Laplace Hessian has an exactly null direction, so the data do "
             f"not identify {unidentified}; their standard deviation is inf."
         )
-    warnings.warn(why, RuntimeWarning, stacklevel=4)
+    warnings.warn(why, RuntimeWarning, skip_file_prefixes=USER_CALL_SKIP)
 
 
 def _output_name(problem: _CalibrationProblem, j: int) -> str:
@@ -526,7 +527,7 @@ def _warn_pools_held(problem: _CalibrationProblem) -> None:
         "two trade off. Use laplace=LaplaceConfig(include_ic=True) to include the pools' "
         "uncertainty.",
         UserWarning,
-        stacklevel=4,
+        skip_file_prefixes=USER_CALL_SKIP,
     )
 
 
