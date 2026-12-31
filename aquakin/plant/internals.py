@@ -98,6 +98,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_params_for_unit",
         }
     ),
+    # The contents a stream is read with on each side, at the run's parameters.
+    "plant/edited_models.py": frozenset({"_params_for_unit"}),
     # The BSM evaluation reads the activated-sludge model's composition for its
     # effluent averages.
     "plant/bsm/evaluation.py": frozenset({"_params_for_unit"}),

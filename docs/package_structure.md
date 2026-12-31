@@ -392,6 +392,8 @@ aquakin/
 │   │   ├── input_times.py           # when the inputs change: samples of records, switches
 │   │   ├── wiring_pattern.py        # which states move which through the plant's streams
 │   │   │                            #   and signals, for the coloured Jacobian
+│   │   ├── edited_models.py         # units left on another model than their neighbours, and
+│   │   │                            #   instruments whose tank's new model lacks their channel
 │   │   ├── signal_bus.py            # signal checks, the cascade order of producers and the
 │   │   │                            #   model each instrument reads in
 │   │   ├── steady.py                # re-exports integrate/steady.py's PTC kernels

@@ -88,6 +88,13 @@ class ReadsSensedModel:
 
     model: CompiledModel | None
 
+    @property
+    def weighs_contents(self) -> bool:
+        """Whether it measures a channel (``TKN``), which weighs species by their
+        contents, rather than single species or a signal."""
+        law = self._law  # type: ignore[attr-defined]  # the consuming unit's
+        return law is not None and bool(law.channels)
+
     def in_sensed_model(self, model: CompiledModel):
         """The unit with its law read in ``model``, the sensed stream's.
 
@@ -101,16 +108,17 @@ class ReadsSensedModel:
 
         Returns
         -------
-        Unit or None
-            ``None`` when ``model`` cannot give a channel the law reads.
+        Unit
+
+        Raises
+        ------
+        ControlLawError
+            If ``model`` cannot give a channel the law reads.
         """
         reader = copy.copy(self)
         reader.model = model
         reader.__dict__["_law_memo"] = self.__dict__.get("_sensed_law_memo")
-        try:
-            _ = reader._law  # type: ignore[attr-defined]  # the consuming unit's
-        except ControlLawError:
-            return None
+        _ = reader._law  # type: ignore[attr-defined]  # the consuming unit's
         self.__dict__["_sensed_law_memo"] = reader.__dict__["_law_memo"]
         return reader
 

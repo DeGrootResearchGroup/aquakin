@@ -253,15 +253,42 @@ def producer_inputs(
     return plant._collect_inputs(name, sensed_outputs, {}, params_full=params_full)
 
 
+def followed_model(plant: Plant, conn):
+    """The model the instrument at the end of ``conn`` reads in, when that is no
+    longer its own.
+
+    A sensor or a controller connected to a unit of its own model measures by the
+    model that unit runs now. One that was given another model, when it was
+    connected or since, or that senses through a translator, keeps its own.
+
+    Parameters
+    ----------
+    plant : Plant
+    conn : Connection
+
+    Returns
+    -------
+    CompiledModel or None
+        The sensed unit's model; ``None`` when the target is no such instrument
+        or reads in its own model.
+    """
+    unit = plant.units[conn.to_unit]
+    if not isinstance(unit, SensedModelReader) or unit.model is None or conn.from_unit is None:
+        return None
+    if not passes_on_as_is(conn.translator) or conn.shared_model is not unit.model:
+        return None
+    sensed, _ = end_models(plant, conn)
+    if sensed is None or sensed is unit.model or sensed.species != unit.model.species:
+        return None
+    return sensed
+
+
 def unit_as_run(plant: Plant, name: str, params_full) -> tuple:
     """Unit ``name`` and its parameter vector, as its ``rhs`` and signals are
     evaluated.
 
-    A sensor or a controller holds the model it was made with. One connected to a
-    unit of that same model measures by the model the unit runs now: a changed
-    copy assigned to a tank is what the instrument in it reads with, at the run's
-    values of that copy's parameters. One that was given another model, when it
-    was connected or since, keeps it.
+    An instrument reads in the model of the unit it senses where it follows it
+    (:func:`followed_model`), at the run's values of that model's parameters.
 
     Parameters
     ----------
@@ -284,17 +311,11 @@ def unit_as_run(plant: Plant, name: str, params_full) -> tuple:
     if not isinstance(unit, SensedModelReader) or unit.model is None:
         return unit, params
     for conn in plant._inputs_by_unit.get(name, ()):
-        if conn.from_unit is None or not passes_on_as_is(conn.translator):
-            continue
-        if conn.shared_model is not unit.model:  # it was given a model of its own
-            continue
-        sensed, _ = end_models(plant, conn)
-        if sensed is None or sensed is unit.model or sensed.species != unit.model.species:
-            continue
-        reader = unit.in_sensed_model(sensed)
-        if reader is not None:
+        sensed = followed_model(plant, conn)
+        if sensed is not None and conn.from_unit is not None:
             run = plant._params_for_unit(conn.from_unit, params_full)[: sensed.n_params]
-            return reader, jnp.concatenate([run, params[unit.model.n_params :]])
+            settings = params[unit.model.n_params :]
+            return unit.in_sensed_model(sensed), jnp.concatenate([run, settings])
     return unit, params
 
 
