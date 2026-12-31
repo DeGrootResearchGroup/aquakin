@@ -220,9 +220,8 @@ recompile (timings: `docs/plant_performance.md`; the plant's caches:
   and call signature, across instances; `BiofilmReactor` keeps its own. **An attribute a program is compiled from is
   in every key (the sensitivity's `rhs_key` too), or in the class's `_fixed` (`FixedWhenBuilt`)**, else an edit gives a
   stale or another reactor's answer (#2052). What is compiled on first use and kept is built outside a caller's trace.
-- **A kept program closes over values, or over `settings_snapshot(self)`, never over `self`** (#2170). JAX traces it
-  again once its traces are released (aquakin does that itself, `trace_release.py`), and it then compiled what had been
-  assigned to its reactor since, for every reactor sharing it. `tests/integration/test_edited_reactor_programs.py` has the check.
+- **A kept program closes over values or `settings_snapshot(self)`, never `self`** (#2170): JAX traces it again once its
+  traces are released (aquakin does that itself), and it would read what was assigned to the reactor since.
 - **Times are runtime arguments, never baked into a compiled solve or its
   key**: the batch, biofilm and plant `t0` / `t1` (the plant's diffrax,
   `forward_fast` and sensitivity solves), the particle track's sample times
@@ -243,11 +242,9 @@ recompile (timings: `docs/plant_performance.md`; the plant's caches:
   tracing the key (which materializes `atol`) is `None` and the cache is
   bypassed: the solve is traced into the outer computation. `_coerce_atol`
   returns a traced `atol` unchanged, so do not add a `float()` there.
-- **Do not cache the plant's stable-adjoint route**: its `custom_vjp` is traced
-  into the outer reverse pass, which an inner `jax.jit` does not compose with,
-  and no public call reaches it with concrete inputs. `run_to_steady_state` is
-  run-once and uncached.
-- **These caches remove duplicate compiles within a process only.** Across
-  processes, JAX's persistent compilation cache serves Diffrax solves too once
-  every program is admitted (minimum compile time 0), which the fast CI jobs
-  use (`docs/ci.md`); aquakin does not turn it on for users.
+- **Do not cache the plant's stable-adjoint route**: its `custom_vjp` is traced into the outer reverse
+  pass, which an inner `jax.jit` does not compose with, and no public call reaches it with concrete
+  inputs. `run_to_steady_state` is run-once and uncached.
+- **These caches remove duplicate compiles within a process only.** Across processes, JAX's persistent
+  compilation cache serves Diffrax solves too once every program is admitted (minimum compile time 0),
+  which the fast CI jobs use (`docs/ci.md`); aquakin does not turn it on for users.
