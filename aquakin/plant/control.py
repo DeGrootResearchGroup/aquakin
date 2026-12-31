@@ -18,6 +18,7 @@ publish; the plant runs each producer after those it reads
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from typing import TYPE_CHECKING
@@ -80,8 +81,42 @@ def check_sensed_model(owner: str, model, sensed, what: str) -> None:
         )
 
 
+class ReadsSensedModel:
+    """Mixin of the units whose measured value is a law of a sensed stream
+    (:class:`~aquakin.plant.units.SensedModelReader`): the consuming unit has a
+    ``model`` and compiles its ``_law`` from it."""
+
+    model: CompiledModel | None
+
+    def in_sensed_model(self, model: CompiledModel):
+        """The unit with its law read in ``model``, the sensed stream's.
+
+        A copy that shares the settings, the clock and what is derived from
+        them; its law is compiled once per model and kept with this unit.
+
+        Parameters
+        ----------
+        model : CompiledModel
+            A model with the same species as the unit's own.
+
+        Returns
+        -------
+        Unit or None
+            ``None`` when ``model`` cannot give a channel the law reads.
+        """
+        reader = copy.copy(self)
+        reader.model = model
+        reader.__dict__["_law_memo"] = self.__dict__.get("_sensed_law_memo")
+        try:
+            _ = reader._law  # type: ignore[attr-defined]  # the consuming unit's
+        except ControlLawError:
+            return None
+        self.__dict__["_sensed_law_memo"] = reader.__dict__["_law_memo"]
+        return reader
+
+
 @dataclass
-class PIController(DeclaredStateUnit, FlowParameterized):
+class PIController(ReadsSensedModel, DeclaredStateUnit, FlowParameterized):
     """A PI controller with back-calculation anti-windup.
 
     Reads ``measured_species`` from the stream on ``input_port`` (e.g. the
@@ -348,7 +383,7 @@ class PIController(DeclaredStateUnit, FlowParameterized):
 
 
 @dataclass
-class ExpressionController(StatelessUnit, FlowParameterized):
+class ExpressionController(ReadsSensedModel, StatelessUnit, FlowParameterized):
     """A stateless controller whose output is a law written as an expression.
 
     The law is read once, at construction, into plain JAX arithmetic, and its

@@ -189,6 +189,8 @@ second materializer to `materialize_control_loops`. **Read a sensed stream only 
 (`units.sensed_concentration`)**, never `states[sensor]`: right only for the species a `SensedUnit` declares
 (`tests/integration/test_sensed_inputs.py`). A `StateSensor` (`Sensor`) publishes from its own state and reads
 the swept stream in its `rhs`, so it senses any stream; a loop whose `sensor=` names one reads its signal.
+**A unit that weighs a sensed stream with a model of its own (`SensedModelReader`) is evaluated through
+`signal_bus.unit_as_run`**, never `plant.units[name]` with `_params_for_unit`: the tank's model may have been replaced.
 
 **Operating settings are plant parameters `"<unit>.<setting>"`** (`FlowParameterized.parameter_settings`,
 or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in every path and report

@@ -16,8 +16,14 @@ import jax.numpy as jnp
 
 from aquakin.plant.errors import WiringError
 from aquakin.plant.streams import Stream
-from aquakin.plant.translators import IdentityTranslator, UnitScalingTranslator
+from aquakin.plant.translators import (
+    IdentityTranslator,
+    UnitScalingTranslator,
+    end_models,
+    passes_on_as_is,
+)
 from aquakin.plant.units import (
+    SensedModelReader,
     SensedUnit,
     SignalCheckedUnit,
     SignalProducer,
@@ -245,6 +251,49 @@ def producer_inputs(
             Q=jnp.zeros(()), C=C, model=stream_model(src, conn.from_unit, "be sensed")
         )
     return plant._collect_inputs(name, sensed_outputs, {}, params_full=params_full)
+
+
+def unit_as_run(plant: Plant, name: str, params_full) -> tuple:
+    """Unit ``name`` and its parameter vector, as its ``rhs`` and signals are
+    evaluated.
+
+    A sensor or a controller holds the model it was made with. Where the stream
+    it senses reaches it as it is, with no translator, the unit it senses says
+    which model that stream is in now: a changed copy assigned to a tank is what
+    the instrument in it measures by, at the run's values of that copy's
+    parameters. As :func:`~aquakin.plant.translators.feed_model` reads a feed.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant, its layouts built.
+    name : str
+        The unit.
+    params_full : jnp.ndarray
+        The plant's parameter vector.
+
+    Returns
+    -------
+    tuple of (Unit, jnp.ndarray)
+        The plant's own unit and its slice of ``params_full``, or the unit
+        reading in the sensed model with that model's parameters in front of its
+        settings.
+    """
+    unit = plant.units[name]
+    params = plant._params_for_unit(name, params_full)
+    if not isinstance(unit, SensedModelReader) or unit.model is None:
+        return unit, params
+    for conn in plant._inputs_by_unit.get(name, ()):
+        if conn.from_unit is None or not passes_on_as_is(conn.translator):
+            continue
+        sensed, _ = end_models(plant, conn)
+        if sensed is None or sensed is unit.model or sensed.species != unit.model.species:
+            continue
+        reader = unit.in_sensed_model(sensed)
+        if reader is not None:
+            run = plant._params_for_unit(conn.from_unit, params_full)[: sensed.n_params]
+            return reader, jnp.concatenate([run, params[unit.model.n_params :]])
+    return unit, params
 
 
 def order_signal_producers(units: Mapping, unit_order: Sequence[str]) -> tuple[str, ...]:
