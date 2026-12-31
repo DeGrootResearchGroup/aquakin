@@ -336,6 +336,9 @@ class Unit(Protocol):
     - :class:`ScheduledSetpointUnit` (``scheduled_setpoints``) -- names the
       flow setpoints that change during a solve (expressions of time, pumps and
       doses on a signal), which keep the plant from caching its recycle maps.
+    - :class:`ConstantFlowGainUnit` (``constant_flow_gain``) -- its flow rule
+      passes on fixed shares of its inflows, so a recycle flow map through it
+      never changes during a solve.
     - :class:`SignalFlowUnit` (``flow_signal_names``) -- its flow rule reads the
       control-signal bus, so the recycle-flow solve supplies it.
     - :class:`SampledInputUnit` (``input_sample_times``) -- reads a record
@@ -832,6 +835,29 @@ class ScheduledSetpointUnit(Protocol):
     """
 
     def scheduled_setpoints(self) -> tuple[str, ...]: ...
+
+
+@runtime_checkable
+class ConstantFlowGainUnit(Protocol):
+    """A unit whose outlet flows change by a fixed amount per unit of inflow.
+
+    ``constant_flow_gain`` is true when, at given parameters and setpoints that
+    do not move, ``flow_outputs`` is ``gain @ inflows + offset`` with a ``gain``
+    that is the same for every inflow, state and time. The offset may move: a
+    delay's outlet follows its state and has a gain of zero. A split that
+    switches on its inflow (:class:`~aquakin.plant.mixer.ThresholdSplitter`) or
+    on its level (:class:`~aquakin.plant.storage.StorageTank`) has no constant
+    gain and does not declare one.
+
+    With ``recycle_tol=None`` nothing corrects a stale recycle flow map, so the
+    recycle resolver keeps one for a solve only when every unit between the
+    recycle edges declares this. Declare it in the class that defines
+    ``flow_outputs``: a subclass that writes its own rule does not inherit it. A
+    setpoint that moves during a solve is declared separately
+    (:class:`ScheduledSetpointUnit`).
+    """
+
+    constant_flow_gain: bool
 
 
 @runtime_checkable

@@ -829,6 +829,8 @@ class IFASUnit(
             )
         }
 
+    constant_flow_gain = True
+
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """Outflow equals total inflow (constant bulk volume)."""
         Q_total = total_flow(input_flows[nm] for nm in self.input_port_names)

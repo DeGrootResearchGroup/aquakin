@@ -190,6 +190,8 @@ class IdealClarifier(StatelessUnit, NamedConstantsUnit):
             ),
         }
 
+    constant_flow_gain = True
+
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """Linear flow rule for the recycle-flow solve: the controlled flow
         (``underflow_Q`` or ``overflow_Q``) is the setpoint at the context's

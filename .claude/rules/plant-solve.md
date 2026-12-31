@@ -192,17 +192,17 @@ performance: `docs/plant_performance.md`; accuracy measurements:
 
 - **`M` (concentration), `MT` (temperature) and `A` (flow) are cached once per solve only when verified
   state-invariant.** `_check_recycle_map_constant` and `_check_flow_map_constant` compare each map at three
-  materially different states (concrete only, once per plant); a map that varies is re-probed every RHS. `MT` is
-  constant in heat-balance mode and when no temperature is carried, but not in algebraic mode, where temperature
-  passes through reactors. Do not cache a map without this check: there is no mid-solve re-guard.
+  states (concrete only, once per plant); one that varies is re-probed every RHS. `MT` is constant in heat-balance
+  mode or with no temperature carried, not in algebraic mode. Do not cache a map unchecked: nothing re-checks mid-solve.
+- **With `recycle_tol=None` nothing corrects a stale map, so none is kept on probes** (#2104): `M` / `MT` only if
+  `_passes_through` proves them zero, `A` only if every unit between the recycle edges declares
+  `constant_flow_gain` (`ConstantFlowGainUnit`), beside its own `flow_outputs`; never on a gain that switches.
 - **A plant with a flow setpoint written as an expression that reads `t` caches
   none of the maps** (`RecycleResolver.has_scheduled_setpoints`, read from the units'
   `ScheduledSetpointUnit.scheduled_setpoints`, checked before any probe). One over
-  named constants alone is constant in time, like a number, and keeps them. The
-  guards probe states at one `t`, so they cannot see a map that moves in time,
-  and such a setpoint moves both: a fraction (`f_PS`) or a threshold changes
-  `A`, and any flow, absolute ones included, changes the mixing and thickening
-  weights of `M` in a loop of stateless units. Decide it from what the units
+  named constants alone keeps them. The guards probe states at one `t`, and such a
+  setpoint moves both maps: a fraction (`f_PS`) or a threshold changes `A`, and any
+  flow the mixing and thickening weights of `M` in a loop of stateless units. Decide it from what the units
   declare, never by probing more times (a `step` lands between any samples). A
   `PiecewiseConstantSchedule` on the Takács clarifier is not declared and keeps
   the cache: it is an absolute flow into a stateful unit, whose outlets reach
