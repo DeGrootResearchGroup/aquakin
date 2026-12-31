@@ -618,9 +618,12 @@ def settings_snapshot(reactor):
     that reads its reactor then compiles the settings the reactor holds at that
     moment, under a key that names the ones it was built with, and gives that
     answer to every reactor sharing it: a copy, or another of equal settings. So
-    a program takes its right-hand side from this copy, which nothing assigns to.
+    a program takes its right-hand side from this copy, which no edit of the
+    reactor reaches, its conditions edited in place included.
 
     The copy shares the reactor's arrays and holds none of its compiled programs.
+    It is made without the reactor's own copy or assignment methods, which a
+    subclass can have changed, and keeps whatever else a subclass holds.
 
     Parameters
     ----------
@@ -632,7 +635,14 @@ def settings_snapshot(reactor):
     Reactor
         The copy.
     """
-    return _clone_reactor(reactor)
+    snapshot = object.__new__(type(reactor))
+    held = vars(snapshot)
+    held.update(vars(reactor))
+    held.update({name: {} for name in ("_jit_cache", "_sens_jit_cache") if name in held})
+    # The one setting that can be edited in place: another ``fields``, the same arrays.
+    held["_conditions"] = conditions = copy.copy(reactor.conditions)
+    conditions.fields = dict(conditions.fields)
+    return snapshot
 
 
 def check_finite_gradient(value, *, what: str, remedy: str) -> None:

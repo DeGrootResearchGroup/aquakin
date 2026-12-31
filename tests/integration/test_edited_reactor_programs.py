@@ -353,3 +353,51 @@ def test_a_kept_program_does_not_keep_its_reactor(decay):
     del reactor
     gc.collect()
     assert held() is None and _cache._SOLVER_CACHE
+
+
+@pytest.mark.parametrize("build, n", [(_tanks, 4), (_dispersed, 20)])
+def test_conditions_edited_in_place_do_not_reach_an_equal_reactor(decay, build, n):
+    """The conditions are a mutable object, and a program is compiled for their number
+    of locations."""
+
+    def lit():
+        return _explicit(build(decay, aquakin.SpatialConditions(fields={"f": jnp.linspace(1.0, 8.0, n)})))
+
+    edited, equal = lit(), lit()
+    right = _sweep(edited)
+    edited.conditions.fields["f"] = jnp.array([1.0])
+    release_traces()
+    np.testing.assert_array_equal(_sweep(equal), right)
+    assert np.max(np.abs(_sweep(edited) - right)) > 1e-3
+
+
+class _FastTanks(aquakin.TanksInSeries):
+    """A caller's train that changes faster by a factor it keeps in a dict of its own,
+    leaves it out of its copies, and lets nothing be assigned twice."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.gain_cache = {"gain": 2.0}
+        self.built = True
+
+    def __setattr__(self, name, value):
+        if "built" in self.__dict__ and name in self.__dict__:
+            raise AttributeError(f"{name} is set once")
+        super().__setattr__(name, value)
+
+    def __getstate__(self):
+        return {k: v for k, v in self.__dict__.items() if k != "gain_cache"}
+
+    def _make_rhs(self, *args, **kwargs):
+        rhs, gain = super()._make_rhs(*args, **kwargs), self.gain_cache["gain"]
+        return lambda t, cells, given: gain * rhs(t, cells, given)
+
+
+def test_a_subclass_solves_with_what_it_keeps_itself(decay):
+    """Twice as fast is the plain train over twice the time."""
+    settings = aquakin.SolverSettings(rtol=1e-8, integrator=aquakin.IntegratorConfig(solver=diffrax.Tsit5()))
+    fast = _FastTanks(decay, UNIFORM, 4, 10.0, inlet={"A": 1.0}, settings=settings)
+    plain = _explicit(_tanks(decay))
+    twice = np.asarray(plain.solve(START, (0.0, 10.0)).profile)
+    _cache._SOLVER_CACHE.clear()  # a subclass shares its parent's key
+    np.testing.assert_allclose(_profile(fast), twice, rtol=1e-6)
