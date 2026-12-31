@@ -12,6 +12,7 @@ editor).
 
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import TYPE_CHECKING
 
 from aquakin_ui import forms
@@ -141,7 +142,8 @@ def mark_applied(self: Editor) -> None:
     """
     self.state.sel_dirty = False
     self.state.dirty("sel_dirty")
-    self.server.clear_state_client_cache("sel_dirty")
+    with suppress(KeyError):  # trame-server before 4.1, asked twice before a push (Apply)
+        self.server.clear_state_client_cache("sel_dirty")
 
 
 def use_model(self: Editor, old: str, new: str, pending: list[dict] | None = None) -> None:

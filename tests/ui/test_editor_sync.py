@@ -699,6 +699,35 @@ def test_the_form_and_its_mark_are_one_message(make_editor, action):
     assert of_the_form[0]["sel_dirty"] is False and of_the_form[0]["sel_rows"] == ed.state.sel_rows
 
 
+def test_apply_works_where_trame_refuses_to_forget_a_value_twice(make_editor):
+    """Apply clears the mark as it redraws the form and again as it resets it.
+    trame-server before 4.1 raises ``KeyError`` at the second."""
+
+    class Protocol:
+        def __init__(self):
+            self.pushed, self.sent = {}, []
+
+        def push_state_change(self, state):
+            self.sent.append(dict(state))
+            self.pushed.update(state)
+
+        def clear_state_client_cache(self, *names):
+            for name in names:
+                del self.pushed[name]
+
+    ed, _ = make_editor(BSM1)
+    protocol = ed.server._root_protocol = Protocol()
+    ed.state.ready()
+    ed.state.flush()
+    with ed.state:
+        ed.on_select({"nodes": ["tank1"], "edges": []})
+    protocol.sent.clear()
+    with ed.state:
+        ed.apply_form(_waiting(_with(ed.state.sel_rows, "volume", "1200")))
+    assert ed.doc.units["tank1"].settings["volume"] == 1200
+    assert [m["sel_dirty"] for m in protocol.sent if "sel_dirty" in m] == [False]
+
+
 def test_apply_with_nothing_changed_still_draws_the_form(make_editor):
     """An Apply that changes nothing redraws no rows from the document, and
     rows come back all the same, or the page would wait for them for good."""
