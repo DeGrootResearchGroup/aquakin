@@ -7,13 +7,16 @@ state of the tank on days, found without either.
 """
 
 import inspect
+import warnings
 
 import numpy as np
 import pytest
 
-from aquakin.plant import Aeration, CSTRUnit, InfluentSeries, Plant
+from aquakin.integrate import StepBudgetError
+from aquakin.plant import Aeration, CSTRUnit, InfluentExpression, InfluentSeries, Plant
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.clock_defaults import Days, time_on_clock
+from aquakin.plant.steady_solve import _run_within_steps
 
 CLOCKS = ("d", "h", "min", "s")
 
@@ -81,3 +84,49 @@ def test_the_default_is_a_thousand_days_on_each_clock():
     assert [time_on_clock(default, u) for u in CLOCKS] == [1e3, 24e3, 1.44e6, 8.64e7]
     assert time_on_clock(float(default), "h") == 1000.0  # a plain number stays as given
     assert repr(Days(0.5)) == "Days(0.5)"
+
+
+def _cycling_tank(simple_model, time_unit):
+    """A tank with a residence time of 10 time units, its feed cycling every 60 for ever."""
+    plant = Plant("cycling", time_unit=time_unit)
+    plant.add_unit(CSTRUnit(name="tank", model=simple_model, volume=100.0, input_port_names=["inlet"],
+                            conditions={"T": 293.15}))
+    feed = InfluentExpression(model=simple_model, Q=10.0, composition={"A": "1 + 0.5*sin(2*pi*t/60)"}, time_unit=time_unit)
+    plant.add_influent("feed", feed, to="tank.inlet")
+    return plant
+
+
+def test_a_plant_that_never_settles_on_seconds_is_not_converged(simple_model):
+    """1000 days are 1.4 million cycles, more than any budget of steps: the run stops at 1000 s
+    instead, where it stopped by default before the limit was in days, and says why."""
+    plant = _cycling_tank(simple_model, "s")
+    with pytest.warns(RuntimeWarning, match="max_steps=3000 steps before the default limit of 1000 days"):
+        result = plant.run_to_steady_state(max_steps=3000)
+    assert not result.converged
+    assert result.time == 1000.0
+    # Its advice: a time of one's own gives the same state, without a warning.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        given = plant.run_to_steady_state(max_steps=3000, max_time=1000.0)
+    np.testing.assert_array_equal(result.state, given.state)
+
+
+@pytest.mark.parametrize("options", [dict(max_steps=20), dict(max_steps=3000, max_time=8.64e7)],
+                         ids=["before_1000_s", "a_limit_of_ones_own"])
+def test_steps_that_run_out_are_still_an_error(simple_model, options):
+    """Where the steps end before 1000 time units, and with a ``max_time`` passed."""
+    with pytest.raises(StepBudgetError, match=f"max_steps={options['max_steps']}"):
+        _cycling_tank(simple_model, "s").run_to_steady_state(**options)
+
+
+def test_steps_that_run_out_on_days_are_an_error_at_once():
+    """On days there is no shorter limit to fall back on, and the run is not made twice."""
+    tried = []
+
+    def run(limit):
+        tried.append(limit)
+        raise StepBudgetError("out of steps")
+
+    with pytest.raises(StepBudgetError, match="out of steps"):
+        _run_within_steps(run, Days(1000), "d", 10)
+    assert tried == [1000.0]

@@ -51,6 +51,8 @@ a `tol` on seconds.
 `BiofilmReactor.steady_state` at 1e-6 per clock unit was up to 0.6 % off on minutes and 2.8 % on seconds
 (`asm1`, 4 layers); per day, 1e-6 or less. The axial reactors were right on every clock at their own
 default of 1e-8 (first order at 10 minutes to 12.5 days, and `asm1` with a trace of nitrifiers: 5e-10 at
-worst), and keep it. Per day it would be 1.2e-13 per second, below the round-off of fast chemistry:
-`uv_h2o2` at a residence time of 600 s then stops at 2e-13 and is not converged. In a plant the default,
+worst), and keep it, by choice: it was not needed. Their own 1e-8 put per day would be 1.2e-13 per second,
+below the round-off of fast chemistry: `uv_h2o2` at a residence time of 600 s then stops at 2e-13 and is
+not converged. The plants' 1e-6 per day would do for both `uv_h2o2` and `ozone_bromate`, but would loosen
+the default of a model on days a hundredfold. In a plant the default,
 1.2e-11 per second, is met by `uv_h2o2` and `ozone_bromate` in both the search and the forward run.

@@ -258,10 +258,10 @@ washed out, the next starts with only a trace. `root.method` says how the state 
 instead, its influent held at `influent_time` as PTC holds it, to the same `tol` and
 `scale_floor`; its other options go in `fallback_kwargs`.
 
-A run forward gives up after 1000 days (`converged` is `False`). Both methods stop when no state
-changes by more than 1e-6 of its size per day: the scaled residual, `max_i |dy_i/dt| / max(|y_i|,
-scale_floor)`, reported as `residual`, is then at most `tol`. Both defaults are in days on every
-clock; a `max_time` or a `tol` you pass, and `residual`, are in the plant's own time unit.
+A run forward gives up after 1000 days (`converged` is `False`). On a faster clock it can use its `max_steps`
+first: it then warns and returns the state after 1000 time units. Both methods stop when no state changes by more
+than 1e-6 of its size per day: the scaled residual, `max_i |dy_i/dt| / max(|y_i|, scale_floor)`, reported as
+`residual`, is then at most `tol`. A `max_time` or a `tol` you pass, and `residual`, are in the plant's time unit.
 
 **`steady_state()` follows the plant's path from `y0`, but coarsely.** Of several steady
 states, it can still find one the plant would not reach, with `converged` `True`. If an
