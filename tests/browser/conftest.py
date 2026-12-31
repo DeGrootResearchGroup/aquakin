@@ -96,6 +96,25 @@ def browser():
         b.close()
 
 
+def pushed_state(message):
+    """The state a message from Python pushes, by name (empty for an answer to a
+    request, or a part of a message sent in several)."""
+    header, body = message[:12], message[12:]  # wslink's: id, offset and size
+    if len(body) != int.from_bytes(header[8:], "little"):
+        return {}
+    import msgpack  # what the server writes with: there wherever it runs
+
+    content = msgpack.unpackb(body)
+    topic = str(content.get("id", "")).startswith("publish:trame.state.topic")
+    return content["result"] if topic else {}
+
+
+def python_answered(page):
+    """Wait until the page has applied all that Python had sent it: an answer to
+    a request made now comes after it."""
+    page.evaluate("async () => { await window.trame.client.getRemote().Trame.getState(); }")
+
+
 class Relay:
     """The page's websocket, passed through here so a test can hold back what
     Python sends (``hold``) and deliver it later (``release``): what the page
@@ -103,6 +122,7 @@ class Relay:
 
     def __init__(self):
         self._held = None
+        self._last = None  # hold what follows the message this accepts
 
     def route(self, ws):
         server = ws.connect_to_server()
@@ -110,6 +130,8 @@ class Relay:
         def to_page(message):
             if self._held is None:
                 ws.send(message)
+                if self._last is not None and self._last(pushed_state(message)):
+                    self.hold()
             else:
                 self._held.append((ws, message))
 
@@ -117,7 +139,12 @@ class Relay:
         ws.on_message(server.send)
 
     def hold(self):
-        self._held = []
+        self._held, self._last = [], None
+
+    def hold_after(self, last):
+        """Hold what Python sends after the next message whose state (a dict)
+        ``last`` accepts, which is still delivered."""
+        self._last = last
 
     def release(self):
         held, self._held = self._held or [], None
