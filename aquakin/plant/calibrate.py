@@ -95,6 +95,7 @@ from aquakin.plant.shared_limits import continued_within_shared_limits, settings
 from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.switch_constants import refuse_switch_parameters
 from aquakin.plant.units import DeclaredStateUnit, stream_model
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.compiled import CompiledPlant
@@ -616,7 +617,7 @@ def _within_unit_limits(name: str, pair, limits, value: float) -> tuple:
             f"run at; the fit searches {'any' if low is None else f'{low:g}'} to "
             f"{'any' if high is None else f'{high:g}'}.",
             RuntimeWarning,
-            stacklevel=2,
+            skip_file_prefixes=USER_CALL_SKIP,
         )
     return low, high
 
