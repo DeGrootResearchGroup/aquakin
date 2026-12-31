@@ -16,6 +16,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+import yaml
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
@@ -147,3 +148,13 @@ def test_locked_extras_reads_installs_with_the_lock_only():
         '  run: pip install -e ".[docs,test]" -c constraints.txt',
     ]
     assert locked_extras(workflows) == {"test", "docs"}
+
+
+def test_read_the_docs_installs_with_the_lock():
+    """Its builds took the newest release of everything, so one release of a docs
+    dependency stopped them all while the docs job here, which has the lock, passed."""
+    config = yaml.safe_load((ROOT / ".readthedocs.yaml").read_text(encoding="utf-8"))
+    installs = [c for c in config["build"]["jobs"]["install"] if "[docs]" in c]
+    assert len(installs) == 1
+    assert "-c constraints.txt" in installs[0]
+    assert "install" not in config.get("python", {})  # a second install, without it

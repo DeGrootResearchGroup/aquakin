@@ -162,8 +162,8 @@ nor concentrating it in a few files makes the whole suite fast.
   fetched, which `docs/conf.py` logs as information so a third-party host's
   outage cannot fail an unrelated change — then runs the `doctest` builder over the intentional
   `.. testcode::` / `.. doctest::` examples. This mirrors the Read the Docs build
-  (`.readthedocs.yaml`, `fail_on_warning: true`), so a docs break is caught on the
-  PR rather than as a silent red RTD build. `docutils`-level RST nitpicks inside
+  (`.readthedocs.yaml`, `fail_on_warning: true`, the same `constraints.txt`), so a
+  docs break is caught on the PR rather than as a silent red RTD build. `docutils`-level RST nitpicks inside
   autodoc'd NumPy docstrings are suppressed in `docs/conf.py` (a separate
   docstring-polish effort); the API reference itself is generated from
   `aquakin.__all__` at build time. It skips the bare `labeled` event and the
