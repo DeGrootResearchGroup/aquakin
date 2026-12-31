@@ -21,6 +21,7 @@ from collections import Counter, defaultdict
 from typing import TYPE_CHECKING
 
 from aquakin.core.hints import did_you_mean
+from aquakin.plant.edited_models import unreadable_channels
 from aquakin.plant.errors import UnknownUnitError, WiringError, check_name
 from aquakin.plant.translators import (
     ModelCheckedTranslator,
@@ -317,7 +318,7 @@ def connection_model_errors(plant: Plant) -> list[str]:
             problems.append(
                 f"Connection {_feeder(conn)} -> {conn.to_unit}.{conn.to_port}: {problem}"
             )
-    return problems
+    return problems + unreadable_channels(plant)
 
 
 def refuse_miswired(plant: Plant) -> None:
