@@ -50,9 +50,15 @@ from aquakin.integrate._config import (
     FORWARD_THROUGH_SOLVE_DIFF,
     STABLE_REVERSE_DIFF,
     THROUGH_SOLVE_DIFF,
+    on_inlet_clock,
     refuse_stable_dtmax,
 )
 from aquakin.integrate._moved import names_moved_use_priors
+from aquakin.integrate.calibration.absent import (
+    absent_organisms,
+    default_gradient,
+    warn_if_absent_grows,
+)
 from aquakin.integrate.calibration.config import (
     _VALID_LOSSES,
     FreeICConfig,
@@ -147,7 +153,7 @@ def calibrate(
     loss: str = "mse",
     sigma: SigmaArg = None,
     priors: PriorConfig | None = None,
-    diff: DifferentiationConfig = DifferentiationConfig(method="through_solve"),
+    diff: DifferentiationConfig | None = None,
     optimizer: OptimizerConfig = OptimizerConfig(),
     laplace: bool | LaplaceConfig = True,
     free_ic: FreeICConfig | None = None,
@@ -315,10 +321,17 @@ def calibrate(
         raise :class:`aquakin.Cancelled` from it to stop the fit (see
         :mod:`aquakin.progress`).
     diff : DifferentiationConfig, optional
-        How the data-term gradient / residual Jacobian is formed.
+        How the data-term gradient / residual Jacobian is formed. Left out, it is
+        ``mode="reverse", method="through_solve"``, but for a
+        :class:`~aquakin.BatchReactor` whose ``C0`` has an organism of the model's
+        ``populations:`` at exactly 0: that fit takes ``method="stable"``, unless the
+        reactor has a ``dtmax``, a ``solver`` or a ``max_steps`` it cannot take, because round-off makes the other gradient finite and
+        wrong there. Any other fit through the solve from such a ``C0``, in reverse or
+        forward mode, warns if the organism could grow enough for it to matter. A
+        ``diff`` you pass is used as it is.
         ``mode`` ({"reverse", "forward"}) is the autodiff direction;
         ``method`` ({"stable", "through_solve"}) is how the reverse adjoint is
-        formed. ``mode="reverse", method="through_solve"`` (the calibrate default)
+        formed. ``mode="reverse", method="through_solve"``
         differentiates *through* the diffrax solve (``RecursiveCheckpointAdjoint``);
         for a stiff model this reverse pass goes non-finite above a step-size
         threshold, so the reactor must carry a ``dtmax`` cap.
@@ -364,7 +377,12 @@ def calibrate(
     # Resolve the public DifferentiationConfig into the internal AD selectors
     # (diff.mode is the AD direction, and diff.gradient_backend() maps method ->
     # "stable_adjoint" / "jax_adjoint"), refusing what a fit cannot run.
+    by_default = diff is None
+    diff = DifferentiationConfig(method="through_solve") if diff is None else diff
     ad_mode, gradient = _fit_ad_selectors(diff)
+    absent = absent_organisms(reactor.model, C0)
+    if by_default:
+        gradient = default_gradient(reactor, absent)
 
     _check_frees_something(free_params, free_ic)
     # Plant.calibrate has no check of its own here: _build_loss in
@@ -452,4 +470,6 @@ def calibrate(
         fitted_reactor=reactor,
         time_unit=time_unit,
     )
+    if gradient == "jax_adjoint":
+        warn_if_absent_grows(on_inlet_clock(reactor, time_unit), problem, absent)
     return _run_fit(problem, fm, cfg, optimizer, point.ic_start, progress)

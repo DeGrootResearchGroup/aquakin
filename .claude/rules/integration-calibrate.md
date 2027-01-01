@@ -230,7 +230,7 @@ propagates its rows); **a new use of a fit's posterior calls `warn_unscaled_post
 (`"mse"` / `"wmse"` are off scale). MCMC: `integration-sampling.md`. **The
 forward-solve is a seam**: `_ReactorForwardModel` is the *only* piece that touches the fitted object
 — it turns `(params, C0)` into an observed-species trajectory (via the reactor's
-diffrax `solve`, or the cap-free ESDIRK adjoint on `gradient="stable_adjoint"`),
+diffrax `solve`, or the cap-free ESDIRK adjoint on `gradient="stable_adjoint"`; `calibration/absent.py` picks it for a default `diff` and an organism at exactly 0, #2159),
 and exposes `solve_trajectory` + `with_dtmax`. Everything else is generic over
 that contract. A `Plant` has a different solve contract (flat assembled state,
 `plant.solve(t_span, …)`, no `.model`/`.conditions`), so **plant calibration is a
