@@ -44,6 +44,7 @@ from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import (
+    SteadyPoint,
     SteadyStateResult,
 )
 from aquakin.plant.state_checks import check_returned_state, check_solve_start
@@ -876,7 +877,8 @@ def _steady_forward_frozen(
     Returns
     -------
     SteadyStateResult
-        As for :meth:`run_to_steady_state`, without the ``solution``.
+        As for :meth:`run_to_steady_state`, without the ``solution``, which
+        :meth:`steady_state` adds.
 
     Raises
     ------
@@ -1195,7 +1197,7 @@ def steady_state(
         influent :meth:`run_to_steady_state` follows. It stops on the same test
         as PTC (``criterion="scaled_residual"`` with this call's ``tol`` and
         ``scale_floor``), and its result is ``converged`` only if its scaled
-        ``residual`` is at most that ``tol``; it carries no ``solution``. With
+        ``residual`` is at most that ``tol``. With
         ``design`` overrides the
         ``continuation_from`` / arclength rungs are skipped: they deform the
         parameter vector alone and cannot carry the design overrides. A
@@ -1239,7 +1241,8 @@ def steady_state(
     -------
     SteadyStateResult
         ``state`` (the operating point, IFT-differentiable), ``converged``,
-        ``method="ptc"``, ``iterations`` and ``residual``. ``converged`` needs
+        ``method="ptc"``, ``iterations``, ``residual`` and ``solution`` (``state`` as a
+        solution of one saved time, made when it is read). ``converged`` needs
         the residual at most ``tol`` and a Newton step from ``state`` smaller
         than the state (see :func:`aquakin.integrate.steady.ptc_forward`), so a
         state growing without bound, or one of a continuum of steady states (a
@@ -1291,6 +1294,10 @@ def steady_state(
         nonneg=_clamped_states(self, int(y0.size), nonneg),
     )
 
+    def at_rest(state) -> Any:
+        # What ``result.solution`` is made of, if it is read.
+        return SteadyPoint(self, state, params, float(influent_time), design)
+
     def finish(state, converged, iterations, residual):
         # A concrete PTC result. A non-converged one escalates through the
         # fallback ladder; when no rung is configured or converges (``None``),
@@ -1321,6 +1328,7 @@ def steady_state(
                 iterations=iterations,
                 residual=residual,
             )
+        result.solution = at_rest(result.state)
         check_returned_state(self, result.state, params, influent_time, 3, design=design)
         if check_washout:
             args = (rhs, params, y0, design, tol, scale_floor, fallback_kwargs)
@@ -1356,6 +1364,7 @@ def steady_state(
         return SteadyStateResult(
             state=res.state,
             converged=res.converged,
+            solution=at_rest(res.state),
             method="ptc",
             iterations=res.iterations,
             residual=res.residual,

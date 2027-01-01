@@ -5,6 +5,39 @@ merged pull request, and what is expected of a contributor along the way. It
 applies equally to work you write yourself and to work you write with an AI
 coding assistant.
 
+## The short path: a model, a parameter set, a dataset or a documentation fix
+
+You do not need to know the code, or to open a pull request, to bring one of the
+first three. [Open an issue](https://github.com/DeGrootResearchGroup/aquakin/issues/new)
+with what the table asks for. An incomplete one is welcome: say what is missing.
+
+| You bring | What to send |
+|---|---|
+| **A model** | The YAML file, if you have written one ([Your first model](docs/adding_models.md) shows how), or the paper's reactions, rates and constants. The paper it comes from, its units and temperature, and any place where you departed from it. |
+| **A parameter set** | The shipped model it is for, and each value with its unit. The paper, the temperature the values hold at, the wastewater or culture, and whether the authors used another rate law ([Published parameter sets](docs/parameter_sets.md) lists the ones we have). |
+| **A dataset** | The measurements as CSV, with units, sampling times and detection limits. The reactor or plant and how it was run, the feed, and the source. Say that it may be published here. |
+| **A documentation fix** | The page and what is wrong, in an issue; or the correction itself, as a pull request made with the edit button on GitHub. |
+
+An issue is public, so do not attach data you may not share. Describe it instead.
+
+**What a maintainer can do from there**: ask you what is unclear, put the model or
+the values into the library's format, write the code and its tests, compare the
+result with the paper or the data, and ask you whether it is right. This depends on
+the time there is, and not everything fits the library.
+
+**What you can skip**: for an issue, all the numbered sections but
+[10 (the licence)](#10-licence). For a documentation fix by pull request, read
+[7](#7-writing-the-pull-request) as well, whose first line a check reads
+(`No issue: <what you corrected>` will do), and
+[4](#4-contributions-written-with-an-ai-assistant) if an assistant helped. CI
+builds the pages and runs their examples for you.
+
+The rest of this page is for a change to the software. So is a model or a
+parameter set you want to add yourself, with its tests: start from
+[Contributing a model](docs/adding_models.md#contributing-a-model-to-aquakin).
+
+## For a change to the software
+
 The detailed engineering rules (code structure, tests, numerics, the checks CI
 runs) are in [`CLAUDE.md`](CLAUDE.md) and the files it points to. Despite the
 name, that file is the project's engineering standard for everyone, not only for

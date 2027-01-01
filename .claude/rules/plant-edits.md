@@ -45,6 +45,9 @@ follow. The caches themselves: `.claude/rules/plant-solve.md`.
   solution)` starts with `plant = solved_plant(plant, solution)`. What `snapshot` sees changed in place,
   `detach` must copy. A new mutable `Plant` attribute is copied in `solved_plant.copy_plant`, or stated to
   be shared, and given to `CompiledPlant.__init__`.
+- **A solution is read under its `_design`** (the influent override it was solved with): what reads a solution's
+  influents passes it on, or the figures mix two feeds. `steady_state` gives its result's `solution` in one
+  place (`at_rest`, a `SteadyPoint` made into a `PlantSolution` when read), so a caller who does not read it pays nothing.
 - **The plant's behaviour is functions taking the plant** (`engine.py`, `addressing.py`,
   `stream_reading.py`, the solve modules), bound onto both `Plant` and `CompiledPlant`. A new method that
   does not edit the plant is bound onto both; a test compares the two lists.

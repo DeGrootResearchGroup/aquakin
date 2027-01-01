@@ -112,7 +112,7 @@ def _influent(plant, solution, name: str, channels, params) -> tuple[dict, dict]
     KeyError
         For any other channel.
     """
-    every = influent_columns(plant, solution.t_native, params)
+    every = influent_columns(plant, solution.t_native, params, solution._design)
     values = {}
     for channel in channels:
         column = f"{name}.{channel_name(channel)}"
