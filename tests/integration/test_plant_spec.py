@@ -1093,6 +1093,43 @@ def test_what_to_spec_cannot_write_is_refused(tmp_path):
         q.to_spec()
 
 
+def test_a_subclass_of_identity_translator_is_refused_by_to_spec():
+    from aquakin.plant import translators
+
+    class Own(translators.IdentityTranslator):
+        def translate(self, C, digester_pH=None):
+            return 0.5 * C
+
+    p = Plant("x", time_unit="d")
+    asm1 = aquakin.load_model("asm1")
+    for name in ("a", "b"):
+        p.add_unit(CSTRUnit(name, asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    p.add_influent("f", asm1.influent({"SI": 30.0}, Q=100.0, T=293.15), to="a.in")
+    p.connect("a", "b", translator=Own(asm1))
+    with pytest.raises(SpecError, match="translator Own cannot be written"):
+        p.to_spec()
+
+
+def test_a_subclass_of_identity_translator_on_an_influent_is_refused_by_to_spec():
+    from aquakin.plant import translators
+
+    class Own(translators.IdentityTranslator):
+        def translate(self, C, digester_pH=None):
+            return 0.5 * C
+
+    p = Plant("x", time_unit="d")
+    asm1 = aquakin.load_model("asm1")
+    p.add_unit(CSTRUnit("a", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    p.add_influent(
+        "f",
+        asm1.influent({"SI": 30.0}, Q=100.0, T=293.15),
+        to="a.in",
+        translator=Own(asm1),
+    )
+    with pytest.raises(SpecError, match="translator Own cannot be written"):
+        p.to_spec()
+
+
 def test_an_influent_feeding_through_a_translator_round_trips():
     p = Plant("fed", time_unit="d")
     p.add_unit(ADM1DigesterUnit("digester", aquakin.load_model("adm1"), 3400.0, conditions={"T": 308.15}))
