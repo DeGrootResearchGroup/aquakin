@@ -87,7 +87,9 @@ def test_the_norm_test_stops_at_the_same_time_on_seconds(tanks):
     """The run stops at the end of the first step that meets the test, so its time differs by
     the steps, which are longer than a day there."""
     days, seconds = (tanks[u][0].run_to_steady_state(y0=tanks[u][1], criterion="norm") for u in ("d", "s"))
-    assert days.converged and seconds.converged
+    for run in (days, seconds):  # it stops before the tank is at rest, which the check says
+        assert not run.converged
+        assert [f.name for f in run.check.findings if f.status == "failed"] == ["at rest"]
     assert seconds.time / DAY["s"] == pytest.approx(days.time, rel=0.2)
 
 

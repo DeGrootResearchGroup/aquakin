@@ -339,7 +339,8 @@ def test_norm_steady_state_warns_when_frozen_biomass_hides_a_moving_bulk(bm1_mod
 
     with pytest.warns(RuntimeWarning, match="reported convergence"):
         result = plant.run_to_steady_state(criterion="norm")
-    assert result.converged  # the verdict the warning is about
+    assert not result.converged  # the check takes back the verdict the warning is about
+    assert [f.name for f in result.check.findings if f.status == "failed"] == ["at rest"]
     assert result.residual > 0.1  # ... and why it is misleading
 
     # The componentwise criterion is the documented remedy and does not warn.
