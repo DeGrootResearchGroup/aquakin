@@ -76,20 +76,13 @@ def _channels(observable):
     return PlantObservable(observable.stream, channels)
 
 
-def _why(result) -> str:
-    """What the check of a steady state found wrong, to end a message with."""
-    return "" if result.check is None else f": {result.check.reasons()}"
-
-
 def _initial_state(plant, folder: Path, study, params):
     if study.initial_state == "default":
         return plant.initial_state()
     if study.initial_state == "steady":
         result = plant.steady_state(params)
         if not bool(result.converged):
-            raise StudyError(
-                f"the steady state used as the initial state did not converge{_why(result)}"
-            )
+            raise StudyError("the steady state used as the initial state did not converge")
         return result.state
     path = folder / study.initial_state
     if not path.is_file():
@@ -111,7 +104,7 @@ def _run_simulate(plant, folder: Path, study, params, y0, out: Path, progress) -
         report(progress, "simulate", 0, 1, "finding the steady state")
         result = plant.steady_state(params, y0=y0)
         if not bool(result.converged):
-            raise StudyError(f"the steady state did not converge{_why(result)}")
+            raise StudyError("the steady state did not converge")
         state = result.state
         outputs = plant.outputs_at(0.0, state, params)
         streams = {}

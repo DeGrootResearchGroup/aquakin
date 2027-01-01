@@ -10,8 +10,8 @@ Two questions are asked of the state, both about the dynamics at it:
   state is.
 
 A Jacobian can show a growth the dynamics do not have: where a rate switches at the state
-(the flux between two settler layers), it takes one side of the switch. So a growth counts
-only if the rates themselves show it on every side the state can move to.
+(the flux between two settler layers), it takes one side of the switch. So where it shows
+one, it is looked for at states close by as well, and counts only if they all show it.
 
 The model's equations are those the search used, so an error in them passes unseen.
 """
@@ -21,6 +21,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+import jax
 import numpy as np
 
 from aquakin.core.tracing import is_traced
@@ -34,17 +35,17 @@ GROWTH_PER_DAY = 1e-3
 #: The distance from rest above which a steady state fails, as a part of a state.
 REST_DISTANCE = 1e-2
 
-# A state is never judged against less than this part of what the start held of it, so
-# that one washing out is not held to the little that is left, nor against less than this
-# part of the largest state of its unit.
+# A state is never judged against less than this part of what the start held of it, nor
+# against less than this part of the largest state of its unit. One whose rest is less than
+# the last part of it from zero is washing out, and is judged against all the start held.
 _OF_THE_START = 1e-3
 _OF_THE_LARGEST = 1e-6
+_GONE = 0.1
 
-# The disturbance tried, as a part of the states' sizes, the share of it that may take a
-# concentration below zero, and the most growing modes tried.
-_NUDGE = 1e-2
-_BELOW_ZERO = 1e-3
-_MOST_MODES = 10
+# How many states close by are looked at for a growth, and how close, as a part of each
+# value. About half of them are on the right side of a switch, where there is one.
+_NEIGHBOURS = 20
+_NEARBY = 1e-4
 
 # Singular values below this part of the largest are taken as zero.
 _SINGULAR = 1e-13
@@ -62,8 +63,9 @@ class SteadyCase:
         ``dy/dt`` at ``state``, shape ``(n,)``, per unit of the clock.
     jacobian : np.ndarray
         ``d(dy/dt)/dy`` at ``state`` (:func:`lifted`), shape ``(n, n)``.
-    rates : callable
-        ``rates(y) -> dy/dt``, called only to confirm a growth.
+    dynamics : callable
+        ``dynamics(y) -> (dy/dt, d(dy/dt)/dy)``, called only where ``jacobian`` shows a
+        growth.
     per_day : float
         Units of the clock in a day.
     name : callable
@@ -79,7 +81,7 @@ class SteadyCase:
     start: np.ndarray
     rate: np.ndarray
     jacobian: np.ndarray
-    rates: Callable[[np.ndarray], np.ndarray]
+    dynamics: Callable[[np.ndarray], tuple]
     per_day: float
     name: Callable[[int], str]
     blocks: Sequence[np.ndarray]
@@ -128,51 +130,38 @@ def _stays_put(case: SteadyCase, size: np.ndarray) -> CheckFinding:
     present = np.flatnonzero((case.start != 0.0) | (case.state != 0.0))
     if not present.size:
         return CheckFinding(name, "ok", "nothing here can move")
-    # In parts of each state's size, whose eigenvalues are the same.
-    J = case.jacobian[np.ix_(present, present)] * size[present] / size[present, None]
-    J = J * case.per_day
-    if not np.all(np.isfinite(J)):
-        return CheckFinding(name, "could not tell", "the rates' derivatives are not finite")
-    growth = float(np.max(np.linalg.eigvals(J).real))
+
+    def own(jacobian) -> np.ndarray:
+        # In parts of each state's size, per day; its eigenvalues are the same.
+        J = np.asarray(jacobian, dtype=float) * case.per_day * size / size[:, None]
+        return J[np.ix_(present, present)]
+
+    least = own(case.jacobian)
+    growth = _growth(least)
     if growth <= GROWTH_PER_DAY:
         return CheckFinding(name, "ok", "a small disturbance dies out")
-    values, right = np.linalg.eig(J)
-    order = [k for k in np.argsort(-values.real)[:_MOST_MODES] if values[k].real > GROWTH_PER_DAY]
-    others, left = np.linalg.eig(J.T)
-    for k in order:
-        u = left[:, int(np.argmin(np.abs(others - values[k])))]
-        shape = np.zeros(size.shape)
-        shape[present] = right[:, k].real
-        seen = _seen_growth(case, size, shape, present, u)
-        if seen is not None and seen > GROWTH_PER_DAY:
-            most = [int(i) for i in np.argsort(-np.abs(shape))[:3] if shape[i] != 0.0]
-            detail = f"a small disturbance grows by {_per_day(seen)}, most in {_named(case, most)}"
-            return CheckFinding(name, "failed", detail)
-    detail = (
-        f"the derivatives of the rates show a growth of {_per_day(growth)}, and the rates "
-        "themselves do not"
-    )
-    return CheckFinding(name, "could not tell", detail)
+    at = lifted(case.state, case.start, size, case.clamped)
+    draws = np.random.default_rng(0).uniform(-_NEARBY, _NEARBY, (_NEIGHBOURS, at.size))
+    for draw in draws:
+        J = own(case.dynamics(at * (1.0 + draw))[1])
+        near = _growth(J)
+        if near <= GROWTH_PER_DAY:
+            detail = "a rate switches at the state, and a disturbance grows on one side of it only"
+            return CheckFinding(name, "could not tell", detail)
+        if near < growth:
+            least, growth = J, near
+    if not np.isfinite(growth):
+        return CheckFinding(name, "could not tell", "the rates' derivatives are not finite")
+    values, right = np.linalg.eig(least)
+    shape = np.abs(np.real(right[:, int(np.argmax(np.real(values)))]))
+    most = [case.name(int(present[i])) for i in np.argsort(-shape)[:3] if shape[i] > 0.0]
+    detail = f"a small disturbance grows by {_per_day(growth)}, most in {', '.join(most)}"
+    return CheckFinding(name, "failed", detail)
 
 
-def _seen_growth(case, size, shape, present, left) -> float | None:
-    """How fast the rates make a disturbance of ``shape`` grow, per day.
-
-    The smaller of the growths on the two sides, leaving out a side that would take a
-    concentration below zero; ``None`` where that leaves neither.
-    """
-    w = shape / np.max(np.abs(shape))
-    weight = np.vdot(left, w[present])
-    if weight == 0.0:
-        return None
-    found = []
-    for side in (_NUDGE, -_NUDGE):
-        moved = case.state + side * w * size
-        if np.any(case.clamped & (moved < -_BELOW_ZERO * size) & (moved < case.state)):
-            continue
-        change = (np.asarray(case.rates(moved), dtype=float) - case.rate) * case.per_day / size
-        found.append(float((np.vdot(left, change[present]) / (side * weight)).real))
-    return min(found) if found and np.all(np.isfinite(found)) else None
+def _growth(J: np.ndarray) -> float:
+    """The largest real part of an eigenvalue of ``J``; ``inf`` where it is not finite."""
+    return float(np.max(np.real(np.linalg.eigvals(J)))) if np.all(np.isfinite(J)) else np.inf
 
 
 def _at_rest(case: SteadyCase, size: np.ndarray) -> CheckFinding:
@@ -191,6 +180,9 @@ def _at_rest(case: SteadyCase, size: np.ndarray) -> CheckFinding:
             f"{case.name(i)} changes by {_per_day(abs(rate[i]))}, and no rest is ahead of the state"
         )
         return CheckFinding(name, "failed", detail)
+    # What is on its way to nothing is always its whole self away from it.
+    leaving = np.abs(case.state + step * size) <= _GONE * np.abs(case.state)
+    step = np.where(leaving, step * size / np.maximum(size, np.abs(case.start)), step)
     far = float(np.max(np.abs(step), initial=0.0))
     if far <= REST_DISTANCE:
         return CheckFinding(name, "ok", f"within {far:.0e} of itself")
@@ -223,10 +215,6 @@ def _per_day(rate: float) -> str:
 
 def _part(share: float) -> str:
     return f"{100.0 * share:.2g} %" if share < 9.5 else f"{share:.2g} times"
-
-
-def _named(case: SteadyCase, indices: list[int]) -> str:
-    return ", ".join(case.name(i) for i in indices)
 
 
 def check_reactor_state(
@@ -270,7 +258,7 @@ def check_reactor_state(
         start=start,
         rate=np.asarray(found[0]),
         jacobian=np.asarray(found[1]),
-        rates=rates,
+        dynamics=jax.jit(lambda y: (rates(y), jax.jacfwd(rates)(y))),
         per_day=native_units_per_day(model.time_unit),
         name=lambda i: f"{model.species[i % n]} in {places[i // n]}",
         blocks=(),

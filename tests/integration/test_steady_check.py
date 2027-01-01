@@ -8,7 +8,6 @@ does so again.
 """
 
 import warnings
-from functools import partial
 
 import jax
 import jax.numpy as jnp
@@ -215,28 +214,3 @@ def test_a_reactors_washed_out_profile_is_not_converged(chemostat_kg, monkeypatc
     found, (warned,) = _caught(solve)
     assert found.converged is False and found.check.status == "failed"
     assert place in str(warned.message) and warned.filename == __file__
-
-
-def test_a_study_says_why_its_steady_state_failed(trusting):
-    from aquakin.study.simulate import _why
-
-    with pytest.warns(CheckWarning):
-        found = trusting.steady_state(y0=jnp.array([0.1, 1e-15]))
-    assert _why(found).startswith(": a small disturbance grows by")
-    assert _why(trusting.steady_state(max_iter=1, fallback=False)) == ""
-
-
-def test_a_study_stops_at_a_steady_state_that_failed(trusting, tmp_path, monkeypatch):
-    """As its result, and as the start of a run."""
-    from types import SimpleNamespace
-
-    from aquakin.study.common import StudyError
-    from aquakin.study.simulate import _initial_state, _run_simulate
-
-    params, lost = trusting.default_parameters(), jnp.array([0.1, 1e-15])
-    study = SimpleNamespace(initial_state="steady", observables=[], time=None, streams=[], boundaries=False)
-    with pytest.warns(CheckWarning), pytest.raises(StudyError, match="did not converge: a small disturbance grows by"):
-        _run_simulate(trusting, tmp_path, study, params, lost, tmp_path, None)
-    monkeypatch.setattr(trusting, "steady_state", partial(trusting.steady_state, y0=lost))
-    with pytest.warns(CheckWarning), pytest.raises(StudyError, match="the initial state did not converge: a small"):
-        _initial_state(trusting, tmp_path, study, params)

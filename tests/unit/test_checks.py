@@ -46,10 +46,10 @@ def test_only_a_failed_report_warns():
 
 def _check(rhs, state, start, *, per_day=1.0, blocks=(), clamped=True):
     state, start = np.asarray(state, dtype=float), np.asarray(start, dtype=float)
-    rates = jax.jit(rhs)
+    dynamics = jax.jit(lambda y: (rhs(y), jax.jacfwd(rhs)(y)))
+    rate, jacobian = (np.asarray(part) for part in dynamics(state))
     return check_steady(SteadyCase(
-        state=state, start=start, rate=np.asarray(rates(state)), jacobian=np.asarray(jax.jacfwd(rhs)(state)),
-        rates=rates, per_day=per_day, name=lambda i: f"y{i}", blocks=blocks,
+        state=state, start=start, rate=rate, jacobian=jacobian, dynamics=dynamics, per_day=per_day, name=lambda i: f"y{i}", blocks=blocks,
         clamped=np.broadcast_to(clamped, state.shape),
     ))  # fmt: skip
 
@@ -112,11 +112,13 @@ def test_the_distance_from_rest_is_a_part_of_the_state_on_any_clock(left, status
         assert report.reasons() == "y0 is still 2 % of its size away from rest"
 
 
-def test_what_is_washing_out_is_measured_against_what_the_start_held():
+@pytest.mark.parametrize("state, status", [(0.4, "ok"), (0.6, "failed")])
+def test_what_is_washing_out_is_measured_against_what_the_start_held(state, status):
     """An inert substance the feed does not bring falls for ever, always its whole size from
-    zero. Once below a thousandth of the start, by less than 1 % of that, it has gone."""
-    assert _check(lambda y: -0.1 * y, [5e-4], [50.0]).status == "ok"
-    assert _check(lambda y: -0.1 * y, [5e-3], [50.0]).status == "failed"
+    zero: it has gone once less than 1 % of the start's 50 is left. One that falls to 5 from
+    the same start is held to 1 % of itself."""
+    assert _check(lambda y: -0.1 * y, [state], [50.0]).status == status
+    assert _check(lambda y: -0.1 * (y - 5.0), [5.0 + state], [50.0]).status == "failed"
 
 
 def test_a_state_is_measured_against_its_own_block():
@@ -129,18 +131,19 @@ def test_a_state_is_measured_against_its_own_block():
     assert _check(rhs, state, start, blocks=[np.array([0]), np.array([1])]).status == "failed"
 
 
-def test_a_growth_only_the_jacobian_shows_does_not_count():
-    """At a switch the derivative takes one side: here 3, where the rates pull back to zero on
-    both sides. The sides of a smooth unstable state both grow."""
-    def switched(y):
-        return -jnp.abs(y - 1.0) * jnp.sign(y - 1.0)
+@pytest.mark.parametrize("below, status", [(-1.0, "could not tell"), (2.0, "failed")])
+def test_a_growth_counts_only_if_the_states_close_by_show_it(below, status):
+    """Where a rate switches, the derivative at the state takes one side of it: here the upper,
+    where a disturbance grows by 3 per day. A settler whose layers hold the same solids does
+    this, at BSM1's published steady state for one. What grows on both sides is reported at the
+    slower rate, without what the switch adds."""
+    def rhs(y):
+        return jnp.where(y >= 1.0, 3.0, below) * (y - 1.0)
 
-    case = dict(state=np.array([1.0]), start=np.array([2.0]), rate=np.zeros(1), jacobian=np.array([[3.0]]),
-                per_day=1.0, name=str, blocks=(), clamped=np.array([True]))  # fmt: skip
-    stays = check_steady(SteadyCase(rates=switched, **case)).findings[0]
-    assert stays.status == "could not tell" and "3e+02 % per day" in stays.detail
-    grows = check_steady(SteadyCase(rates=lambda y: 3.0 * (y - 1.0), **case)).findings[0]
-    assert grows.status == "failed" and "3e+02 % per day" in grows.detail
+    report = _check(rhs, [1.0], [2.0])
+    assert report.findings[0].status == status
+    said = {"could not tell": "on one side of it only", "failed": "grows by 2e+02 % per day, most in y0"}
+    assert said[status] in report.findings[0].detail
 
 
 def test_a_spiral_that_grows_fails():

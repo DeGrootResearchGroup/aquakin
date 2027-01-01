@@ -134,9 +134,14 @@ Each is useful alone. Numbers in brackets are the issue's steps.
 
 ### As built: pull request 1
 
-- **A growth is confirmed by the rates.** A Jacobian can show a growth at a switch of the settler's flux that the plant does
-  not have, so the rates are evaluated 1 % of a state's size either side; both sides must grow (or the one that keeps
-  concentrations positive). Otherwise the finding is "could not tell".
+- **A growth counts only if every state close by shows it.** With BSM1's published steady state and the `takacs` settling flux,
+  several layers hold the same solids, the flux between them switches there, and the Jacobian shows growths of up to
+  730 per day that the plant does not have: a disturbance followed in time swells about threefold and stops. At states 1e-4 away,
+  45 to 65 % show the true picture (every disturbance dies out, the slowest at 0.117 per day). So 20 such states
+  are looked at, and if one of them is stable the finding is "could not tell". The census above had missed this: it held no
+  plant with that flux. Comparing the rates on two sides of the state, the first version, was not enough.
+- **What is on its way to zero is measured against all the start held**, not a thousandth of it: nitrifiers that do wash
+  out, down to 0.002 of 150 g/m³, were 1.3 % from rest otherwise. Anything else stays measured against itself.
 - **The search hands over its Jacobian**, so a repeat call stays as fast. `run_to_steady_state` has none and compiles one.
 - **A washed-out organism gives one message.** If the check fails, its warning names the organism and no forward run is made.
   If the state passes, the forward run is made as before, and what it finds makes the check "suspect".

@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from aquakin.plant.results import SteadyStateResult
 
 
-def rates_at(plant, state, params, influent_time: float, design=None, *, jacobian: bool = True):
+def rates_at(plant, state, params, influent_time: float, design=None):
     """``dy/dt`` of ``plant`` at ``state`` with its influents held, and its Jacobian.
 
     Compiled once per plant, whatever the time, parameters and overrides.
@@ -39,13 +39,11 @@ def rates_at(plant, state, params, influent_time: float, design=None, *, jacobia
         When the influents are read.
     design : dict, optional
         The influent override (``steady_state(design=...)``).
-    jacobian : bool
-        Whether to form the Jacobian too.
 
     Returns
     -------
-    jnp.ndarray or tuple of jnp.ndarray
-        ``dy/dt``, or ``(dy/dt, d(dy/dt)/dy)``.
+    tuple of jnp.ndarray
+        ``(dy/dt, d(dy/dt)/dy)``.
     """
 
     def rate(y, t, params_, design_):
@@ -54,9 +52,7 @@ def rates_at(plant, state, params, influent_time: float, design=None, *, jacobia
     def both(y, *given):
         return rate(y, *given), jax.jacfwd(rate)(y, *given)
 
-    at = plant._solve_cache.built(
-        "steady_jit", ("rates", jacobian), partial(jax.jit, both if jacobian else rate)
-    )
+    at = plant._solve_cache.built("steady_jit", ("rates",), partial(jax.jit, both))
     return at(jnp.asarray(state), jnp.asarray(influent_time, dtype=float), params, design)
 
 
@@ -121,7 +117,7 @@ def check_found_state(
             start=start,
             rate=np.asarray(rate),
             jacobian=np.asarray(jacobian),
-            rates=lambda y: np.asarray(rates_at(plant, y, *at, jacobian=False)),
+            dynamics=lambda y: rates_at(plant, y, *at),
             per_day=native_units_per_day(plant.time_unit),
             name=plant._describe_state_index,
             blocks=blocks,
