@@ -43,7 +43,7 @@ from aquakin.integrate._config import (
     SolverAttributes,
     SolverSettings,
 )
-from aquakin.integrate.absent_tangents import restore_absent, stage_increments
+from aquakin.integrate.absent_tangents import StepEquations, restore_absent, stage_increments
 from aquakin.integrate.collapse import CollapseDiagnosis
 from aquakin.integrate.exact_zeros import ExactZeros
 from aquakin.integrate.reused_jacobian import ReusedJacobianKvaerno3
@@ -1510,18 +1510,18 @@ def _solver_step_jvp(primals, tangents):
     t_moving = [flat_t[i] for i in moving]
     t_inexact = jax.lax.cond(eqxi.unvmap_any(failed), failed_zero, own, t_moving)
     if primals[2] is not None:
-
-        def stages_of(values):
-            """``(stages, t0, t1, y0, args)`` at the arrays that have a derivative."""
-            leaves = list(flat)
-            for i, v in zip(moving, values, strict=True):
-                leaves[i] = v
-            _, (_, *operands), stages = jax.tree.unflatten(treedef, leaves)
-            return stages, *operands[:4]
-
         k = out[2]["k"]
         k_at = next(j for j, i in enumerate(inexact) if out_leaves[i] is k)
-        t_inexact = restore_absent(stages_of, values, k, t_moving, t_inexact, k_at)
+        fixed = [None if i in moving else leaf for i, leaf in enumerate(flat)]
+        equations = StepEquations(fixed, tuple(moving), treedef)
+        # The values pass through unchanged, so that a derivative of this rule has its
+        # zeros put back in the step's own derivative too.
+        kept = restore_absent(equations, 0, (values, k), [out_leaves[i] for i in inexact], k_at)
+        for i, v in zip(inexact, kept, strict=True):
+            out_leaves[i] = v
+        out = jax.tree.unflatten(out_def, out_leaves)
+        x = ((values, kept[k_at]), (t_moving, t_inexact[k_at]))
+        t_inexact = restore_absent(equations, 1, x, t_inexact, k_at)
     t_out: list = [None] * len(out_leaves)
     for i, t in zip(inexact, t_inexact, strict=True):
         t_out[i] = t

@@ -11,7 +11,8 @@ So the zero is put back at the end of each step, before it can grow. Which zeros
 exact is decided by the stage equations and not by a tolerance: for the states ``Z`` that
 are 0 through the step, ``dk_Z = 0`` is the solution exactly when it satisfies them, that
 is when the derivative of the right-hand side along the step's own stage derivatives,
-with those of ``Z`` at 0, is 0 in every row of ``Z``.
+with those of ``Z`` at 0, is 0 in every row of ``Z``. A derivative of a derivative is
+decided in the same way, by the derivative of those equations.
 """
 
 from __future__ import annotations
@@ -58,69 +59,177 @@ def stage_increments(solver_class, terms, t0, t1, y0, args):
     return eqx.filter_closure_convert(stages, t0, t1, y0, args, k)
 
 
-def restore_absent(stages_of, moving, k, d_moving, d_out, k_at):
-    """``d_out``, the derivative of a step, with the absent states' exact zeros put back.
+class StepEquations(eqx.Module):
+    """A step's stage equations as a function of the arrays that have a derivative.
+
+    ``leaves`` are the flattened ``(step, operands, stages)`` of the step, with
+    :func:`stage_increments`' result last and ``None`` at the positions ``moving``.
+    """
+
+    leaves: list
+    moving: tuple[int, ...] = eqx.field(static=True)
+    treedef: object = eqx.field(static=True)
+
+    def also_moving(self, more):
+        """The same equations with the leaves at ``more`` among the moving ones."""
+        leaves = [None if i in more else leaf for i, leaf in enumerate(self.leaves)]
+        return StepEquations(leaves, (*self.moving, *more), self.treedef)
+
+    def _unflatten(self, values):
+        leaves = list(self.leaves)
+        for i, v in zip(self.moving, values, strict=True):
+            leaves[i] = v
+        _, (_, *operands), stages = jax.tree.unflatten(self.treedef, leaves)
+        return stages, *operands[:4]
+
+    def y0(self, values):
+        return self._unflatten(values)[3]
+
+    def increments(self, x):
+        """``h f(Y_i)`` at ``x = (values, k)``, shape ``(s, n)``."""
+        values, k = x
+        stages, *operands = self._unflatten(values)
+        return stages(*operands, k)
+
+
+def _differentiated(f, order):
+    """The derivative of ``f`` taken ``order`` times, as a function of the nested pairs
+    ``(x, dx)``, ``((x, dx), (ddx, dddx))`` and so on."""
+    for _ in range(order):
+        f = _along(f)
+    return f
+
+
+def _along(f):
+    return lambda pair: jax.jvp(f, (pair[0],), (pair[1],))[1]
+
+
+def _values(x, order):
+    for _ in range(order):
+        x = x[0]
+    return x
+
+
+def _with_newest_k(x, order, k):
+    """``x`` with its newest ``k``, the second of every pair, replaced."""
+    if order == 0:
+        return x[0], k
+    return x[0], _with_newest_k(x[1], order - 1, k)
+
+
+def _first(x, order):
+    """The pairs of ``(values, k)`` as pairs of their ``values`` alone."""
+    if order == 0:
+        return x[0]
+    return _first(x[0], order - 1), _first(x[1], order - 1)
+
+
+def _with_more(x, order, more):
+    """``x`` with the arrays ``more`` added to its ``values``, as the pairs of arrays that
+    have moved with none of the derivatives so far."""
+    if order == 0:
+        return [*x[0], *more], x[1]
+    none = [jnp.zeros_like(v) for v in more]
+    return _with_more(x[0], order - 1, more), _with_more(x[1], order - 1, none)
+
+
+@eqx.filter_custom_jvp
+def restore_absent(equations, order, x, out, k_at):
+    """The step's derivative of ``order``, with the absent states' exact zeros put back.
+
+    It is its own derivative one order up, so a derivative of a derivative has its zeros
+    decided by its own equations. A zero of one order need not be one of the next: where
+    an organism is absent its derivative by its growth rate is 0, and that one's
+    derivative by the seed is not.
 
     Parameters
     ----------
-    stages_of : callable
-        ``stages_of(moving) -> (stages, t0, t1, y0, args)``: the step's
-        :func:`stage_increments` and operands, from the arrays that have a derivative.
-    moving, d_moving : list of jax.Array
-        Those arrays and their derivatives.
-    k : jax.Array
-        The step's stage increments, shape ``(s, n)``.
-    d_out : list of jax.Array
-        The derivatives of the step's outputs; one with a last axis of length ``n`` is
-        by state.
+    equations : StepEquations
+    order : int
+        0 for the step's values, which are returned unchanged.
+    x : tuple
+        ``(values, k)`` for order 0, and for each order more the pair of the last one and
+        its derivative. Its newest ``k`` is read from ``out``.
+    out : list of jax.Array
+        The step's outputs, or their derivative of ``order``. One with a last axis of the
+        state's length is by state.
     k_at : int
-        Which of ``d_out`` is the increments'.
+        Which of ``out`` is ``k``, the stage increments, shape ``(s, n)``.
 
     Returns
     -------
     list of jax.Array
-        ``d_out``, unchanged where no state is absent.
+        ``out``, unchanged where no state is absent.
     """
-    y0 = stages_of(moving)[3]
+    if order == 0:
+        return out
+    known, newest = x
+    # They only say which zeros are exact, and how that changes is the next order's: as
+    # constants, the solve below is differentiated by its right-hand side alone.
+    equations, known = jax.tree.map(
+        lambda v: jax.lax.stop_gradient(v) if eqx.is_inexact_array(v) else v, (equations, known)
+    )
+    values, k = _values(known, order - 1)
+    y0 = equations.y0(values)
     still = (y0 == 0.0) & jnp.all(k == 0.0, axis=0)
-
-    def increments(moving, k):
-        stages, *operands = stages_of(moving)
-        return stages(*operands, k)
+    residual = _differentiated(equations.increments, order)
+    start_of = _differentiated(equations.y0, order)
 
     def restored(b):
-        d_moving, d_out = b
+        newest, out = b
 
         def satisfied(zero):
-            """Of ``zero``, the states every stage equation holds for with ``dk`` at 0."""
-            dk = jnp.where(zero, 0.0, d_out[k_at])
-            along = jax.jvp(increments, (moving, k), (d_moving, dk))[1]
-            return zero & jnp.all(along == 0.0, axis=0)
+            """Of ``zero``, the states every stage equation holds for with ``k`` at 0."""
+            k = jnp.where(zero, 0.0, out[k_at])
+            return zero & jnp.all(
+                residual(_with_newest_k((known, newest), order, k)) == 0.0, axis=0
+            )
 
         def shrink(carry):
             zero, _ = carry
             kept = satisfied(zero)
             return kept, jnp.any(kept != zero)
 
-        d_y0 = jax.jvp(lambda m: stages_of(m)[3], (moving,), (d_moving,))[1]
-        start = still & (d_y0 == 0.0)
+        start = still & (start_of(_first((known, newest), order)) == 0.0)
         zero, _ = jax.lax.while_loop(lambda carry: carry[1], shrink, (start, jnp.any(start)))
-        by_state = [x.ndim > 0 and x.shape[-1] == y0.shape[0] for x in d_out]
-        put = [jnp.where(zero, 0.0, x) if s else x for x, s in zip(d_out, by_state, strict=True)]
-        return d_moving, put
+        by_state = [v.ndim > 0 and v.shape[-1] == y0.shape[0] for v in out]
+        put = [jnp.where(zero, 0.0, v) if s else v for v, s in zip(out, by_state, strict=True)]
+        return newest, put
 
     def clean(b):
-        # One vector, because the transpose of a solve refuses a right-hand side part of
-        # which is a constant, as the derivative of an input that does not move can be.
+        # The identity, written as a solve: how a solve finds its answer is opaque to
+        # transposition, so the zeros may be read off the derivatives in ``b``, and
+        # reverse mode runs the plain identity. One vector, because the transpose of a
+        # solve refuses a right-hand side part of which is a constant, as the derivative
+        # of an input that does not move can be.
         flat, unravel = ravel_pytree(b)
 
         def solve(_, flat):
             return ravel_pytree(restored(unravel(flat)))[0]
 
-        # The identity, written as a solve: how a solve finds its answer is opaque to
-        # differentiation, so the zeros may be read off the derivatives in ``b``, and
-        # its transpose, which reverse mode runs, is the plain identity.
-        return unravel(jax.lax.custom_linear_solve(lambda x: x, flat, solve, lambda _, x: x))
+        return unravel(jax.lax.custom_linear_solve(lambda v: v, flat, solve, lambda _, v: v))
 
-    b = (d_moving, d_out)
-    return jax.lax.cond(jnp.any(still), clean, lambda b: b, b)[1]
+    return jax.lax.cond(jnp.any(still), clean, lambda b: b, (newest, out))[1]
+
+
+@restore_absent.def_jvp
+def _restore_absent_jvp(primals, tangents):
+    equations, order, x, out, k_at = primals
+    d_equations, _, d_x, d_out, _ = tangents
+    out = restore_absent(equations, order, x, out, k_at)
+
+    def filled(tangent, primal):
+        return jnp.zeros_like(primal) if tangent is None else tangent
+
+    d_x = jax.tree.map(filled, d_x, x, is_leaf=lambda v: v is None)
+    d_out = jax.tree.map(filled, d_out, out, is_leaf=lambda v: v is None)
+    x = _with_newest_k(x, order, out[k_at])
+    # What moves now and did not before, as where the inner derivative is by another input.
+    leaves, d_leaves = equations.leaves, d_equations.leaves
+    more = [i for i, tangent in enumerate(d_leaves) if eqx.is_array(tangent)]
+    if more:
+        equations = equations.also_moving(more)
+        x = _with_more(x, order, [leaves[i] for i in more])
+        d_x = _with_more(d_x, order, [d_leaves[i] for i in more])
+    up = (x, d_x)
+    return out, restore_absent(equations, order + 1, up, d_out, k_at)
