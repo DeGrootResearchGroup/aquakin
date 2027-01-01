@@ -43,6 +43,7 @@ from aquakin.integrate._config import (
     SolverAttributes,
     SolverSettings,
 )
+from aquakin.integrate.absent_tangents import StepEquations, restore_absent, stage_increments
 from aquakin.integrate.collapse import CollapseDiagnosis
 from aquakin.integrate.exact_zeros import ExactZeros
 from aquakin.integrate.reused_jacobian import ReusedJacobianKvaerno3
@@ -1445,8 +1446,9 @@ def build_implicit_solver(
 
 
 @eqx.filter_custom_jvp
-def _solver_step(step, operands):
-    """``step(operands)``: one solver step, differentiated by the rule below."""
+def _solver_step(step, operands, stages):
+    """``step(operands)``: one solver step, differentiated by the rule below. ``stages``
+    gives that rule the step's stage equations (``None``: a step that solves none)."""
     return step(operands)
 
 
@@ -1473,6 +1475,9 @@ def _solver_step_jvp(primals, tangents):
     The choice is a ``lax.cond`` on whether any step of a ``vmap`` batch
     failed, which is not itself batched, so only the branch taken runs. The
     primal is ``step(operands)`` unchanged.
+
+    The derivative of a state that is absent, and stays so, is put back to the exact
+    zero it is (:func:`~aquakin.integrate.absent_tangents.restore_absent`).
     """
     flat, treedef = jax.tree.flatten(primals)
     flat_t = treedef.flatten_up_to(tangents)
@@ -1482,7 +1487,7 @@ def _solver_step_jvp(primals, tangents):
         leaves = list(flat)
         for i, v in zip(moving, values, strict=True):
             leaves[i] = v
-        step, (terms, t0, t1, *rest) = jax.tree.unflatten(treedef, leaves)
+        step, (terms, t0, t1, *rest), _ = jax.tree.unflatten(treedef, leaves)
         if zero_length is not None:
             t1 = jax.lax.select(zero_length, t0, t1)
         return step((terms, t0, t1, *rest))
@@ -1504,6 +1509,19 @@ def _solver_step_jvp(primals, tangents):
 
     t_moving = [flat_t[i] for i in moving]
     t_inexact = jax.lax.cond(eqxi.unvmap_any(failed), failed_zero, own, t_moving)
+    if primals[2] is not None:
+        k = out[2]["k"]
+        k_at = next(j for j, i in enumerate(inexact) if out_leaves[i] is k)
+        fixed = [None if i in moving else leaf for i, leaf in enumerate(flat)]
+        equations = StepEquations(fixed, tuple(moving), treedef)
+        # The values pass through unchanged, so that a derivative of this rule has its
+        # zeros put back in the step's own derivative too.
+        kept = restore_absent(equations, 0, (values, k), [out_leaves[i] for i in inexact], k_at)
+        for i, v in zip(inexact, kept, strict=True):
+            out_leaves[i] = v
+        out = jax.tree.unflatten(out_def, out_leaves)
+        x = ((values, kept[k_at]), (t_moving, t_inexact[k_at]))
+        t_inexact = restore_absent(equations, 1, x, t_inexact, k_at)
     t_out: list = [None] * len(out_leaves)
     for i, t in zip(inexact, t_inexact, strict=True):
         t_out[i] = t
@@ -1520,7 +1538,7 @@ def _failed_step_constant(cls):
         def step(self, terms, t0, t1, y0, args, solver_state, made_jump):
             operands = (terms, t0, t1, y0, args, solver_state, made_jump)
             step = eqx.filter_closure_convert(lambda ops: cls.step(self, *ops), operands)
-            return _solver_step(step, operands)
+            return _solver_step(step, operands, stage_increments(cls, terms, t0, t1, y0, args))
 
     _FailedStepConstant.__name__ = _FailedStepConstant.__qualname__ = (
         f"_FailedStepConstant{cls.__name__}"
