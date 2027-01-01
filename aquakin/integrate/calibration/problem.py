@@ -267,9 +267,9 @@ class _CalibrationProblem:
     # FreeICConfig(fixed_total=True): the pools of each dataset sum to their
     # total in its C0, fitted as m_ic - 1 log-ratio coordinates per dataset.
     ic_fixed_total: bool = False
-    # The observations' mean square for loss="mse" (None otherwise), which
-    # bounds how far the optimiser's objective is scaled up (see
-    # :func:`_objective_scale`).
+    # The observations' mean square for loss="mse", and over sigma for "wmse"
+    # (None otherwise), which bounds how far the optimiser's objective is
+    # scaled up (see :func:`_objective_scale`).
     data_mean_square: float | None = None
     # What the information criteria read (see ``calibration/criteria.py``):
     # whether the data term is a Gaussian negative log-likelihood
@@ -676,7 +676,7 @@ def _resolve_datasets(
     tobs_user = []
     digest_parts = []
     obs_parts = []  # the observations and their times as given, for the criteria
-    obs_seen = []
+    obs_seen, sigmas = [], []
     n_seen_per_output = np.zeros(n_observed, dtype=int)  # observed (non-NaN) entries
     for ds, (C0_i, obs_i, tobs_i, sig_i) in enumerate(
         zip(C0_list, obs_list, tobs_list, sigma_list, strict=True)
@@ -695,6 +695,7 @@ def _resolve_datasets(
         n_seen_per_output += _observed_counts(ds, obs_i)
         obs_seen.append(obs_i)
         sig_arr = _coerce_sigma(sig_i, obs_i, f"dataset {ds}")
+        sigmas.append(sig_arr)
         digest_parts += [obs_i, sig_arr, tobs_i, tobs_user[-1]]
         obs_parts += [obs_i, tobs_user[-1]]
         datasets.append(
@@ -713,7 +714,7 @@ def _resolve_datasets(
         n_seen_per_output,
         obs_species_indices,
         n_observed,
-        _data_mean_square(loss, obs_seen),
+        _data_mean_square(loss, obs_seen, sigmas),
         obs_parts,
     )
 

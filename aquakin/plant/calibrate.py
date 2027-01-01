@@ -895,8 +895,8 @@ def _plant_datasets(per_dataset, C0_list, n_observed: int, loss):
         What the loss / residual closures bake in.
     obs_parts : list
         The observations and their times, for the criteria.
-    obs_seen : list
-        Each dataset's observations, for the data mean square.
+    data_mean_square : float or None
+        What bounds the scale of the optimizer's objective.
     n_seen_per_output : np.ndarray
         Each output's observed (non-NaN) entries.
     """
@@ -904,7 +904,7 @@ def _plant_datasets(per_dataset, C0_list, n_observed: int, loss):
     datasets = []
     digest_parts: list = []
     obs_parts: list = []
-    obs_seen = []
+    obs_seen, sigmas = [], []
     n_seen_per_output = np.zeros(n_observed, dtype=int)
     for ds in range(len(obs_list)):
         tobs_i, obs_i = _check_dataset(
@@ -921,6 +921,7 @@ def _plant_datasets(per_dataset, C0_list, n_observed: int, loss):
             span_i = default_t_span(tobs_i)
         tspan_i = (float(span_i[0]), float(span_i[1]))
         sig_i = _coerce_sigma(sigma_list[ds], obs_i, f"dataset {ds}")
+        sigmas.append(sig_i)
         digest_parts += [obs_i, sig_i, tobs_i]
         obs_parts += [obs_i, tobs_i]
         datasets.append(
@@ -932,7 +933,8 @@ def _plant_datasets(per_dataset, C0_list, n_observed: int, loss):
                 _build_residual(loss, obs_i, sig_i),
             )
         )
-    return datasets, digest_parts, obs_parts, obs_seen, n_seen_per_output
+    mean_square = _data_mean_square(loss, obs_seen, sigmas)
+    return datasets, digest_parts, obs_parts, mean_square, n_seen_per_output
 
 
 def _resolve_plant_problem(
@@ -1005,7 +1007,7 @@ def _resolve_plant_problem(
     # Each dataset's ``C0``: its own ``y0`` in a multi-batch fit, the base state
     # in a free-IC fit, otherwise a placeholder the forward model does not read.
     C0_list = y0_list if multi else [y0_base if m_ic else jnp.zeros(1)]
-    datasets, digest_parts, obs_parts, obs_seen, n_seen_per_output = _plant_datasets(
+    datasets, digest_parts, obs_parts, data_mean_square, n_seen_per_output = _plant_datasets(
         (obs_list, tobs_list, span_list, sigma_list), C0_list, n_observed, loss
     )
 
@@ -1055,7 +1057,7 @@ def _resolve_plant_problem(
         rate_bounds=_resolve_rate_bounds(
             ns, free_params, resolved_transforms, bounds, use_model_bounds
         ),
-        data_mean_square=_data_mean_square(loss, obs_seen),
+        data_mean_square=data_mean_square,
         **_observation_record(loss, n_seen_per_output, obs_parts),
     )
     return problem, resolved_observables, use_c0_as_y0

@@ -13,6 +13,7 @@ from scipy.optimize import least_squares, minimize
 from aquakin.integrate._solver import StepBudgetError
 from aquakin.integrate._transforms import stack_scalars, to_unconstrained
 from aquakin.integrate.calibration.loss import _objective_scale
+from aquakin.integrate.calibration.search_scale import searched
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:
@@ -22,12 +23,13 @@ if TYPE_CHECKING:
 
 # Uniform optimiser output so the multistart loop and downstream code are
 # agnostic to which backend (L-BFGS-B or Gauss-Newton least-squares) ran.
-_OptOut = namedtuple("_OptOut", "x fun success message nit")
+# ``start_fun`` is the objective a run started from.
+_OptOut = namedtuple("_OptOut", "x fun success message nit start_fun")
 
 
 def _scale_objective(bundle: _ObjectiveBundle, x_start) -> None:
     """Set the factor the optimiser's objective is divided by from its value
-    at ``x_start`` (see :func:`_objective_scale`; only ``loss="mse"`` is
+    at ``x_start`` (see :func:`_objective_scale`; ``"mse"`` and ``"wmse"`` are
     scaled, which a bundle marks with a ``data_mean_square``).
 
     Each start of a multistart is scaled by its own starting loss, so a start
@@ -215,49 +217,93 @@ def _resolve_starts(problem: _CalibrationProblem, starts) -> list:
     return out
 
 
-def _lbfgsb_from(cfg: _FitConfig, bundle: _ObjectiveBundle, bounds, tick, x_start) -> _OptOut:
-    """One L-BFGS-B run from ``x_start``; ``tick`` is called per evaluation."""
+def minimize_lbfgsb(loss_and_gradient, coords, x_start, **options) -> _OptOut:
+    """One L-BFGS-B run from ``x_start``, searched in ``coords``.
 
-    def _np_loss_and_grad(x_np):
-        tick()
-        x = jnp.asarray(x_np)
-        val, grad = bundle.value_and_grad(x)
-        return float(val), np.asarray(grad)
+    Parameters
+    ----------
+    loss_and_gradient : callable
+        ``loss_and_gradient(x) -> (float, np.ndarray)`` in unscaled coordinates.
+    coords : _Coordinates
+        The scale and the bounds.
+    x_start : np.ndarray
+        The start, unscaled, shape ``(n_theta,)``.
+    **options
+        SciPy's options, its defaults where left out.
+    """
+
+    values = []
+
+    def _scaled(z):
+        value, gradient = loss_and_gradient(coords.theta(z))
+        values.append(value)
+        return value, gradient * coords.scale
 
     r = minimize(
-        _np_loss_and_grad,
-        np.asarray(x_start),
+        _scaled,
+        coords.scaled(x_start),
         jac=True,
         method="L-BFGS-B",
-        bounds=bounds,
-        options={"maxiter": cfg.max_iter, "gtol": cfg.tol},
+        bounds=coords.bound_pairs(),
+        options=options,
     )
-    return _OptOut(np.asarray(r.x), float(r.fun), bool(r.success), str(r.message), int(r.nit))
+    return _OptOut(
+        coords.theta(r.x), float(r.fun), bool(r.success), str(r.message), int(r.nit), values[0]
+    )
 
 
-def _lsq_from(cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x0):
-    """One trust-region least-squares run from ``x0``; ``tick`` is called per
-    residual evaluation.
+# L-BFGS-B's first trial is one unit long in its coordinates. Divided by its whole size,
+# an untransformed parameter would be tried at zero, where a period or a yield cannot be
+# solved, so its unit is this part of its size.
+_FIRST_STEP = 0.5
+
+
+def _lbfgsb_from(cfg: _FitConfig, bundle: _ObjectiveBundle, coords, tick, x_start) -> _OptOut:
+    """One L-BFGS-B run from ``x_start`` in ``coords``, an untransformed parameter's first
+    step being at most ``_FIRST_STEP`` of its scale; ``tick`` is called per evaluation."""
+    if bundle.untransformed is not None:
+        unit = np.where(bundle.untransformed, _FIRST_STEP, 1.0)
+        coords = coords._replace(scale=unit * coords.scale)
+
+    def _loss_and_grad(x_np):
+        tick()
+        val, grad = bundle.value_and_grad(jnp.asarray(x_np))
+        return float(val), np.asarray(grad)
+
+    return minimize_lbfgsb(_loss_and_grad, coords, x_start, maxiter=cfg.max_iter, gtol=cfg.tol)
+
+
+def _lsq_from(cfg: _FitConfig, bundle: _ObjectiveBundle, coords, tick, x0):
+    """One trust-region least-squares run from ``x0`` in ``coords``; ``tick`` is
+    called per residual evaluation.
 
     Returns
     -------
     tuple
-        scipy's result and the iteration count.
+        The solution, scipy's result (whose ``x`` is in the scaled coordinates),
+        the iteration count and the cost at ``x0``.
     """
 
     res_j, jac_j = bundle.res_j, bundle.jac_j
     assert res_j is not None and jac_j is not None, "built for the gauss_newton optimizer"
 
-    def _residual(x):
+    costs = []
+
+    def _residual(z):
         tick()
-        return np.asarray(res_j(jnp.asarray(x)), dtype=float)
+        residual = np.asarray(res_j(jnp.asarray(coords.theta(z))), dtype=float)
+        costs.append(0.5 * float(residual @ residual))
+        return residual
+
+    def _jacobian(z):
+        return np.asarray(jac_j(jnp.asarray(coords.theta(z))), dtype=float) * coords.scale
 
     r = least_squares(
         _residual,
-        np.asarray(x0),
-        jac=lambda x: np.asarray(jac_j(jnp.asarray(x)), dtype=float),  # pyright: ignore[reportArgumentType] -- the stubs list only the string choices; least_squares documents a callable jac too
+        coords.scaled(x0),
+        jac=_jacobian,  # pyright: ignore[reportArgumentType] -- the stubs list only the string choices; least_squares documents a callable jac too
         method="trf",
-        bounds=ls_bounds,
+        bounds=(coords.scaled(coords.lb), coords.scaled(coords.ub)),
         max_nfev=cfg.max_iter,
         xtol=cfg.tol,
         ftol=cfg.tol,
@@ -265,13 +311,12 @@ def _lsq_from(cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x0):
     # ``n_iter`` reports optimiser ITERATIONS, consistent with L-BFGS-B's
     # ``nit``. scipy.least_squares exposes no iteration count, so use the
     # Jacobian-evaluation count ``njev`` (~one per trust-region iteration).
-    return r, int(r.njev) if r.njev is not None else int(r.nfev)
+    n_iter = int(r.njev) if r.njev is not None else int(r.nfev)
+    return coords.theta(r.x), r, n_iter, costs[0]
 
 
-def _concentrated_from(
-    cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x_start
-) -> _OptOut:
-    """The concentrated-likelihood fit from ``x_start``.
+def _concentrated_from(cfg: _FitConfig, bundle: _ObjectiveBundle, coords, tick, x_start) -> _OptOut:
+    """The concentrated-likelihood fit from ``x_start``, searched in ``coords``.
 
     Alternates a least-squares solve at a fixed noise level with re-estimating
     it from the residuals. At the fixed point the weighted-least-squares
@@ -282,12 +327,12 @@ def _concentrated_from(
     assert sigma_hat_of is not None and set_sigma_hat is not None, "built for sigma='estimate'"
     x = np.asarray(x_start, dtype=float)
     sig = np.asarray(sigma_hat_of(x))
+    start_fun = float(bundle.value_and_grad(jnp.asarray(x))[0])
     n_iter_total, converged = 0, False
     for _ in range(_IRLS_MAX_ITER):
         set_sigma_hat(sig)
-        r, n_it = _lsq_from(cfg, bundle, ls_bounds, tick, x)
+        x, r, n_it, _cost = _lsq_from(cfg, bundle, coords, tick, x)
         n_iter_total += n_it
-        x = np.asarray(r.x)
         sig_new = np.asarray(sigma_hat_of(x))
         converged = bool(np.max(np.abs(sig_new / sig - 1.0)) <= max(cfg.tol, 1e-12))
         sig = sig_new
@@ -296,23 +341,94 @@ def _concentrated_from(
     set_sigma_hat(sig)
     message = str(r.message) if converged else "noise re-estimation did not converge"
     fun = float(bundle.value_and_grad(jnp.asarray(x))[0])
-    return _OptOut(x, fun, bool(r.success) and converged, message, n_iter_total)
+    return _OptOut(x, fun, bool(r.success) and converged, message, n_iter_total, start_fun)
+
+
+def attempted(run):
+    """``(run(), None)``, or ``(None, error)`` where its forward solve fails
+    (:func:`_is_solve_failure`); any other error propagates."""
+    try:
+        return run(), None
+    except Exception as exc:
+        if not _is_solve_failure(exc):
+            raise
+        return None, exc
+
+
+def unless_unsolved(evaluate):
+    """``evaluate(x) -> (loss, gradient)``, with an infinite loss where the solve fails:
+    what places a run tries values it can do without, and the optimizer itself meets,
+    and reports, a failure at the start."""
+
+    def guarded(x):
+        found, _error = attempted(lambda: evaluate(x))
+        return (np.inf, np.full(np.shape(x), np.nan)) if found is None else found
+
+    return guarded
+
+
+def _objective_at(cfg: _FitConfig, bundle: _ObjectiveBundle, tick):
+    """``evaluate(x) -> (loss, gradient)`` of what the optimizer minimizes. For least
+    squares the gradient is that of the residual, which is finite where a stiff
+    reverse-mode one is not."""
+
+    def evaluate(x):
+        tick()
+        theta = jnp.asarray(x)
+        value, gradient = bundle.value_and_grad(theta)
+        if cfg.optimizer == "gauss_newton":
+            assert bundle.res_j is not None and bundle.jac_j is not None
+            if bundle.sigma_hat_of is not None and bundle.set_sigma_hat is not None:
+                bundle.set_sigma_hat(np.asarray(bundle.sigma_hat_of(theta)))
+            gradient = np.asarray(bundle.jac_j(theta)).T @ np.asarray(bundle.res_j(theta))
+        return float(value), np.asarray(gradient, dtype=float)
+
+    return unless_unsolved(evaluate)
+
+
+def _run_in(cfg: _FitConfig, bundle: _ObjectiveBundle, coords, tick, x_start) -> _OptOut:
+    """One optimizer run from ``x_start``, searched in ``coords``, by ``cfg.optimizer``
+    and, for least squares, by whether the noise level is estimated."""
+    if cfg.optimizer == "lbfgsb":
+        return _lbfgsb_from(cfg, bundle, coords, tick, x_start)
+    if bundle.sigma_hat_of is not None:
+        return _concentrated_from(cfg, bundle, coords, tick, x_start)
+    x, r, n_iter, start_cost = _lsq_from(cfg, bundle, coords, tick, x_start)
+    return _OptOut(x, float(r.cost), bool(r.success), str(r.message), n_iter, start_cost)
 
 
 def _optimize_from(cfg: _FitConfig, bundle: _ObjectiveBundle, opt_bounds, tick, x_start):
-    """One optimizer run from ``x_start``, by ``cfg.optimizer`` and, for least
-    squares, by whether the noise level is estimated."""
-    bounds, _lb, _ub, ls_bounds, _has = opt_bounds
-    if cfg.optimizer == "lbfgsb":
-        return _lbfgsb_from(cfg, bundle, bounds, tick, x_start)
-    if bundle.sigma_hat_of is None:
-        r, n_iter_ls = _lsq_from(cfg, bundle, ls_bounds, tick, x_start)
-        return _OptOut(np.asarray(r.x), float(r.cost), bool(r.success), str(r.message), n_iter_ls)
-    return _concentrated_from(cfg, bundle, ls_bounds, tick, x_start)
+    """The optimizer from ``x_start``, each untransformed parameter divided by its size.
+
+    Returns
+    -------
+    tuple
+        The :class:`_OptOut` and the scale of the start
+        (:func:`~aquakin.integrate.calibration.search_scale.searched`)."""
+    _pairs, lb, ub, _ls, _has = opt_bounds
+    return searched(
+        lambda coords, x: _run_in(cfg, bundle, coords, tick, x),
+        _objective_at(cfg, bundle, tick),
+        bundle.untransformed,
+        x_start,
+        (lb, ub),
+        attempted,
+        judge=cfg.compiled_cache is None,
+    )
 
 
-def _jittered_starts(cfg: _FitConfig, theta0, opt_bounds):
-    """The restarts ``1 .. n_starts - 1`` around ``theta0``, as ``(index, theta)``.
+def _own_size(bundle: _ObjectiveBundle, theta0) -> np.ndarray:
+    """The scale of ``theta0`` where its solve fails, so that nothing can be read from
+    the loss there: each untransformed parameter's magnitude, or 1 at zero."""
+    size = np.abs(np.asarray(theta0, dtype=float))
+    raw = np.zeros(size.shape, dtype=bool) if bundle.untransformed is None else bundle.untransformed
+    return np.where(raw & (size > 0.0), size, 1.0)
+
+
+def _jittered_starts(cfg: _FitConfig, theta0, opt_bounds, scale):
+    """The restarts ``1 .. n_starts - 1`` around ``theta0``, as ``(index, theta)``,
+    perturbed in coordinates divided by ``scale``: a parameter with no transform is
+    moved in proportion to its size, whatever its unit.
 
     Default: a single Gaussian stream of scale ``jitter`` seeded once.
     ``jitter_schedule`` (a tuple of scales): start s uses scale
@@ -330,7 +446,7 @@ def _jittered_starts(cfg: _FitConfig, theta0, opt_bounds):
         else:
             assert seq_rng is not None, "made above when there is no jitter schedule"
             noise = seq_rng.normal(0.0, cfg.jitter, size=theta0_np.shape)
-        perturbed = theta0_np + noise
+        perturbed = theta0_np + noise * scale
         if bounds is not None:
             perturbed = np.clip(perturbed, lb, ub)
         yield s, perturbed
@@ -384,6 +500,8 @@ def _run_multistart(
     n_planned = len(starts) if starts is not None else cfg.n_starts
     evaluations = [0]
     current = [0]
+    # The scale of start 0, which its restarts are perturbed in.
+    first_scale = [_own_size(bundle, theta0)]
 
     def _tick():
         evaluations[0] += 1
@@ -399,14 +517,14 @@ def _run_multistart(
 
     def _try_from(s, x_start):
         current[0] = s
-        try:
-            _scale_objective(bundle, x_start)
-            out = _optimize_from(cfg, bundle, opt_bounds, _tick, x_start)
-        except Exception as exc:
-            if not _is_solve_failure(exc):
-                raise
+        _scale_objective(bundle, x_start)
+        found, exc = attempted(lambda: _optimize_from(cfg, bundle, opt_bounds, _tick, x_start))
+        if found is None:
             failures.append((s, exc))
             return None
+        out, scale = found
+        if s == 0:
+            first_scale[0] = scale
         # Starts may run at different scales: compare them on the loss itself.
         return out._replace(fun=out.fun * bundle.loss_scale)
 
@@ -431,7 +549,7 @@ def _run_multistart(
         result = _try_from(0, theta0)
         n_run = cfg.n_starts
     if starts is None and cfg.n_starts > 1:
-        for s, perturbed in _jittered_starts(cfg, theta0, opt_bounds):
+        for s, perturbed in _jittered_starts(cfg, theta0, opt_bounds, first_scale[0]):
             cand = _try_from(s, perturbed)
             if cand is None:
                 continue

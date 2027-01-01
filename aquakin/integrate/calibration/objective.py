@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.integrate._common import check_finite_gradient
 from aquakin.integrate._config import (
@@ -224,7 +225,7 @@ class _ObjectiveBundle:
     set_sigma_hat: Callable | None = None
     # One-element holder of the scale, shared with the callables above.
     scale_box: list = field(default_factory=lambda: [1.0])
-    # The problem's data mean square for loss="mse" (None: never scaled), from
+    # The problem's data mean square for "mse" and "wmse" (None: never scaled), from
     # which each start's scale is set (see :func:`_scale_objective`).
     data_mean_square: float | None = None
     # The compiled program of the *unscaled* objective,
@@ -232,6 +233,9 @@ class _ObjectiveBundle:
     # which the finite-difference Laplace Hessian reuses rather than compiling
     # a second gradient of the same loss.
     objective_value_and_grad: Callable | None = None
+    # Which coordinates are a parameter's own value, and so carry its unit; ``None``:
+    # none does. The optimizer divides these by their size (``calibration/search_scale.py``).
+    untransformed: np.ndarray | None = None
 
     @property
     def loss_scale(self) -> float:
@@ -372,6 +376,10 @@ def _build_objective(
         scale_box,
         data_mean_square=problem.data_mean_square,
         objective_value_and_grad=_obj_vg_jit,
+        untransformed=np.array(
+            [t == "none" for t in problem.transforms]
+            + [False] * (problem.m_ic_theta * problem.n_datasets)
+        ),
     )
 
 

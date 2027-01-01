@@ -260,6 +260,9 @@ aquakin/
 │   │   │   │                        #   _CalibrationProblem and its resolver helpers
 │   │   │   ├── objective.py         #   _FitConfig, jit-cached objective / residual / Jacobian
 │   │   │   ├── multistart.py        #   starts, optimizer bounds, the multistart loop
+│   │   │   ├── search_scale.py      #   each untransformed parameter divided by its size
+│   │   │   │                        #   for the optimizer; whether a search that gained
+│   │   │   │                        #   nothing is at a minimum
 │   │   │   ├── laplace.py           #   Laplace posterior, at-bound checks
 │   │   │   ├── noise.py             #   small-sample correction of an estimated noise:
 │   │   │   │                        #   degrees of freedom per output and parameter

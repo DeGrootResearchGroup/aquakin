@@ -216,9 +216,10 @@ def _build_masked_residual(loss_type, observations, sigma, missing):
 _SCALE_FLOOR = 1e-16
 
 
-def _data_mean_square(loss_type: str, observations) -> float | None:
-    """The mean square of the observed entries over every dataset, for the
-    ``"mse"`` loss (``None`` for another loss); see :func:`_objective_scale`.
+def _data_mean_square(loss_type: str, observations, sigmas=None) -> float | None:
+    """The mean square of the observed entries over every dataset, in the loss's
+    units: of the data for ``"mse"``, of the data over their ``sigma`` for
+    ``"wmse"``, and ``None`` for another loss; see :func:`_objective_scale`.
 
     Parameters
     ----------
@@ -226,14 +227,22 @@ def _data_mean_square(loss_type: str, observations) -> float | None:
         The loss.
     observations : list of array-like
         The observations of each dataset (``NaN`` marks a missing entry).
+    sigmas : list of array-like, optional
+        The noise level of each dataset, broadcastable to its observations. Read
+        for ``"wmse"``, which has no scale without it.
 
     Returns
     -------
     float or None
     """
-    if loss_type != "mse":
+    arrays = [np.asarray(o, dtype=float) for o in observations]
+    if loss_type == "wmse" and sigmas is not None:
+        pairs = zip(arrays, sigmas, strict=True)
+        # A missing entry may have been given any sigma, so it is not divided by it.
+        arrays = [o / np.where(np.isnan(o), 1.0, np.asarray(sig)) for o, sig in pairs]
+    elif loss_type != "mse":
         return None
-    values = np.concatenate([np.asarray(o, dtype=float).reshape(-1) for o in observations])
+    values = np.concatenate([o.reshape(-1) for o in arrays])
     values = values[~np.isnan(values)]
     return float(np.mean(values**2)) if values.size else 0.0
 
@@ -247,7 +256,8 @@ def _objective_scale(data_mean_square: float | None, start_loss: float) -> float
     absolute gradient test too. The ``"mse"`` loss carries the square of the
     data's unit, so on data of order 1e-6 (concentrations in mol/L) the loss and
     its gradient are below those thresholds at any start, and the optimizer
-    returns the start unchanged while reporting convergence. Dividing the
+    returns the start unchanged while reporting convergence. So are those of
+    ``"wmse"`` with a ``sigma`` far larger than the data. Dividing the
     objective by its value at the start makes the tests relative to the
     starting misfit, whatever the unit. A loss of 1 or more is already in
     SciPy's relative regime and is left unscaled, and the scale is never below
@@ -256,8 +266,8 @@ def _objective_scale(data_mean_square: float | None, start_loss: float) -> float
 
     A constant factor does not move the minimum. It is applied only to what the
     optimizer sees: the reported loss and the Laplace posterior use the
-    unscaled objective. ``"wmse"`` and ``"nll"`` are in units of ``sigma``
-    (and the concentrated likelihood in log units), so they are not scaled.
+    unscaled objective. ``"nll"`` is not scaled: ``sigma`` is the data's noise
+    there, against which a prior is weighed, not only a weight.
 
     Parameters
     ----------

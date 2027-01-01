@@ -43,7 +43,9 @@ class OptimizerConfig:
         combined with ``n_starts > 1``.
     jitter : float
         Std dev of the Gaussian restart perturbation in unconstrained space
-        (ignored when ``jitter_schedule`` is given).
+        (ignored when ``jitter_schedule`` is given). For a parameter without a
+        transform it is a part of the parameter's size: 0.5 moves a start of
+        ``k`` by about ``0.5 * k``, whatever its unit.
     jitter_schedule : tuple of float, optional
         Explicit per-restart jitter scales; overrides ``jitter`` and fixes the
         restart sequence for reproducibility.
@@ -52,9 +54,11 @@ class OptimizerConfig:
     max_iter : int
         Maximum optimiser iterations per start.
     tol : float
-        Optimiser convergence tolerance. With ``loss="mse"`` it is relative to
-        the loss at the start when that is below 1, so it does not depend on
-        the unit of the observations.
+        Optimiser convergence tolerance. With ``loss="mse"`` or ``"wmse"`` it is
+        relative to the loss at the start when that is below 1, so it does not
+        depend on the unit of the observations. A parameter without a transform
+        is searched divided by its size, so it does not depend on the unit of a
+        parameter either.
     bounds : dict[str, tuple[float | None, float | None]], optional
         Absolute bounds on free rate parameters in physical units, as
         ``{name: (lo, hi)}`` (``None`` on a side leaves it open). An entry
