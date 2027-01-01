@@ -123,8 +123,8 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   farther than `max_correction * dsigma` from its predictor; near a fold it lands on the other branch, hiding the fold.
 - **Every route's answer goes through `keep_traces`** (#2279), judged against its start or last accepted point, not a prediction.
 - **A result's `check` uses none of its search's tests, floors or verdicts** (`integrate/steady_check.py`): it decides again
-  from the rates and the Jacobian. A growth counts only if every state close by shows it (a Takács flux switches at the root), and
-  what washes out is measured against what the start held. One event, one message: a failed check gives no `WashedOutWarning`.
+  from the rates and the Jacobian. A growth counts only if no state close by is without it (Takács fluxes switch at the root, each on its own), and
+  a state moves for 1000 days at most. One event, one message: a failed check gives no `WashedOutWarning`.
 - **The search needs `relative_newton_step <= ROOT_STEP_MAX` besides the residual**, which alone accepts an unbounded
   state or a continuum of roots; `release_held_states` first frees a held state (zero row and zero rate).
 - **It also needs a stable root** (`root_growth_rate <= tol`), taken on `J` before `release_held_states`: PTC can land

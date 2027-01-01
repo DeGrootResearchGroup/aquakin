@@ -85,7 +85,7 @@ def test_a_washed_out_chemostat_fails_in_any_unit(unit, left):
     assert (at[1] > 0.0) and (at[1] == state[1] or left <= 0.0)
     report = _check(rhs, at, start)
     assert _found(report) == {"stays put": "failed", "at rest": "ok"}
-    assert "grows by 1.3e+02 % per day, most in y1" in report.reasons()
+    assert "grows by 132 % per day, most in y1" in report.reasons()
 
 
 def test_the_healthy_chemostat_passes():
@@ -109,7 +109,7 @@ def test_the_distance_from_rest_is_a_part_of_the_state_on_any_clock(left, status
         report = _check(lambda y, k=0.1 / per_day: -k * (y - 5.0), [y], [50.0], per_day=per_day)
         assert _found(report) == {"stays put": "ok", "at rest": status}
     if status == "failed":
-        assert report.reasons() == "y0 is still 2 % of its size away from rest"
+        assert report.reasons() == "y0 would still move by 1.98 % of its size"  # 0.1 / 0.101 of 2 %: 1000 days ahead
 
 
 @pytest.mark.parametrize("state, status", [(0.4, "ok"), (0.6, "failed")])
@@ -142,7 +142,7 @@ def test_a_growth_counts_only_if_the_states_close_by_show_it(below, status):
 
     report = _check(rhs, [1.0], [2.0])
     assert report.findings[0].status == status
-    said = {"could not tell": "on one side of it only", "failed": "grows by 2e+02 % per day, most in y0"}
+    said = {"could not tell": "on one side of it only", "failed": "grows by 200 % per day, most in y0"}
     assert said[status] in report.findings[0].detail
 
 
@@ -155,13 +155,34 @@ def test_a_spiral_that_grows_fails():
 
 def test_a_conserved_amount_at_rest_passes_and_one_that_piles_up_fails():
     """Two states that exchange, whose sum nothing changes: the Jacobian is singular. Fed
-    at a constant rate, the sum has no rest ahead of it."""
+    0.1 per day, each gains 50 in the 1000 days looked ahead, 25 times its 2."""
     def exchange(y, fed=0.0):
         return jnp.array([y[1] - y[0], y[0] - y[1] + fed])
 
     assert _check(exchange, [2.0, 2.0], [1.0, 3.0]).status == "ok"
     report = _check(lambda y: exchange(y, 0.1), [2.0, 2.0], [1.0, 3.0])
-    assert "changes by 5 % per day, and no rest is ahead of the state" in report.reasons()
+    assert report.reasons() == "y1 would still move by 25 times its size"
+
+
+@pytest.mark.parametrize("rate, status", [(1e-6, "ok"), (1e-4, "failed")])
+def test_a_rest_too_far_ahead_to_reach_does_not_count(rate, status):
+    """A state that makes for 10 times itself, at ``rate`` of the way per day. In the
+    1000 days looked ahead it moves by 0.9 % of itself at the slower, and by 86 % at the faster."""
+    assert _found(_check(lambda y: -rate * (y - 10.0), [1.0], [1.0]))["at rest"] == status
+
+
+@pytest.mark.parametrize("switches", [1, 6, 12])
+def test_switches_that_do_not_depend_on_each_other_are_settled_one_by_one(switches):
+    """Each rate switches on its own, and about one state close by in ``2**switches`` is on
+    the right side of all of them. A growth on both sides of its switch still fails, alone."""
+    below = np.full(switches, -1.0)
+    rhs = lambda b: lambda y: jnp.where(y >= 1.0, 700.0, b) * (y - 1.0)
+    state, start = np.ones(switches), np.full(switches, 2.0)
+    assert _check(rhs(below), state, start).findings[0].status == "could not tell"
+    grows = np.append(below[1:], 0.05)
+    found = _check(rhs(grows), state, start).findings[0]
+    assert found.status == "failed"
+    assert f"grows by 5 % per day, most in y{switches - 1}" in found.detail
 
 
 def test_a_held_state_is_at_rest():

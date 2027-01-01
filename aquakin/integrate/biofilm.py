@@ -1082,7 +1082,7 @@ class BiofilmReactor(
         check : bool
             Check the profile found, apart from the search
             (:mod:`aquakin.integrate.steady_check`): that a small disturbance of it dies
-            out, and that it is within 1 % of rest. What was found is in the result's
+            out, and that it would not still move by more than 1 %. What was found is in the result's
             ``check``; a profile that fails is not ``converged``. Nothing is checked under
             a ``jit``, ``grad`` or ``vmap`` trace, nor with ``False``. Default ``True``.
 

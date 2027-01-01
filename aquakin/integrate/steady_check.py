@@ -5,13 +5,15 @@ Two questions are asked of the state, both about the dynamics at it:
 - **Would it stay there?** A small disturbance must not grow. Every state the start held
   counts, however little of it is left: an organism that washed out to almost nothing and
   would grow back is the usual way for a steady state to be wrong.
-- **Is it at rest?** The distance to the rest the rates point to, as a part of each state.
-  A small rate alone does not say so, since it depends on the clock and on how slow the
-  state is.
+- **Is it at rest?** How far it would still move, as a part of each state. A small rate
+  alone does not say so, since it depends on the clock and on how slow the state is. What is
+  slower than the smallest growth that counts moves for the time of that growth and no
+  longer: the contents of a tank whose inflow fades as it fills point at the inflow's, which
+  they would take thousands of years to reach.
 
 A Jacobian can show a growth the dynamics do not have: where a rate switches at the state
 (the flux between two settler layers), it takes one side of the switch. So where it shows
-one, it is looked for at states close by as well, and counts only if they all show it.
+one, it is looked for at states close by as well, and counts only if none is without it.
 
 The model's equations are those the search used, so an error in them passes unseen.
 """
@@ -28,11 +30,11 @@ from aquakin.core.tracing import is_traced
 from aquakin.integrate._solver import native_units_per_day
 from aquakin.integrate.checks import CheckFinding, CheckReport, warn_failed
 
-#: The growth of a disturbance, and the rate of a state with no rest ahead of it, above
-#: which a steady state fails, per day.
+#: The growth of a disturbance above which a steady state fails, per day. Its inverse,
+#: 1000 days, is how long a state that is slower still is taken to move.
 GROWTH_PER_DAY = 1e-3
 
-#: The distance from rest above which a steady state fails, as a part of a state.
+#: How far a state may still move before the steady state fails, as a part of it.
 REST_DISTANCE = 1e-2
 
 # A state is never judged against less than this part of what the start held of it, nor
@@ -42,13 +44,13 @@ _OF_THE_START = 1e-3
 _OF_THE_LARGEST = 1e-6
 _GONE = 0.1
 
-# How many states close by are looked at for a growth, and how close, as a part of each
-# value. About half of them are on the right side of a switch, where there is one.
-_NEIGHBOURS = 20
+# How many states close by are tried in a row without getting rid of a growth, and how close,
+# as a part of each value. About half of them are on the right side of a switch.
+_TRIES = 20
 _NEARBY = 1e-4
 
-# Singular values below this part of the largest are taken as zero.
-_SINGULAR = 1e-13
+# The states that take part in a mode are those above this part of its largest.
+_TAKES_PART = 1e-3
 
 
 @dataclass(frozen=True)
@@ -136,85 +138,96 @@ def _stays_put(case: SteadyCase, size: np.ndarray) -> CheckFinding:
         J = np.asarray(jacobian, dtype=float) * case.per_day * size / size[:, None]
         return J[np.ix_(present, present)]
 
-    least = own(case.jacobian)
-    growth = _growth(least)
-    if growth <= GROWTH_PER_DAY:
-        return CheckFinding(name, "ok", "a small disturbance dies out")
-    at = lifted(case.state, case.start, size, case.clamped)
-    draws = np.random.default_rng(0).uniform(-_NEARBY, _NEARBY, (_NEIGHBOURS, at.size))
-    for draw in draws:
-        J = own(case.dynamics(at * (1.0 + draw))[1])
-        near = _growth(J)
-        if near <= GROWTH_PER_DAY:
-            detail = "a rate switches at the state, and a disturbance grows on one side of it only"
-            return CheckFinding(name, "could not tell", detail)
-        if near < growth:
-            least, growth = J, near
-    if not np.isfinite(growth):
+    at = own(case.jacobian)
+    if _excess(at) == 0.0:
+        return CheckFinding(name, "ok", _NO_GROWTH)
+    if _excess(close := _quietest_nearby(case, size, present, own)) == 0.0:
+        detail = "a rate switches at the state, and a disturbance grows on one side of it only"
+        return CheckFinding(name, "could not tell", detail)
+    at = close if np.all(np.isfinite(close)) else at
+    if not np.all(np.isfinite(at)):
         return CheckFinding(name, "could not tell", "the rates' derivatives are not finite")
-    values, right = np.linalg.eig(least)
-    shape = np.abs(np.real(right[:, int(np.argmax(np.real(values)))]))
+    growth, shape = _fastest(at)
     most = [case.name(int(present[i])) for i in np.argsort(-shape)[:3] if shape[i] > 0.0]
-    detail = f"a small disturbance grows by {_per_day(growth)}, most in {', '.join(most)}"
+    detail = f"a small disturbance grows by {_number(100.0 * growth)} % per day, most in {', '.join(most)}"
     return CheckFinding(name, "failed", detail)
 
 
-def _growth(J: np.ndarray) -> float:
-    """The largest real part of an eigenvalue of ``J``; ``inf`` where it is not finite."""
-    return float(np.max(np.real(np.linalg.eigvals(J)))) if np.all(np.isfinite(J)) else np.inf
+_NO_GROWTH = f"no small disturbance grows by more than {100.0 * GROWTH_PER_DAY:g} % per day"
+
+
+def _excess(J: np.ndarray) -> float:
+    """The growths of ``J`` above the limit, added up; ``inf`` where it is not finite."""
+    if not np.all(np.isfinite(J)):
+        return np.inf
+    growths = np.real(np.linalg.eigvals(J))
+    return float(np.sum(growths[growths > GROWTH_PER_DAY]))
+
+
+def _fastest(J: np.ndarray) -> tuple[float, np.ndarray]:
+    """The largest growth of ``J``, and how much of each state is in its mode."""
+    values, right = np.linalg.eig(J)
+    k = int(np.argmax(np.real(values)))
+    return float(np.real(values[k])), np.abs(right[:, k])
+
+
+def _quietest_nearby(case: SteadyCase, size: np.ndarray, present: np.ndarray, own) -> np.ndarray:
+    """``own`` of the Jacobian at the state close by with the least growth found.
+
+    Several rates can switch at one state, each on its own (parallel settlers), so a state
+    drawn at random is rarely on the right side of all of them. They are settled one after
+    the other: only what takes part in the fastest mode left is drawn again, and a draw is
+    kept if it grows less. A growth that is there on both sides outlasts every draw.
+    """
+    at = lifted(case.state, case.start, size, case.clamped)
+    draws = np.random.default_rng(0)
+    moved = draws.uniform(-_NEARBY, _NEARBY, at.size)
+    best = own(case.dynamics(at * (1.0 + moved))[1])
+    excess, missed = _excess(best), 0
+    while excess > 0.0 and missed < _TRIES:
+        again = np.ones(at.size, dtype=bool)
+        if np.isfinite(excess):
+            shape = _fastest(best)[1]
+            again[present] = shape > _TAKES_PART * np.max(shape)
+        trial = np.where(again, draws.uniform(-_NEARBY, _NEARBY, at.size), moved)
+        J = own(case.dynamics(at * (1.0 + trial))[1])
+        found = _excess(J)
+        if found < 0.99 * excess:  # the nudge alone moves a growth by far less
+            moved, best, excess, missed = trial, J, found, 0
+        else:
+            missed += 1
+    return best
 
 
 def _at_rest(case: SteadyCase, size: np.ndarray) -> CheckFinding:
-    """How far the rest is that the rates point to."""
+    """How far the state would still move."""
     name = "at rest"
     rate = case.rate * case.per_day / size
     J = case.jacobian * case.per_day * size / size[:, None]
     if not (np.all(np.isfinite(J)) and np.all(np.isfinite(rate))):
         return CheckFinding(name, "failed", "the rates at the state are not finite")
-    held = np.all(J == 0.0, axis=1) & (rate == 0.0)
-    J = np.where(held[:, None], np.eye(held.size), J)
-    step = _step_to_rest(J, rate)
-    if step is None:
-        i = int(np.argmax(np.abs(rate)))
-        detail = (
-            f"{case.name(i)} changes by {_per_day(abs(rate[i]))}, and no rest is ahead of the state"
-        )
-        return CheckFinding(name, "failed", detail)
+    # The Newton step to rest, but for what is slower than the limit on a growth, which moves
+    # at its rate for the inverse of that limit. What is conserved or held does not move.
+    try:
+        step = np.linalg.solve(GROWTH_PER_DAY * np.eye(rate.size) - J, rate)
+    except np.linalg.LinAlgError:  # a growth of exactly the limit
+        step = np.linalg.solve(2.0 * GROWTH_PER_DAY * np.eye(rate.size) - J, rate)
     # What is on its way to nothing is always its whole self away from it.
     leaving = np.abs(case.state + step * size) <= _GONE * np.abs(case.state)
     step = np.where(leaving, step * size / np.maximum(size, np.abs(case.start)), step)
     far = float(np.max(np.abs(step), initial=0.0))
     if far <= REST_DISTANCE:
-        return CheckFinding(name, "ok", f"within {far:.0e} of itself")
+        return CheckFinding(
+            name, "ok", f"no state would still move by more than {far:.0e} of itself"
+        )
     i = int(np.argmax(np.abs(step)))
-    return CheckFinding(
-        name, "failed", f"{case.name(i)} is still {_part(far)} of its size away from rest"
-    )
+    by = f"{_number(100.0 * far)} % of" if far < 10.0 else f"{_number(far)} times"
+    return CheckFinding(name, "failed", f"{case.name(i)} would still move by {by} its size")
 
 
-def _step_to_rest(J: np.ndarray, rate: np.ndarray) -> np.ndarray | None:
-    """The change of state that stops every rate, or ``None`` where there is none.
-
-    Where the Jacobian is singular (the contents of a tank with no flow are conserved)
-    the smallest such change, if the rates it leaves are small.
-    """
-    try:
-        step = np.linalg.solve(J, -rate)
-    except np.linalg.LinAlgError:
-        step = np.full(rate.shape, np.inf)
-    if np.all(np.abs(step) <= REST_DISTANCE):
-        return step
-    least = np.linalg.lstsq(J, -rate, rcond=_SINGULAR)[0]
-    left = np.max(np.abs(J @ least + rate), initial=0.0)
-    return least if left <= GROWTH_PER_DAY else None
-
-
-def _per_day(rate: float) -> str:
-    return f"{_part(rate)} per day"
-
-
-def _part(share: float) -> str:
-    return f"{100.0 * share:.2g} %" if share < 9.5 else f"{share:.2g} times"
+def _number(value: float) -> str:
+    """``value`` to three figures, without an exponent."""
+    return f"{float(f'{value:.3g}'):,.10g}"
 
 
 def check_reactor_state(

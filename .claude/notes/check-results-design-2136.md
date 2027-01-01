@@ -10,7 +10,7 @@
 - I tried simple checks on the unfixed code of ten faults that gave a wrong answer without a word.
   **The checks that could always run catch eight. The check on request catches one more. One gets past both.**
 - On 104 fits, 228 designs and 136 steady states that the library calls converged, they made **no false alarm** once two
-  faults of my own prototype were corrected. They did flag 6, and each flag was true. The two design checks that work from
+  faults of my own prototype were corrected (building and reviewing it found four more kinds, see "As built"). They did flag 6, and each flag was true. The two design checks that work from
   plain solves (the value, and what each sample adds) were only tried on the replays, so their false alarms are not known yet.
 - For a steady state the check costs 0.01 s. For a fit of 3 parameters to a plant it costs about as much as one more
   gradient, of which a fit takes many.
@@ -140,6 +140,15 @@ Each is useful alone. Numbers in brackets are the issue's steps.
   45 to 65 % show the true picture (every disturbance dies out, the slowest at 0.117 per day). So 20 such states
   are looked at, and if one of them is stable the finding is "could not tell". The census above had missed this: it held no
   plant with that flux. Comparing the rates on two sides of the state, the first version, was not enough.
+- **Switches are settled one by one.** The review found the same false alarm with six such settlers: each switches on its own, so
+  only about 1 in 30 states close by is on the right side of all six, and 20 draws can miss it. Now only what takes part
+  in the fastest growing mode is drawn again, and a draw is kept if it grows less. It fails after 20 draws in a row that do
+  not help, so a washout, which is there on both sides, still does.
+- **"1 % from rest" looks 1000 days ahead**, the time scale of the growth limit (0.1 % per day). The review found a full storage tank
+  failing at the default settings, in 16 of 18 set-ups: its inflow fades as it fills, so what it holds makes for
+  a composition 56 % away that it never reaches; in 10,000 days it moves by less than 1e-6. The step to rest is
+  therefore `(1 / 1000 d - J)^-1 F`: the Newton step for what is faster, and the rate times 1000 days for what is slower.
+  So at the default tolerance (1e-6 per day) this finding can only fail a state through a loose test, and "stays put" does the work.
 - **What is on its way to zero is measured against all the start held**, not a thousandth of it: nitrifiers that do wash
   out, down to 0.002 of 150 g/m³, were 1.3 % from rest otherwise. Anything else stays measured against itself.
 - **The search hands over its Jacobian**, so a repeat call stays as fast. `run_to_steady_state` has none and compiles one.
@@ -220,6 +229,9 @@ The prototype ran after every fit, design and steady state of a sample of the te
 | Designs | 228, from 19 | 0 | 2 |
 | Steady states | 136, from about 60 | 4, by the distance from rest: each was asked for with a loose test (`tol=1.0`, `tol=1e-6` per second, `criterion="norm"`) | 0 |
 
+- **This table was too kind.** Building the check and its review found four more kinds of false alarm among steady states: BSM1 with the `takacs`
+  flux, an organism that truly washes out, a full storage tank, and several settlers. The sample held none of them (see
+  "As built" above). The review tried about 280 steady states at the default tolerance, and found the last two.
 - **The first version of the prototype did give false alarms**, from two faults that the real code has to avoid. It stepped over the
   bounds (8 fits, and most of the designs started at the end of their window). It also measured a substance that is washing out
   against the little that is left of it (11 steady states), not against what the start held. I ran the cases again after

@@ -264,7 +264,7 @@ than 1e-6 of its size per day: the scaled residual, `max_i |dy_i/dt| / max(|y_i|
 `residual`, is then at most `tol`. A `max_time` or a `tol` you pass, and `residual`, are in the plant's time unit.
 
 **Both check what they return**, apart from the search: a small disturbance must die out, and the
-state must be within 1 % of rest. `print(root.check)` says what was found. A state that fails is not
+state must not still move by more than 1 % (in 1000 days). `print(root.check)` says more. A state that fails is not
 `converged`, with a `CheckWarning`: where a trace of nitrifiers would grow back, or BSM1 with `criterion="norm"`,
 which stops at day 36 with SNH 1.82 g N/m³, not 1.73. `check=False`, `jit`, `grad` and `vmap` go unchecked.
 

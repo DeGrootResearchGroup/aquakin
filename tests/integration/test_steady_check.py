@@ -18,7 +18,7 @@ import aquakin
 import aquakin.integrate.steady as steady
 import aquakin.plant.steady_check as plant_check
 from aquakin import CheckWarning
-from aquakin.plant import CSTRUnit, InfluentSeries, Plant
+from aquakin.plant import CSTRUnit, InfluentSeries, Plant, StorageTank, TakacsClarifier
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.bsm import build_bsm1
 from aquakin.plant.results import SteadyStateResult
@@ -68,7 +68,7 @@ def test_a_washed_out_state_the_search_trusts_is_not_converged(trusting, left):
     assert found.converged is False and found.check.status == "failed"
     np.testing.assert_array_equal(found.state, believed.state)
     assert type(warned.message) is CheckWarning and warned.filename == __file__
-    assert "a small disturbance grows by 1.3e+02 % per day, most in tank.X" in str(warned.message)
+    assert "a small disturbance grows by 132 % per day, most in tank.X" in str(warned.message)
 
 
 def test_a_forward_run_that_stops_at_washout_is_not_converged(plant):
@@ -95,7 +95,7 @@ def test_a_loose_test_on_seconds_is_not_converged(chemostat_kg):
     start = jnp.array([0.1, 0.01])
     believed = plant.run_to_steady_state(y0=start, tol=1e-6, check=False)
     assert believed.converged and np.max(np.abs(believed.state / HEALTHY - 1.0)) > 0.01
-    with pytest.warns(CheckWarning, match="of its size away from rest"):
+    with pytest.warns(CheckWarning, match="would still move by"):
         found = plant.run_to_steady_state(y0=start, tol=1e-6)
     assert not found.converged
     right = plant.run_to_steady_state(y0=start)
@@ -231,6 +231,45 @@ def test_a_reactors_washed_out_profile_is_not_converged(chemostat_kg, monkeypatc
     found, (warned,) = _caught(solve)
     assert found.converged is False and found.check.status == "failed"
     assert place in str(warned.message) and warned.filename == __file__
+
+
+def test_a_full_storage_tank_is_at_rest(asm1):
+    """Its inflow fades to nothing as it fills, so what it holds makes for the inflow's
+    composition ever more slowly and never gets there. In 10,000 days more it does not move."""
+    plant = Plant("s", time_unit="d")
+    plant.add_unit(StorageTank(name="store", model=asm1, volume=500.0))
+    feed = dict(SS=100, XS=100, XI=30, SNH=25, SALK=7)
+    plant.add_influent("feed", asm1.influent(feed, Q=100.0), to="store.in")
+    found = plant.run_to_steady_state()
+    assert found.converged and found.check.status == "ok"
+    later = plant.solve((0.0, 1e4), jnp.array([1e4]), y0=found.state).final_state
+    np.testing.assert_allclose(later, found.state, rtol=1e-5, atol=1e-5)
+
+
+def test_settlers_that_each_switch_on_their_own_pass(asm1):
+    """Five layers of each hold the same solids, and rounding decides which side of its switch a
+    settler ends on. Of the states close by, 1 in 30 is on the right side of all six."""
+    plant, n = Plant("settlers", time_unit="d"), 6
+    for i in range(n):
+        plant.add_unit(TakacsClarifier(
+            f"c{i}", asm1, area=1500.0, height=4.0, underflow_Q=18831.0, interface_flux="takacs",
+            composition_mode="lumped_tss", soluble_holdup=True))  # fmt: skip
+        plant.add_influent(f"f{i}", InfluentSeries.constant(asm1, XB_H=1800.0, XI=800.0, Q=36892.0), to=f"c{i}")
+    found, at = plant.steady_state(), (plant.default_parameters(), 0.0, None)
+    assert found.converged
+    compiled, draws = plant._solution_plant(), np.random.default_rng(0)
+    state, size = np.array(found.state), found.state.size // n
+    for i in range(n):  # to the side where the Jacobian shows a growth
+        own = slice(i * size, (i + 1) * size)
+        while True:
+            moved = state.copy()
+            moved[own] *= 1.0 + 1e-9 * draws.uniform(-1.0, 1.0, size)
+            if np.linalg.eigvals(plant_check.rates_at(compiled, moved, *at)[1][own, own]).real.max() > 1.0:
+                break
+        state = moved
+    believed = SteadyStateResult(state=jnp.asarray(state), converged=True)
+    plant_check.check_found_state(compiled, believed, found.state, at, True, remedy="Look.")
+    assert believed.converged and believed.check.findings[0].status == "could not tell"
 
 
 @pytest.mark.slow

@@ -183,7 +183,7 @@ def run_to_steady_state(
     check : bool
         Check the state the run stopped at, as :meth:`steady_state` does
         (:mod:`aquakin.integrate.steady_check`): one that a small disturbance would leave, or
-        that is more than 1 % from rest, is not ``converged``, whatever the stopping test
+        that would still move by more than 1 %, is not ``converged``, whatever the stopping test
         said. The first check of a plant compiles its Jacobian (seconds). ``False`` skips
         it. Default ``True``.
 
@@ -1310,7 +1310,7 @@ def steady_state(
     check : bool
         Check the state found, apart from the search (:mod:`aquakin.integrate.steady_check`):
         that a small disturbance of it dies out, counting everything ``y0`` held, and that it
-        is within 1 % of rest. What was found is in the result's ``check``; a state that
+        would not still move by more than 1 %. What was found is in the result's ``check``; a state that
         fails is not ``converged``, with a :class:`~aquakin.CheckWarning`. It takes
         milliseconds. Under a ``jit``, ``grad`` or ``vmap`` trace nothing is checked and
         ``check`` is ``None``. ``False`` skips it (``check_washout`` is a check of its own).
