@@ -143,6 +143,12 @@ def simple_model():
     return aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
 
 
+@pytest.fixture(scope="module")
+def chemostat_kg():
+    """The Monod chemostat model with concentrations in kg/m3."""
+    return aquakin.load_model_from_file(FIXTURES / "monod_chemostat_kg.yaml")
+
+
 @pytest.fixture(scope="session")
 def ozone_demand_model():
     """The worked example's model: a fast, limited ozone demand and a slow one."""

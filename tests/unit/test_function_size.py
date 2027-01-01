@@ -107,8 +107,8 @@ RECORDED_PARAMS = {
     "aquakin/plant/steady_solve.py::_steady_fallback_ladder": 18,
     "aquakin/plant/steady_solve.py::_steady_forward_frozen": 13,
     "aquakin/plant/steady_solve.py::_steady_forward_result": 9,
-    "aquakin/plant/steady_solve.py::run_to_steady_state": 12,
-    "aquakin/plant/steady_solve.py::steady_state": 19,  # check_washout= (owner decision, #2198)
+    "aquakin/plant/steady_solve.py::run_to_steady_state": 13,  # check= (owner decision, #2136)
+    "aquakin/plant/steady_solve.py::steady_state": 20,  # check_washout=, check= (owner decisions, #2198, #2136)
 }
 
 ADVICE = (

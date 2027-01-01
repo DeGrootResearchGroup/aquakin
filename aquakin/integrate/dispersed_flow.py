@@ -81,6 +81,7 @@ from aquakin.integrate._solver import (
     to_native_time,
     warn_if_dtmax_not_rescaled,
 )
+from aquakin.integrate.checks import CheckReport
 from aquakin.integrate.colored_jacobian import (
     REACTOR_COLORED_MIN_STATES,
     REACTOR_COLORED_SENSITIVITY_MIN_STATES,
@@ -110,6 +111,7 @@ from aquakin.integrate.reactor_parameters import (
     parameter_model,
 )
 from aquakin.integrate.steady import solve_steady_state, steady_scale_floor
+from aquakin.integrate.steady_check import check_reactor_state
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
 
@@ -151,6 +153,10 @@ class AxialFlowSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSolu
         own scale. ``None`` for a time integration.
         Under an outer ``jit`` trace, ``converged``, ``iterations`` and
         ``residual`` are traced values, as for :meth:`aquakin.Plant.steady_state`.
+    check : CheckReport or None
+        From ``steady_state``: what a check of the profile, apart from the search,
+        found (``print`` it). One that failed it is not ``converged``. ``None`` for a time
+        integration, and where nothing was checked.
     """
 
     t: jnp.ndarray
@@ -161,6 +167,7 @@ class AxialFlowSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSolu
     converged: bool | jnp.ndarray | None = None
     iterations: int | jnp.ndarray | None = None
     residual: float | jnp.ndarray | None = None
+    check: CheckReport | None = None
 
     def profile_named(self, species: str) -> jnp.ndarray:
         """Axial profile of one species over time.
@@ -819,6 +826,7 @@ class _AxialFlowReactor(
         guess=None,
         tol: float = 1e-8,
         max_iter: int = 200,
+        check: bool = True,
     ) -> AxialFlowSolution:
         """Solve for the steady profile under a constant inlet.
 
@@ -852,12 +860,18 @@ class _AxialFlowReactor(
             per the model's time unit.
         max_iter : int, optional
             Iteration cap.
+        check : bool, optional
+            Check the profile found, apart from the search
+            (:mod:`aquakin.integrate.steady_check`): that a small disturbance of it dies
+            out, and that it would not still move by more than 1 %. What was found is in the result's
+            ``check``; a profile that fails is not ``converged``. Nothing is checked under
+            a ``jit``, ``grad`` or ``vmap`` trace, nor with ``False``. Default ``True``.
 
         Returns
         -------
         AxialFlowSolution
-            With ``t = [inf]``, one profile, and the iteration's ``converged``,
-            ``iterations`` and ``residual``. A result with ``converged=False``
+            With ``t = [inf]``, one profile, the iteration's ``converged``,
+            ``iterations`` and ``residual``, and ``check``. A result with ``converged=False``
             is the last iterate, not a steady profile.
 
         Raises
@@ -872,6 +886,8 @@ class _AxialFlowReactor(
             When the iteration stops without reaching ``tol``, with its
             iteration count and residual. Not under an outer ``jit`` trace,
             where ``converged`` is a traced value: read it from the result.
+        CheckWarning
+            When the profile failed its check.
         """
         params, dispersion, fields = self._inputs(params, conditions)
         constants, expressions = self._inlet(inlet)
@@ -899,7 +915,8 @@ class _AxialFlowReactor(
         steady = cached_jitted_solver(
             cache_key, lambda: self._build_steady_solve(tol, max_iter, example), self.model
         )
-        state, converged, iterations, residual = steady(y0, params, dispersion, constants, fields)
+        args = (params, dispersion, constants)
+        state, converged, iterations, residual, *found = steady(y0, *args, fields)
         converged, iterations, residual = report_steady_convergence(
             converged,
             iterations,
@@ -913,6 +930,19 @@ class _AxialFlowReactor(
             "integrate forward with solve() from this iterate instead, and report the "
             "case as a defect of the scheme.",
         )
+        report = None
+        if check:
+            rhs = self._make_rhs(fields, lambda t, c: c)
+            converged, report = check_reactor_state(
+                f"{type(self).__name__}.steady_state",
+                converged,
+                state,
+                y0.reshape(-1),
+                lambda y: rhs(0.0, jnp.asarray(y).reshape(y0.shape), args).reshape(-1),
+                tuple(found),
+                self.model,
+                [f"cell {i}" for i in range(self.n_cells)],
+            )
         cells = state.reshape(y0.shape)
         what = f"{type(self).__name__} steady state"
         warn_past_store_limits(
@@ -927,7 +957,6 @@ class _AxialFlowReactor(
                     for i, c in enumerate(cells)
                 ],
             )
-        args = (params, dispersion, constants)
         self._check_minerals(what, [jnp.inf], cells[None], args, fields, lambda t, c: c)
         return self._solution(
             jnp.asarray([jnp.inf]),
@@ -935,6 +964,7 @@ class _AxialFlowReactor(
             converged=converged,
             iterations=iterations,
             residual=residual,
+            check=report,
         )
 
     def _build_steady_solve(self, tol, max_iter, example=None):
@@ -978,7 +1008,8 @@ class _AxialFlowReactor(
                 scale_floor=steady_scale_floor(start),
                 nonneg=True,
             )
-            return result.state, result.converged, result.iterations, result.residual
+            numbers = result.state, result.converged, result.iterations, result.residual
+            return *numbers, result.rate, result.jacobian
 
         return _steady
 

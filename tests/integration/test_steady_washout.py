@@ -16,9 +16,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin.integrate.steady import ptc_forward, solve_steady_state
-from tests.conftest import FIXTURES
 
 D, S0, MUMAX, KS, Y = 0.5, 100.0, 2.0, 10.0, 0.5  # g/m3 and 1/d
 S_STAR = KS * D / (MUMAX - D)  # 3.333 g/m3
@@ -227,12 +225,6 @@ def test_a_continuation_past_washout_does_not_end_washed_out():
     assert found.continuation_steps >= 1  # it did pass through washout
     assert not bool(found.converged)
     assert float(found.state[1]) > 0.0
-
-
-@pytest.fixture(scope="module")
-def chemostat_kg():
-    """The Monod chemostat model with concentrations in kg/m3."""
-    return aquakin.load_model_from_file(FIXTURES / "monod_chemostat_kg.yaml")
 
 
 @pytest.mark.parametrize("x0", [10.0, 0.01])

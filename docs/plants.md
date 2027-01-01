@@ -263,14 +263,14 @@ first: it then warns and returns the state after 1000 time units. Both methods s
 than 1e-6 of its size per day: the scaled residual, `max_i |dy_i/dt| / max(|y_i|, scale_floor)`, reported as
 `residual`, is then at most `tol`. A `max_time` or a `tol` you pass, and `residual`, are in the plant's time unit.
 
-**`steady_state()` follows the plant's path from `y0`, but coarsely.** Of several steady
-states, it can still find one the plant would not reach, with `converged` `True`. If an
-organism `y0` held is lost, it runs the plant forward to check (seconds to minutes) and warns
-(`WashedOutWarning`) unless that run loses it too; `check_washout=False` skips this. Not checked:
-a model without a `populations:` block, an organism the feed keeps above 1/1000 of `y0`, any other
-wrong state, calls under `jit` or `grad`, and `steady_state` of a reactor. A long solve settles it.
-`criterion="norm"` (the norm of `dy/dt`) stops sooner, but not at steady state: on BSM1, at day 36
-with effluent SNH 1.82 g N/m³ rather than 1.73.
+**Both check what they return**, apart from the search: a small disturbance must die out, and the
+state must not still move by more than 1 % (in 1000 days). `print(root.check)` says more. A state that fails is not
+`converged`, with a `CheckWarning`: where a trace of nitrifiers would grow back, or BSM1 with `criterion="norm"`,
+which stops at day 36 with SNH 1.82 g N/m³, not 1.73. `check=False`, `jit`, `grad` and `vmap` go unchecked.
+
+**`steady_state()` can still find another steady state than the plant reaches from `y0`.** If an organism
+`y0` held is lost (one in a `populations:` block), it runs the plant forward (seconds to minutes) and warns
+(`WashedOutWarning`, `"suspect"`) unless that run loses it too. `check_washout=False` skips this.
 
 ## Initial states and warm starts
 

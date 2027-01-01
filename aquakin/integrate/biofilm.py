@@ -86,6 +86,7 @@ from aquakin.integrate._solver import (
     jitted_span_solve,
     warn_if_dtmax_not_rescaled,
 )
+from aquakin.integrate.checks import CheckReport
 from aquakin.integrate.day_tolerance import PerDay, rate_on_clock
 from aquakin.integrate.finite_volume import (
     diffusive_flux,
@@ -100,6 +101,7 @@ from aquakin.integrate.forward_sensitivity import (
 from aquakin.integrate.mineral_check import check_profile
 from aquakin.integrate.negative_check import check_saved_states
 from aquakin.integrate.steady import solve_steady_state, steady_scale_floor
+from aquakin.integrate.steady_check import check_reactor_state
 from aquakin.integrate.trace_release import program_added
 
 
@@ -144,6 +146,10 @@ class BiofilmSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSoluti
         Under an outer ``jit`` trace, ``converged``, ``iterations``
         and ``residual`` are traced values, as for
         :meth:`aquakin.Plant.steady_state`.
+    check : CheckReport or None
+        From :meth:`BiofilmReactor.steady_state`: what a check of the profile, apart from the search,
+        found (``print`` it). One that failed it is not ``converged``. ``None`` for a time
+        integration, and where nothing was checked.
     """
 
     t: jnp.ndarray
@@ -154,6 +160,7 @@ class BiofilmSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSoluti
     converged: bool | jnp.ndarray | None = None
     iterations: int | jnp.ndarray | None = None
     residual: float | jnp.ndarray | None = None
+    check: CheckReport | None = None
 
     def profile_named(self, species: str) -> jnp.ndarray:
         """Depth profile of one species over time, shape ``(n_t, n_compartments)``."""
@@ -1028,6 +1035,7 @@ class BiofilmReactor(
         rtol: float = PerDay(1e-6),
         atol: float = 1e-8,
         newton_steps: int = 200,
+        check: bool = True,
     ) -> BiofilmSolution:
         """Solve for the steady-state profile by pseudo-transient continuation.
 
@@ -1071,12 +1079,18 @@ class BiofilmReactor(
             relative residual ``rtol``).
         newton_steps : int
             Maximum PTC iterations.
+        check : bool
+            Check the profile found, apart from the search
+            (:mod:`aquakin.integrate.steady_check`): that a small disturbance of it dies
+            out, and that it would not still move by more than 1 %. What was found is in the result's
+            ``check``; a profile that fails is not ``converged``. Nothing is checked under
+            a ``jit``, ``grad`` or ``vmap`` trace, nor with ``False``. Default ``True``.
 
         Returns
         -------
         BiofilmSolution
             With ``t = [inf]``, a single time slice holding the steady profile,
-            and the iteration's ``converged``, ``iterations`` and ``residual``.
+            the iteration's ``converged``, ``iterations`` and ``residual``, and ``check``.
             A result with ``converged=False`` is the last iterate, not a
             steady profile.
 
@@ -1086,6 +1100,8 @@ class BiofilmReactor(
             When the iteration stops without reaching ``rtol``, with its
             iteration count and residual. Not under an outer ``jit`` trace, where
             ``converged`` is a traced value: read it from the result.
+        CheckWarning
+            When the profile failed its check.
 
         Notes
         -----
@@ -1145,6 +1161,19 @@ class BiofilmReactor(
             tolerance=f"rtol={rtol:g}",
             remedy="raise newton_steps, give a closer C0, or integrate forward first with warmup=.",
         )
+        report = None
+        if check:
+            given = (params, condition_arrays)
+            converged, report = check_reactor_state(
+                "BiofilmReactor.steady_state",
+                converged,
+                sol.state,
+                start,
+                lambda y: rhs_flat(jnp.asarray(y), given),
+                (sol.rate, sol.jacobian),
+                self.model,
+                self._place_names(),
+            )
         warn_past_store_limits(
             "biofilm steady state",
             [(where, self.model, y_star[k], params) for k, where in enumerate(self._place_names())],
@@ -1161,6 +1190,7 @@ class BiofilmReactor(
             converged=converged,
             iterations=iterations,
             residual=residual,
+            check=report,
         )
 
 

@@ -350,6 +350,8 @@ class SteadyStateDGSMResult:
     # ``None`` on results built before this was recorded.
     solve_method: list | None = None
     # Per-sample convergence flag (shape ``(N,)`` bool) from the layered solve.
+    # ``False`` too for a sample whose steady state failed its check (``check=False`` skips
+    # it). Either still counts in the bound: leave it out by this flag if it should not.
     converged: jnp.ndarray | None = None
     # Per-sample operating-point existence (length ``N`` list of ``True`` /
     # ``False`` / ``None``): ``False`` marks a ``past_fold`` sample (the operating

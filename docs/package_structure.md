@@ -193,6 +193,9 @@ aquakin/
 │   │   │                            #   continuation / arclength drivers, generic in the RHS
 │   │   │                            #   (Plant.steady_state, BiofilmReactor.steady_state;
 │   │   │                            #   plant/steady.py re-exports the public names)
+│   │   ├── checks.py                # CheckReport, CheckFinding, CheckWarning: what an independent
+│   │   │                            #   check of a result found
+│   │   ├── steady_check.py          # check_steady: whether a steady state stays put and is at rest
 │   │   ├── pfr.py                   # PlugFlowReactor, PFRSolution
 │   │   ├── particle.py              # Track, ParticleTrackReactor, integrate_ensemble
 │   │   ├── mineral_check.py         # the reactors' call of core/absent_minerals.py
@@ -313,6 +316,7 @@ aquakin/
 │   │   │                            #   events) and the jit builders
 │   │   ├── steady_solve.py          # Plant.steady_state (PTC + fallback ladder),
 │   │   │                            #   Plant.run_to_steady_state
+│   │   ├── steady_check.py          # check_found_state: a steady state checked apart from its search
 │   │   ├── design_flow.py           # DesignFlowWarning: a feed far from plant.design_flow
 │   │   ├── state_checks.py          # check_returned_state: the one check of a returned
 │   │   │                            #   steady state (store limits, digester producers, minerals)
