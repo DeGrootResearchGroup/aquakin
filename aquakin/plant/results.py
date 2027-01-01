@@ -19,7 +19,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
+import jax
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.core.charts import Axis, draw
 from aquakin.core.hints import did_you_mean
@@ -233,8 +235,9 @@ class PlantSolution:
     _design : dict, optional
         The influent override the states were solved under
         (:func:`~aquakin.plant.sensitivity.operating_design`), which the stream reconstruction applies
-        too. Set by the forward sensitivity to operating scales; ``None``, the
-        influents as recorded, on every other solution.
+        too. Set by the forward sensitivity to operating scales and by
+        ``steady_state(design=...)``; ``None``, the influents as recorded, on every
+        other solution.
     """
 
     t: jnp.ndarray
@@ -576,6 +579,74 @@ class PlantSolution:
         )
 
 
+class SteadyPoint:
+    """What the solution of an algebraic steady state is made of, until it is read.
+
+    Parameters
+    ----------
+    plant : CompiledPlant
+        The plant that was solved.
+    state : jnp.ndarray
+        The state found, shape ``(total_state_size,)``.
+    params : jnp.ndarray
+        The full parameter vector it was found at, shape ``(n_params,)``.
+    influent_time : float
+        The time the influents were read at, in the plant's time unit.
+    design : dict, optional
+        The influent override it was found under (``steady_state(design=...)``).
+    """
+
+    def __init__(self, plant, state, params, influent_time: float, design: dict | None) -> None:
+        self._made_of = (plant, state, params, influent_time)
+        # A copy, so that a caller who changes the override for the next solve does
+        # not change this one.
+        self._design = jax.tree.map(
+            lambda v: v.copy() if isinstance(v, np.ndarray) else v,
+            design,
+        )
+        self._solution: PlantSolution | None = None
+
+    def solution(self) -> PlantSolution:
+        """The state as a solution of one saved time, made once."""
+        if self._solution is None:
+            plant, state, params, influent_time = self._made_of
+            self._solution = PlantSolution(
+                t=jnp.asarray([influent_time], dtype=float),
+                state=state[None, :],
+                plant=plant,
+                params=params,
+                _design=self._design,
+            )
+        return self._solution
+
+    def __deepcopy__(self, memo: dict) -> SteadyPoint:
+        """Itself: nothing it holds changes, and its plant is large."""
+        return self
+
+    def __reduce__(self):
+        """Pickled as no solution: a plant's compiled functions cannot be pickled, and
+        the result's numbers can."""
+        return type(None), ()
+
+
+class _SolutionWhenRead:
+    """The :attr:`SteadyStateResult.solution` field: a :class:`SteadyPoint` set as its
+    value is made into the solution when the field is read."""
+
+    def __get__(self, result, owner=None):
+        if result is None:  # read on the class, for the field's default
+            return None
+        held = result.__dict__["solution"]
+        return held.solution() if isinstance(held, SteadyPoint) else held
+
+    def __set__(self, result, value) -> None:
+        result.__dict__["solution"] = value
+
+
+#: Typed as the value it gives, not as the descriptor.
+_SOLUTION_WHEN_READ: Any = _SolutionWhenRead()
+
+
 @dataclass
 class SteadyStateResult:
     """Result of :meth:`Plant.run_to_steady_state` or :meth:`Plant.steady_state`.
@@ -604,8 +675,13 @@ class SteadyStateResult:
         The time (plant units) at which a *forward* solve settled, or
         ``max_time`` if it did not; ``None`` for the algebraic solve.
     solution : PlantSolution or None
-        The underlying forward solve (terminating at ``time``); ``None`` for the
-        algebraic solve and for its ``"ptc->forward"`` fallback.
+        ``state`` as a solution of one saved time, to read with
+        :meth:`Plant.stream` or :meth:`Plant.evaluate` at the parameters it was found
+        at. From :meth:`Plant.run_to_steady_state` it is that run at its last time. From
+        :meth:`Plant.steady_state`, however it found the state, its time is
+        ``influent_time``, when the influents were read (with any ``design``
+        override), and it is made when first read. ``None`` for a result made by
+        hand, and after pickling one of :meth:`Plant.steady_state`.
     method : str
         How the steady state was found: ``"forward"`` (integrate-to-steady),
         ``"ptc"`` (pseudo-transient continuation), or ``"ptc->forward"`` (PTC did
@@ -623,7 +699,7 @@ class SteadyStateResult:
     state: jnp.ndarray
     converged: bool | jnp.ndarray
     time: float | None = None
-    solution: PlantSolution | None = None
+    solution: PlantSolution | None = _SOLUTION_WHEN_READ
     method: str = "forward"
     iterations: int | jnp.ndarray | None = None
     residual: float | jnp.ndarray | None = None

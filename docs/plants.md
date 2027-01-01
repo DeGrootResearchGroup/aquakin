@@ -250,8 +250,8 @@ print("converged:", root.converged, "by", root.method, "in", root.iterations, "i
 %     assert bool(root.converged) and root.method == "ptc" and root.iterations == 32
 
 Use `steady_state()` for sweeps and gradients, and `run_to_steady_state()` when you also want the
-time to settle (`ss.time`); `ss.solution` is that solve's last time. To [evaluate
-`root`](plant_evaluation.md#what-it-reports), make it a solution. In a sweep, start each search
+time to settle (`ss.time`). Either result's `solution` holds its state, to read a stream from or to
+[evaluate](plant_evaluation.md#what-it-reports). In a sweep, start each search
 from the same healthy state (`y0=root.state`), not from the last answer: where that one had
 washed out, the next starts with only a trace. `root.method` says how the state was found:
 `"ptc"`, or `"ptc->forward"` when PTC did not converge and `steady_state()` integrated forward

@@ -909,7 +909,7 @@ def influent_stream(plant, name: str, t, params_full: jnp.ndarray, override: dic
     return Stream(Q=Q, C=C, model=series.model, scalars=make_scalars(**{**base.scalars, "T": T}))
 
 
-def plant_influent_over_times(plant, name: str, t, params=None):
+def plant_influent_over_times(plant, name: str, t, params=None, design: dict | None = None):
     """A plant influent's flow, concentrations and temperature over a time grid.
 
     One :func:`jax.vmap` of :func:`influent_stream` over the times, so a report
@@ -927,6 +927,8 @@ def plant_influent_over_times(plant, name: str, t, params=None):
     params : array-like, optional
         The plant's parameters (a kinetic-only vector is padded); its defaults
         when ``None``.
+    design : dict, optional
+        The influent override a solution was solved under (its ``_design``).
 
     Returns
     -------
@@ -939,9 +941,10 @@ def plant_influent_over_times(plant, name: str, t, params=None):
         none.
     """
     params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
+    override = (design or {}).get("influent", {}).get(name)
 
     def parts(time):
-        stream = influent_stream(plant, name, time, params_full, None)
+        stream = influent_stream(plant, name, time, params_full, override)
         return stream.Q, stream.C, stream.scalars.get("T")
 
     return jax.vmap(parts)(jnp.asarray(t, dtype=float))

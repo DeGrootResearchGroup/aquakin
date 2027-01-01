@@ -45,6 +45,7 @@ from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import (
+    SteadyPoint,
     SteadyStateResult,
 )
 from aquakin.plant.state_checks import check_returned_state, check_solve_start
@@ -904,7 +905,8 @@ def _steady_forward_frozen(
     Returns
     -------
     SteadyStateResult
-        As for :meth:`run_to_steady_state`, without the ``solution``.
+        As for :meth:`run_to_steady_state`, without the ``solution``, which
+        :meth:`steady_state` adds.
 
     Raises
     ------
@@ -1105,6 +1107,17 @@ def _steady_start(self, params, y0, influent_time, design):
     return params, y0, t
 
 
+def _search_result(state, converged, iterations, residual) -> SteadyStateResult:
+    """The result of the search itself, its numbers concrete or traced."""
+    return SteadyStateResult(
+        state=state,
+        converged=converged,
+        method="ptc",
+        iterations=iterations,
+        residual=residual,
+    )
+
+
 def _check_found(self, result, sought, influent_time, rates, *, check, check_washout) -> None:
     """Check the steady state in ``result`` and set its ``check``.
 
@@ -1255,7 +1268,7 @@ def steady_state(
         influent :meth:`run_to_steady_state` follows. It stops on the same test
         as PTC (``criterion="scaled_residual"`` with this call's ``tol`` and
         ``scale_floor``), and its result is ``converged`` only if its scaled
-        ``residual`` is at most that ``tol``; it carries no ``solution``. With
+        ``residual`` is at most that ``tol``. With
         ``design`` overrides the
         ``continuation_from`` / arclength rungs are skipped: they deform the
         parameter vector alone and cannot carry the design overrides. A
@@ -1307,7 +1320,8 @@ def steady_state(
     -------
     SteadyStateResult
         ``state`` (the operating point, IFT-differentiable), ``converged``,
-        ``method="ptc"``, ``iterations``, ``residual`` and ``check``. ``converged`` needs
+        ``method="ptc"``, ``iterations``, ``residual``, ``check`` and ``solution`` (``state``
+        as a solution of one saved time, made when it is read). ``converged`` needs
         the residual at most ``tol`` and a Newton step from ``state`` smaller
         than the state (see :func:`aquakin.integrate.steady.ptc_forward`), so a
         state growing without bound, or one of a continuum of steady states (a
@@ -1362,6 +1376,10 @@ def steady_state(
         nonneg=_clamped_states(self, int(y0.size), nonneg),
     )
 
+    def at_rest(state) -> Any:
+        # What ``result.solution`` is made of, if it is read.
+        return SteadyPoint(self, state, params, float(influent_time), design)
+
     def finish(state, converged, iterations, residual, *rates):
         # A concrete PTC result. A non-converged one escalates through the
         # fallback ladder; when no rung is configured or converges (``None``),
@@ -1385,13 +1403,8 @@ def steady_state(
                 **ptc,
             )
         if result is None:
-            result = SteadyStateResult(
-                state=state,
-                converged=converged,
-                method="ptc",
-                iterations=iterations,
-                residual=residual,
-            )
+            result = _search_result(state, converged, iterations, residual)
+        result.solution = at_rest(result.state)
         check_returned_state(self, result.state, params, influent_time, 3, design=design)
         sought = (rhs, params, y0, design, tol, scale_floor, fallback_kwargs)
         found = rates if result.state is state and rates else None
@@ -1425,13 +1438,9 @@ def steady_state(
     # (un-jittable) fallback.
     diagnostics = _concrete_diagnostics(res)
     if diagnostics is None:
-        return SteadyStateResult(
-            state=res.state,
-            converged=res.converged,
-            method="ptc",
-            iterations=res.iterations,
-            residual=res.residual,
-        )
+        result = _search_result(res.state, res.converged, res.iterations, res.residual)
+        result.solution = at_rest(res.state)
+        return result
     # A coloured Jacobian rests on a probed pattern, which the check does not rely on.
     rates = (res.rate, res.jacobian) if jac_fn is None else ()
     return finish(res.state, *diagnostics, *rates)
