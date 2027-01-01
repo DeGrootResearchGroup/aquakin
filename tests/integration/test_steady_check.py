@@ -20,6 +20,9 @@ import aquakin.plant.steady_check as plant_check
 from aquakin import CheckWarning
 from aquakin.plant import CSTRUnit, InfluentSeries, Plant
 from aquakin.plant.biogas import per_day_factor
+from aquakin.plant.bsm import build_bsm1
+from aquakin.plant.results import SteadyStateResult
+from tests.integration.test_steady_path import BSM1_FEED
 
 S_STAR = 1.0 / 300.0
 HEALTHY = np.array([S_STAR, 0.5 * (0.1 - S_STAR)])
@@ -214,3 +217,27 @@ def test_a_reactors_washed_out_profile_is_not_converged(chemostat_kg, monkeypatc
     found, (warned,) = _caught(solve)
     assert found.converged is False and found.check.status == "failed"
     assert place in str(warned.message) and warned.filename == __file__
+
+
+@pytest.mark.slow
+def test_bsm1_where_the_settling_flux_switches(asm1):
+    """With the ``takacs`` flux several settler layers hold the same solids and the flux between
+    them switches at the steady state, whose Jacobian shows growths of hundreds per day that
+    the plant does not have. It is the published steady state (tank-5 ammonia 1.73 g N/m3), and
+    passes; the same settler with the nitrifiers down to a trace, which grow back, does not."""
+    plant = build_bsm1(asm1, settler_interface_flux="takacs")
+    plant.add_influent("feed", asm1.influent(BSM1_FEED, Q=18446.0))
+    found = plant.steady_state()  # the default start ends just on the switch, the warm one beside it
+    assert found.converged and plant.named_state(found.state)["tank5"]["SNH"] == pytest.approx(1.73, abs=0.01)
+    assert found.check.findings[0].status == "could not tell" and "switches" in found.check.findings[0].detail
+
+    params = plant.default_parameters()
+    slow = params.at[plant.parameter_index("asm1.muA")].set(0.1)
+    lost = plant.steady_state(slow, y0=found.state, check_washout=False)
+    nitrifiers = jnp.array([name == "XB_A" for unit in plant.named_state(lost.state).values() for name in unit])
+    state = jnp.where(nitrifiers, 1e-9, lost.state)
+    believed = SteadyStateResult(state=state, converged=True)
+    with pytest.warns(CheckWarning, match="XB_A"):
+        plant_check.check_found_state(
+            plant._solution_plant(), believed, found.state, (params, 0.0, None), True, remedy="Look.")
+    assert believed.check.findings[0].status == "failed"
