@@ -57,6 +57,7 @@ from aquakin.integrate._moved import names_moved_use_priors
 from aquakin.integrate.calibration.absent import (
     absent_organisms,
     default_gradient,
+    differentiates_forward_only,
     warn_if_absent_grows,
 )
 from aquakin.integrate.calibration.config import (
@@ -325,10 +326,14 @@ def calibrate(
         ``mode="reverse", method="through_solve"``, but for a
         :class:`~aquakin.BatchReactor` whose ``C0`` has an organism of the model's
         ``populations:`` at exactly 0: that fit takes ``method="stable"``, unless the
-        reactor has a ``dtmax``, a ``solver`` or a ``max_steps`` it cannot take, because round-off makes the other gradient finite and
-        wrong there. Any other fit through the solve from such a ``C0``, in reverse or
-        forward mode, warns if the organism could grow enough for it to matter. A
-        ``diff`` you pass is used as it is.
+        reactor has a ``dtmax``, a ``solver`` or a ``max_steps`` it cannot take, because
+        round-off makes the other gradient finite and wrong there. Any other fit from
+        such a ``C0`` that takes a reverse gradient through the solve warns if the
+        organism could grow enough for it to matter. ``mode="forward"`` is right there,
+        but L-BFGS-B and the default Laplace method (``"fd"``) take a reverse gradient
+        with it too. ``OptimizerConfig(method="gauss_newton")`` with
+        ``LaplaceConfig(method="gauss_newton")``, or with ``laplace=False``, takes none.
+        A ``diff`` you pass is used as it is.
         ``mode`` ({"reverse", "forward"}) is the autodiff direction;
         ``method`` ({"stable", "through_solve"}) is how the reverse adjoint is
         formed. ``mode="reverse", method="through_solve"``
@@ -470,6 +475,6 @@ def calibrate(
         fitted_reactor=reactor,
         time_unit=time_unit,
     )
-    if gradient == "jax_adjoint":
+    if gradient == "jax_adjoint" and not differentiates_forward_only(reactor, cfg):
         warn_if_absent_grows(on_inlet_clock(reactor, time_unit), problem, absent)
     return _run_fit(problem, fm, cfg, optimizer, point.ic_start, progress)

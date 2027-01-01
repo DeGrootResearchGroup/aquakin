@@ -3,11 +3,12 @@
 An organism that is neither there nor fed stays at zero, but the derivative of a
 result by its seed grows backward in time as fast as the organism would grow forward.
 Differentiating *through* the solve leaves round-off of that size in every other
-derivative, finite and with no warning, so a fit stops where it started. In forward
-mode the round-off in the organism's own derivative grows instead, to the same end. The
-stable adjoint keeps the two apart. :func:`default_gradient` takes it for a fit left at the
-default ``diff``, where the reactor allows it, and :func:`warn_if_absent_grows` warns
-of the fits that cannot take it.
+derivative, finite and with no warning, so a fit stops where it started. The stable
+adjoint keeps the two apart: :func:`default_gradient` takes it for a fit left at the
+default ``diff``, where the reactor allows it, and :func:`warn_if_absent_grows` warns of
+the fits that cannot take it. A fit that takes forward derivatives alone is right as it is
+(:func:`differentiates_forward_only`), since those keep the organism's own at exactly zero
+(:mod:`~aquakin.integrate.absent_tangents`).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from __future__ import annotations
 import warnings
 from typing import TYPE_CHECKING
 
+import diffrax
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -30,6 +32,7 @@ from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
+    from aquakin.integrate.calibration.objective import _FitConfig
     from aquakin.integrate.calibration.problem import _CalibrationProblem
 
 #: The growth, as the logarithm of a ratio, past which the round-off can matter: a
@@ -96,6 +99,20 @@ def default_gradient(reactor, absent: list[str]) -> str:
     if absent and a_batch and not _settings_the_stable_adjoint_refuses(reactor):
         return "stable_adjoint"
     return "jax_adjoint"
+
+
+def differentiates_forward_only(reactor, cfg: _FitConfig) -> bool:
+    """Whether a fit through the solve takes every derivative in forward mode, by a
+    solver whose forward derivative keeps an absent organism's zero.
+
+    ``mode="forward"`` alone does not say so: L-BFGS-B takes a reverse gradient
+    whatever it says, and so does the finite-difference Laplace Hessian, which is the
+    default and gives the standard deviations.
+    """
+    forward_fit = cfg.ad_mode == "forward" and cfg.optimizer == "gauss_newton"
+    forward_laplace = not cfg.laplace or cfg.laplace_method == "gauss_newton"
+    explicit = not isinstance(reactor.solver, diffrax.AbstractImplicitSolver)
+    return forward_fit and forward_laplace and (has_esdirk_tableau(reactor.solver) or explicit)
 
 
 def _slowest_washout(reactor) -> float:

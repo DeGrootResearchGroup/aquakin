@@ -91,10 +91,11 @@ def test_a_fit_with_the_organism_or_with_a_diff_is_as_before(asm1, batch):
     assert kept._fit_record.forward_model.gradient == "jax_adjoint"  # as asked
 
 
-@pytest.mark.slow  # two least-squares fits, 50 s
-def test_a_forward_mode_fit_warns_and_its_advice_is_right(batch):
-    """Forward mode through the solve grows round-off in the nitrifiers' own derivative, so
-    where that fit ends is not checked. Without the setting, as the warning says, the same least-squares fit is right."""
+@pytest.mark.slow  # three least-squares fits
+def test_a_forward_mode_fit_is_right_and_warns_only_of_a_reverse_gradient(batch):
+    """Forward derivatives keep the nitrifiers' at 0, so a fit that takes no other is right,
+    its standard deviation too, and does not warn. L-BFGS-B takes a reverse gradient with
+    it, so that fit warns; where it ends is round-off and is not checked."""
     reactor, C0, ammonia = batch
     capped = aquakin.BatchReactor(
         reactor.model, reactor.conditions, settings=aquakin.SolverSettings(
@@ -103,9 +104,37 @@ def test_a_forward_mode_fit_warns_and_its_advice_is_right(batch):
     least_squares = OptimizerConfig(method="gauss_newton")
     forward = DifferentiationConfig(mode="forward", method="through_solve")
     with pytest.warns(UserWarning, match="'XB_A' at exactly 0.*Leave out diff"):
-        _fit(batch, 0.806, diff=forward, optimizer=least_squares, laplace=False)
-    right = _fit(batch, 0.806, optimizer=least_squares, laplace=False)
+        _fit(batch, 0.806, diff=forward, laplace=False)
+    from_jacobian = aquakin.LaplaceConfig(method="gauss_newton")
+    right = _fit(batch, 0.806, optimizer=least_squares, laplace=from_jacobian)
     assert right.params_named["bH"] == pytest.approx(BH, rel=1e-5)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="C0 has")
+        fit = _fit(batch, 0.806, diff=forward, optimizer=least_squares, laplace=from_jacobian)
+    assert fit.params_named["bH"] == pytest.approx(BH, rel=1e-5)
+    assert fit.params_named_std["bH"] == pytest.approx(right.params_named_std["bH"], rel=1e-3)
+
+
+@pytest.mark.parametrize("solver, covered", [(None, True), (diffrax.Kvaerno4(), True),
+                                             (diffrax.Tsit5(), True), (diffrax.ImplicitEuler(), False)],
+                         ids=["default", "Kvaerno4", "explicit", "implicit Euler"])
+def test_which_fits_take_forward_derivatives_alone(asm1, solver, covered):
+    """Not one by L-BFGS-B, not one whose Laplace Hessian differences a reverse gradient, and
+    not one by an implicit solver whose steps do not keep the zero."""
+    from types import SimpleNamespace
+
+    reactor = aquakin.BatchReactor(asm1, asm1.default_conditions(), settings=aquakin.SolverSettings(
+        integrator=aquakin.IntegratorConfig(solver=solver)))
+
+    def alone(mode="forward", optimizer="gauss_newton", laplace=True, laplace_method="gauss_newton"):
+        return absent.differentiates_forward_only(reactor, SimpleNamespace(
+            ad_mode=mode, optimizer=optimizer, laplace=laplace, laplace_method=laplace_method))
+
+    assert alone() is covered
+    assert alone(laplace=False, laplace_method="fd") is covered
+    assert not alone(laplace_method="fd")
+    assert not alone(optimizer="lbfgsb")
+    assert not alone(mode="reverse")
 
 
 def test_which_starts_have_an_absent_organism(asm1):
