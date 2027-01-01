@@ -18,6 +18,7 @@ from aquakin.integrate._common import (
 from aquakin.integrate._config import SolverSettings
 from aquakin.integrate._solver import StepBudgetError, StepCollapseError
 from aquakin.integrate.batch import BatchReactor, BatchSolution
+from aquakin.integrate.checks import CheckFinding, CheckReport, CheckWarning
 from aquakin.integrate.biofilm import BiofilmReactor, BiofilmSolution
 from aquakin.integrate.calibrate import (
     CalibrationResult,
@@ -121,6 +122,9 @@ __all__ = [
     "CalibrationResult",
     "CandidateDesign",
     "CandidateScore",
+    "CheckFinding",
+    "CheckReport",
+    "CheckWarning",
     "Constraint",
     "DGSMResult",
     "DesignConfig",

@@ -21,35 +21,29 @@ import aquakin.plant.steady_check as plant_check
 from aquakin import CheckWarning
 from aquakin.plant import CSTRUnit, InfluentSeries, Plant
 from aquakin.plant.biogas import per_day_factor
-from tests.conftest import FIXTURES
 
 S_STAR = 1.0 / 300.0
 HEALTHY = np.array([S_STAR, 0.5 * (0.1 - S_STAR)])
 
 
-@pytest.fixture(scope="module")
-def chemostat():
-    return aquakin.load_model_from_file(FIXTURES / "monod_chemostat_kg.yaml")
-
-
-def _plant(chemostat, time_unit="d"):
+def _plant(chemostat_kg, time_unit="d"):
     plant = Plant("chemostat", time_unit=time_unit)
-    plant.add_unit(CSTRUnit(name="tank", model=chemostat, volume=100.0, input_port_names=["inlet"],
+    plant.add_unit(CSTRUnit(name="tank", model=chemostat_kg, volume=100.0, input_port_names=["inlet"],
                             conditions={"T": 293.15}))
-    plant.add_influent("feed", InfluentSeries.constant(chemostat, Q=50.0, S=0.1, X=0.0), to="tank.inlet")
+    plant.add_influent("feed", InfluentSeries.constant(chemostat_kg, Q=50.0, S=0.1, X=0.0), to="tank.inlet")
     return plant
 
 
 @pytest.fixture(scope="module")
-def plant(chemostat):
-    return _plant(chemostat)
+def plant(chemostat_kg):
+    return _plant(chemostat_kg)
 
 
 @pytest.fixture
-def trusting(monkeypatch, chemostat):
+def trusting(monkeypatch, chemostat_kg):
     """A plant whose search takes any root for a stable one."""
     monkeypatch.setattr(steady, "root_growth_rate", lambda *a, **k: jnp.asarray(-1.0))
-    return _plant(chemostat)
+    return _plant(chemostat_kg)
 
 
 def _caught(call):
@@ -91,10 +85,10 @@ def test_a_forward_run_that_stops_at_washout_is_not_converged(plant):
     assert not below.converged
 
 
-def test_a_loose_test_on_seconds_is_not_converged(chemostat):
+def test_a_loose_test_on_seconds_is_not_converged(chemostat_kg):
     """#2016: 1e-6 per second was the default there, 0.0864 per day. The advice, the default,
     gives the steady state."""
-    plant = _plant(chemostat, "s")
+    plant = _plant(chemostat_kg, "s")
     assert per_day_factor(plant) == 86400.0
     start = jnp.array([0.1, 0.01])
     believed = plant.run_to_steady_state(y0=start, tol=1e-6, check=False)
@@ -118,10 +112,10 @@ def test_a_right_steady_state_passes_on_every_route(plant, options):
     np.testing.assert_allclose(found.state, HEALTHY, rtol=1e-4)
 
 
-def test_each_unit_is_a_block_of_its_own(chemostat, monkeypatch):
+def test_each_unit_is_a_block_of_its_own(chemostat_kg, monkeypatch):
     """What is small beside one unit's states is not small for another's."""
-    plant = _plant(chemostat)
-    plant.add_unit(CSTRUnit(name="second", model=chemostat, volume=10.0, input_port_names=["inlet"],
+    plant = _plant(chemostat_kg)
+    plant.add_unit(CSTRUnit(name="second", model=chemostat_kg, volume=10.0, input_port_names=["inlet"],
                             conditions={"T": 293.15}))
     plant.connect("tank", "second")
     cases, check = [], plant_check.check_steady
@@ -181,15 +175,15 @@ def test_a_norm_test_that_has_warned_is_not_said_twice(plant):
 
 
 @pytest.fixture(scope="module")
-def tanks(chemostat):
-    return aquakin.TanksInSeries(chemostat, aquakin.SpatialConditions.uniform(T=293.15), 2, 4.0,
+def tanks(chemostat_kg):
+    return aquakin.TanksInSeries(chemostat_kg, aquakin.SpatialConditions.uniform(T=293.15), 2, 4.0,
                                  inlet={"S": 0.1, "X": 0.0})
 
 
-def _film(chemostat):
+def _film(chemostat_kg):
     """A chemostat with a film so thin that it holds next to nothing."""
     return aquakin.BiofilmReactor(
-        chemostat, aquakin.SpatialConditions.uniform(1, T=293.15), n_layers=1, thickness=1e-6,
+        chemostat_kg, aquakin.SpatialConditions.uniform(1, T=293.15), n_layers=1, thickness=1e-6,
         area_per_volume=1e-3, diffusivity=1e-4, boundary_layer=1e-4, boundary_diffusivity=1e-4,
         fixed_mask=np.zeros(2, bool), feed=jnp.array([0.1, 0.0]), dilution_rate=0.5)  # fmt: skip
 
@@ -207,15 +201,15 @@ def test_a_reactors_steady_profile_is_checked(tanks):
 
 
 @pytest.mark.parametrize("kind, place", [("tanks", "X in cell 0"), ("film", "X in biofilm layer 1")])
-def test_a_reactors_washed_out_profile_is_not_converged(chemostat, monkeypatch, kind, place):
+def test_a_reactors_washed_out_profile_is_not_converged(chemostat_kg, monkeypatch, kind, place):
     monkeypatch.setattr(steady, "root_growth_rate", lambda *a, **k: jnp.asarray(-1.0))
     start = jnp.array([0.1, 1e-20])
     if kind == "tanks":
-        reactor = aquakin.TanksInSeries(chemostat, aquakin.SpatialConditions.uniform(T=293.15), 1, 2.0,
+        reactor = aquakin.TanksInSeries(chemostat_kg, aquakin.SpatialConditions.uniform(T=293.15), 1, 2.0,
                                         inlet={"S": 0.1, "X": 0.0}, settings=aquakin.SolverSettings(rtol=1e-7))
         solve = lambda **k: reactor.steady_state(guess=start, **k)
     else:
-        film, params = _film(chemostat), chemostat.default_parameters()
+        film, params = _film(chemostat_kg), chemostat_kg.default_parameters()
         solve = lambda **k: film.steady_state(start, params, warmup=0.0, **k)
     assert solve(check=False).converged
     found, (warned,) = _caught(solve)
