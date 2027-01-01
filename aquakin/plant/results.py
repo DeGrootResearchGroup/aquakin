@@ -30,6 +30,7 @@ from aquakin.integrate._solution import (
     species_columns,
     species_in_unit,
 )
+from aquakin.integrate.checks import CheckReport
 from aquakin.plant.errors import UnknownUnitError
 from aquakin.plant.saved.folder import save_solution
 from aquakin.plant.units import stream_model, unit_model
@@ -590,8 +591,15 @@ class SteadyStateResult:
     converged : bool or jnp.ndarray
         ``True`` if steady state was reached -- the dynamics died out before the
         ``max_time`` cap (forward) or the residual fell below ``tol`` within
-        ``max_iter`` (algebraic PTC). Under an outer ``jit`` / ``grad`` trace
+        ``max_iter`` (algebraic PTC) -- and the state did not fail its ``check``.
+        Under an outer ``jit`` / ``grad`` trace
         this and the other diagnostics are traced arrays.
+    check : CheckReport or None
+        What a check of ``state``, apart from the search, found: ``print`` it to read it.
+        Its ``status`` is ``"ok"``, ``"suspect"`` (a steady state, but one the plant may
+        not reach from its start; see :class:`~aquakin.plant.WashedOutWarning`) or
+        ``"failed"``. ``None`` where nothing was checked: with ``check=False``, under a
+        ``jit``, ``grad`` or ``vmap`` trace, and where the search itself did not converge.
     time : float or None
         The time (plant units) at which a *forward* solve settled, or
         ``max_time`` if it did not; ``None`` for the algebraic solve.
@@ -627,3 +635,4 @@ class SteadyStateResult:
     # (the arclength layer was not invoked). A screen should *exclude* a sample
     # whose operating point does not exist (``method == "past_fold"``).
     operating_point_exists: bool | None = None
+    check: CheckReport | None = None

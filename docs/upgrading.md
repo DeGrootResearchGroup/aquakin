@@ -453,6 +453,12 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   `aquakin.load_model("asm1", parameter_set="bsm")` and save that. A plain `build_bsm2()`
   cannot be saved, because its model is a modified copy of `asm1`.
 
+- **A steady state can now say `converged` is `False` where it said `True`.** The states
+  themselves do not move. `plant.steady_state()`, `plant.run_to_steady_state()` and the
+  reactors' `steady_state()` check what they found, and a state that fails is not
+  converged, with a `CheckWarning`. You will meet it with `criterion="norm"`, which stops
+  before the plant is at rest, and with a loose `tol`. Leave both at their defaults, or
+  pass `check=False` for the earlier verdict. Print `result.check` for the reason.
 - **The sludge age, hydraulic retention time, F:M and MLSS of a plant with a unit
   after its clarifier.** A polishing tank no longer counts as an activated-sludge
   reactor, and the sludge lost is what leaves in the clarifier's overflow. With an

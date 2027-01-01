@@ -22,6 +22,7 @@ import jax.numpy as jnp
 
 from aquakin.core.populations import WASHED_OUT_FRACTION
 from aquakin.integrate._solver import StepBudgetError
+from aquakin.integrate.checks import CheckWarning
 from aquakin.plant.units import ReactionBalanceUnit, unit_model
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
     from aquakin.plant.results import SteadyStateResult
 
 
-class WashedOutWarning(UserWarning):
+class WashedOutWarning(CheckWarning):
     """The steady state found has lost an organism that the plant keeps when it is
     run forward in time from the same start, or that run could not tell."""
 
@@ -92,7 +93,7 @@ def warn_washed_out(
     start: Any,
     result: SteadyStateResult,
     run_forward: Callable[[], SteadyStateResult],
-) -> None:
+) -> str | None:
     """Warn where ``result`` has lost an organism that the plant keeps in time.
 
     Silent for a result that is not converged, one that is itself a forward run, and
@@ -109,15 +110,20 @@ def warn_washed_out(
     run_forward : callable
         ``run_forward()`` integrates the plant forward from ``start`` to its steady state.
 
+    Returns
+    -------
+    str or None
+        What was found, as the warning says it; ``None`` where there is nothing to say.
+
     Warns
     -----
     WashedOutWarning
     """
     if not result.converged or result.method.endswith("forward"):
-        return
+        return None
     lost = washed_out(plant, start, result.state)
     if not lost:
-        return
+        return None
     try:
         run = run_forward()
     except StepBudgetError:
@@ -130,7 +136,7 @@ def warn_washed_out(
         gone = washed_out(plant, start, run.state)
         kept = [organism for organism in lost if organism not in gone]
         if not kept:
-            return
+            return None
         found = (
             f"steady_state() found a steady state without {_listed(kept)}, which its start held. "
             "Run forward in time from the same start, the plant "
@@ -150,6 +156,7 @@ def warn_washed_out(
         stacklevel=2,
         skip_file_prefixes=USER_CALL_SKIP,
     )
+    return found
 
 
 def _listed(organisms: list[LostOrganism]) -> str:

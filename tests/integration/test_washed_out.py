@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 import aquakin.plant.steady_solve as steady_solve
+from aquakin import CheckWarning
 from aquakin.integrate._solver import StepBudgetError
 from aquakin.plant import (
     ADM1DigesterUnit,
@@ -69,6 +70,20 @@ def test_a_failed_digester_that_the_plant_does_not_reach_warns(digester, soured)
     assert "ac (X_ac)" in str(warned.message) and " in dig, " in str(warned.message)
     assert "check_washout=False" in str(warned.message)
     assert warned.filename == __file__
+
+
+def test_a_lost_organism_makes_the_check_suspect(digester, soured):
+    """The soured state is a stable steady state, so it passes the other two findings and stays
+    converged. One event, one warning, which is a ``CheckWarning`` too."""
+    with pytest.warns(CheckWarning) as caught:
+        found = digester.steady_state(fallback=False)
+    assert [type(w.message) for w in caught if issubclass(w.category, CheckWarning)] == [WashedOutWarning]
+    assert found.converged and found.check.status == "suspect"
+    assert [(f.name, f.status) for f in found.check.findings] == [
+        ("stays put", "ok"), ("at rest", "ok"), ("reached", "suspect")]
+    assert "without ac (X_ac)" in found.check.reasons()
+    alone, warned = _washout_warnings(lambda: digester.steady_state(fallback=False, check=False))
+    assert alone.check is None and len(warned) == 1  # its own switch
 
 
 def test_the_check_can_be_skipped(digester, soured, monkeypatch):

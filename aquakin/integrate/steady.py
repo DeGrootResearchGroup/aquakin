@@ -44,7 +44,7 @@ from __future__ import annotations
 import functools
 import inspect
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import equinox as eqx
@@ -77,12 +77,20 @@ class PTCResult:
     converged : jnp.ndarray
         Whether ``residual <= tol`` was reached within ``max_iter`` (scalar
         bool). Eager callers may ``bool(...)`` it.
+    rate : jnp.ndarray, optional
+        ``F`` at ``state``, shape ``(n_states,)``, detached from autodiff: with
+        ``jacobian``, what :mod:`aquakin.integrate.steady_check` judges the state by.
+    jacobian : jnp.ndarray, optional
+        ``dF/dy``, shape ``(n_states, n_states)``, detached from autodiff, where the
+        iteration met its test: the last Newton steps to ``state`` follow it.
     """
 
     state: jnp.ndarray
     residual: jnp.ndarray
     iterations: jnp.ndarray
     converged: jnp.ndarray
+    rate: jnp.ndarray | None = None
+    jacobian: jnp.ndarray | None = None
 
 
 def scaled_resnorm(F: jnp.ndarray, y: jnp.ndarray, floor: float | jnp.ndarray) -> jnp.ndarray:
@@ -589,7 +597,24 @@ def ptc_forward(
     """
     options = dict(dt0=dt0, dt_max=dt_max, growth_cap=growth_cap, max_iter=max_iter, tol=tol)
     options |= dict(scale_floor=scale_floor, nonneg=nonneg, jac_fn=jac_fn)
-    return _ptc_solve(rhs, params, y0, options, refine=True)
+    return _ptc_solve(rhs, params, y0, options, refine=True)[:4]
+
+
+def ptc_search(rhs, params, y0, **options) -> PTCResult:
+    """:func:`ptc_forward`, which takes the same arguments, with the rate and the Jacobian
+    at the state it found."""
+    given = inspect.signature(ptc_forward).bind(rhs, params, y0, **options)
+    given.apply_defaults()
+    found = _ptc_solve(rhs, params, y0, given.kwargs, refine=True)
+    state, residual, iterations, converged, rate, jacobian = found
+    return PTCResult(
+        state=state,
+        residual=residual,
+        iterations=iterations,
+        converged=converged,
+        rate=jax.lax.stop_gradient(rate),
+        jacobian=jax.lax.stop_gradient(jacobian),
+    )
 
 
 def _ptc_corrector(rhs, params, y0, held, **options):
@@ -601,7 +626,7 @@ def _ptc_corrector(rhs, params, y0, held, **options):
     below, and judged against that a washout the plant leaves would count as stable."""
     given = inspect.signature(ptc_forward).parameters.values()
     defaults = {p.name: p.default for p in given if p.kind is p.KEYWORD_ONLY}
-    return _ptc_solve(rhs, params, y0, defaults | options, refine=False, held=held)
+    return _ptc_solve(rhs, params, y0, defaults | options, refine=False, held=held)[:4]
 
 
 def _ptc_solve(rhs, params, y0, options: dict, *, refine: bool, held=None):
@@ -619,6 +644,9 @@ def _ptc_solve(rhs, params, y0, options: dict, *, refine: bool, held=None):
     do leave (a chemostat's washout) shows its growth at both.
 
     ``held`` is the state that says which populations are present, by default ``y0``.
+
+    Returns what :func:`ptc_forward` does, then ``F`` at the state returned and ``dF/dy``
+    where the iteration met its test.
     """
     held = y0 if held is None else held
     tol, scale_floor, jac_fn = options["tol"], options["scale_floor"], options["jac_fn"]
@@ -655,19 +683,22 @@ def _ptc_solve(rhs, params, y0, options: dict, *, refine: bool, held=None):
     def stable(J, y):
         return root_growth_rate(J, y, scale_floor, start=held) <= tol
 
-    def with_traces(y, r):
+    def with_traces(y, r, Fy):
         kept = keep_traces(y, held, F, scale_floor, mask)
-        r_kept = scaled_resnorm(F(kept), kept, scale_floor)
+        F_kept = F(kept)
+        r_kept = scaled_resnorm(F_kept, kept, scale_floor)
         keep = (r <= tol) & (r_kept <= tol)
-        return jnp.where(keep, kept, y), jnp.where(keep, r_kept, r)
+        found = jnp.where(keep, kept, y), jnp.where(keep, r_kept, r)
+        return *found, jnp.where(keep, F_kept, Fy)
 
-    settled = stable(J, y)
+    settled, J_found = stable(J, y), J
     if not isinstance(jac_fn, StructuredJacobian):
         J, _ = release_held_states(J, Fy)
     newton = relative_newton_step(Fy, J, solve, y, scale_floor)
     root = (r <= tol) & (newton <= ROOT_STEP_MAX)
     if not refine:
-        return *with_traces(y, r), k, root & settled
+        y, r, Fy = with_traces(y, r, Fy)
+        return y, r, k, root & settled, Fy, J_found
     fine, F_fine, r_fine = y, Fy, r
     for _ in range(_PTC_REFINE):
         y_next = _moved_state(fine, -solve(J, F_fine), mask)
@@ -679,8 +710,9 @@ def _ptc_solve(rhs, params, y0, options: dict, *, refine: bool, held=None):
         )
     settled = jax.lax.cond(settled | ~root, lambda: settled, lambda: stable(jac(fine), fine))
     converged = root & settled
-    y, r = jnp.where(converged, fine, y), jnp.where(converged, r_fine, r)
-    return *with_traces(y, r), k, converged
+    y, r, Fy = (jnp.where(converged, a, b) for a, b in ((fine, y), (r_fine, r), (F_fine, Fy)))
+    y, r, Fy = with_traces(y, r, Fy)
+    return y, r, k, converged, Fy, J_found
 
 
 def solve_steady_state(
@@ -747,15 +779,14 @@ def solve_steady_state(
         ``state`` carries the IFT gradient w.r.t. ``params``.
     """
     program_added()  # nothing here is cached: outside ``jax.jit`` every call compiles
-    y_star, residual, iterations, converged = ptc_forward(
+    found = ptc_search(
         rhs if primal_rhs is None else primal_rhs, params, y0, jac_fn=jac_fn, **ptc_kwargs
     )
     # The iteration is not reverse-differentiable (a while_loop); block any
     # attempt to differentiate through it and re-inject the exact parameter
     # gradient via the implicit function theorem below.
-    y_star = jax.lax.stop_gradient(y_star)
-    state = _ift_state(rhs, jac_fn, y_star, params)
-    return PTCResult(state=state, residual=residual, iterations=iterations, converged=converged)
+    y_star = jax.lax.stop_gradient(found.state)
+    return replace(found, state=_ift_state(rhs, jac_fn, y_star, params))
 
 
 @dataclass

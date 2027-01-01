@@ -1,7 +1,7 @@
 # Checking a result independently (#2136): list, measurements and design
 
-1 January 2027, on `main` at 28cee64. **A proposal for the owner's approval. Nothing here is built.**
-The first part is what has to be decided; the evidence is in the tables after it.
+1 January 2027, on `main` at 28cee64. **Decided: the owner agreed to all six recommendations on
+1 January 2027.** Pull request 1 (steady states) is built; the rest is not. The evidence is in the tables after the decisions.
 
 ## In short
 
@@ -44,7 +44,7 @@ first time is compilation.
 
 ## What the user types and sees
 
-The numbers are measured. The wording is a proposal.
+The numbers are measured. The wording was the proposal; what is built differs in detail.
 
 **1. A real past bug (#2271), on its unfixed code.** A BSM1 sweep washes the nitrifiers out, then returns to normal conditions.
 `converged` was `True`, with ammonia at 40 g N/m³.
@@ -99,32 +99,23 @@ reasons under it, and a **Verify** button that says it takes minutes. The assist
 - **A flat start is not judged.** Where the loss hardly changes, its slope is only noise.
 - **Steps stay inside the bounds.** My first prototype stepped over them, and that alone gave all its false alarms on gradients.
 
-## Decisions for the owner
+## The owner's decisions (1 January 2027)
 
-1. **What happens to `converged`.**
-   (a) Leave it, and add a separate `check`. (b) `converged` is `True` only if the search finished **and** no check failed;
-   "suspect" leaves it `True` and warns. *Example: the sweep of #2271 becomes `converged=False`; a fit with a misfit far above
-   `sigma` stays `True`, with a warning.* **I recommend (b)**: existing scripts read `converged`, and they are the ones to protect.
-2. **Whether the cheap checks always run.** (a) Always, with `check=False` to skip them. (b) Always, except for fits of a plant.
-   (c) Only when asked. *Example: a 3-parameter fit to 7 days of BSM1 costs 12 more solves, about 66 s, and one gradient of that
-   fit takes 67 s.* **I recommend (a)**: these wrong answers look like right ones, so nobody would think to ask.
-3. **What is "failed" and what is only "suspect".** Proposed: *failed* is a disturbance that grows by more than 0.1 % per day, a
-   state more than 1 % from rest, a small move that improves a fit or a design, a wrong gradient, data that do not respond, or a
-   sample that adds nothing. *Suspect* is a misfit more than 10 times what `sigma` allows (#2333), since a poor model also gives that,
-   and chains that do not agree (`r_hat` above 1.01, as the documentation already says). *Example: a fit whose right answer lies
-   outside the bounds has a misfit of 11 times, and would say "suspect".* **I recommend these**, with the `r_hat` limit measured
-   before it is built; I did not measure it.
-4. **The name and form of the check on request.** `plant.check()` and `aquakin study check` exist and mean other things, so "check" is taken.
-   (a) `aquakin.verify(plant.steady_state, y0=warm)`: the same call, handed to `verify`. (b) `result.verify()`: shorter, but every
-   result must then keep its model and data, and one loaded from a file could not do it. **I recommend (a)**, with
-   `aquakin study verify` on the command line and a button in the editor.
-5. **What is saved.** (a) `fit.yaml`, `design.yaml` and the results of steady studies gain a `check:` block (the word and the reasons).
-   Older files without it read as "not checked", and nothing old is rewritten or judged again. Older versions of aquakin should
-   still read the new files, since they look only for the keys they know. (b) Save nothing and show it once. **I recommend (a).**
-   One consequence: a study whose steady state *failed* its check stops with an error, as one that did not converge does today;
-   a *suspect* one is saved with a warning.
-6. **Which comes first.** The issue has fits, designs, then steady states. **I recommend steady states first**: the check is
-   nearly free, and four of the ten bugs replayed are of that kind.
+1. **`converged` is `True` only if the search finished and no check failed.** "Suspect" leaves it `True` and warns. This
+   holds for `criterion="norm"` too. Existing scripts read `converged`, and they are the ones to protect.
+2. **The cheap checks always run**, for plant fits too, with `check=False` to skip them. These wrong answers look like right
+   ones, so nobody would think to ask.
+3. **Failed**: a disturbance that grows by more than 0.1 % per day, a state more than 1 % from rest, a small move that
+   improves a fit or a design, a wrong gradient, data that do not respond, or a sample that adds nothing. **Suspect**: a misfit
+   more than 10 times what `sigma` allows (#2333), since a poor model also gives that, and chains that do not agree
+   (`r_hat` above 1.01). The `r_hat` limit is measured before it is built.
+4. **The check on request is `aquakin.verify(plant.steady_state, y0=warm)`**, the same call handed to `verify`, with
+   `aquakin study verify` and a button in the editor. (`plant.check()` and `aquakin study check` mean other things, and
+   `result.verify()` would make every result keep its model and data.)
+5. **Fits and studies save a `check:` block** (the word and the reasons). Older files without it read as "not checked";
+   nothing old is rewritten or judged again. A study whose steady state failed stops with an error, as one that did not
+   converge does; a suspect one is saved with a warning.
+6. **Steady states come first**, then fits and designs.
 
 ## How it splits into pull requests
 
@@ -140,6 +131,16 @@ Each is useful alone. Numbers in brackets are the issue's steps.
 6. `verify` for a solve and a gradient, then 7. for a steady state and a fit (7).
 8. `aquakin study verify` and the editor's button (7).
 9. The weekly run on random plants (8), after the random flowsheets of #2135 step 4.
+
+### As built: pull request 1
+
+- **A growth is confirmed by the rates.** A Jacobian can show a growth at a switch of the settler's flux that the plant does
+  not have, so the rates are evaluated 1 % of a state's size either side; both sides must grow (or the one that keeps
+  concentrations positive). Otherwise the finding is "could not tell".
+- **The search hands over its Jacobian**, so a repeat call stays as fast. `run_to_steady_state` has none and compiles one.
+- **A washed-out organism gives one message.** If the check fails, its warning names the organism and no forward run is made.
+  If the state passes, the forward run is made as before, and what it finds makes the check "suspect".
+- A lost organism is the third finding, "reached". #2041 (0.95 % from rest) stays a miss of the 1 % limit.
 
 ## Evidence
 

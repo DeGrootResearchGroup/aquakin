@@ -35,6 +35,7 @@ from aquakin.integrate._solver import (
     saved_steps,
     solve_status,
 )
+from aquakin.integrate.checks import CheckFinding
 from aquakin.integrate.day_tolerance import PerDay, rate_on_clock
 from aquakin.integrate.seam import _run_diffeqsolve
 from aquakin.integrate.steady import root_growth_rate, steady_scale_floor
@@ -47,6 +48,7 @@ from aquakin.plant.results import (
     SteadyStateResult,
 )
 from aquakin.plant.state_checks import check_returned_state, check_solve_start
+from aquakin.plant.steady_check import check_found_state, rates_at
 from aquakin.plant.washed_out import warn_washed_out
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
@@ -90,6 +92,7 @@ def run_to_steady_state(
     criterion: str = "scaled_residual",
     tol: float = STEADY_TOL,
     scale_floor: float | jnp.ndarray | None = None,
+    check: bool = True,
 ) -> SteadyStateResult:
     """Integrate forward until the plant settles to steady state.
 
@@ -176,15 +179,21 @@ def run_to_steady_state(
         Default ``None`` uses the per-state floor :meth:`steady_state`
         describes. Used for the stopping test with ``criterion="scaled_residual"``
         and, with either criterion, for the reported ``residual``.
+    check : bool
+        Check the state the run stopped at, as :meth:`steady_state` does
+        (:mod:`aquakin.integrate.steady_check`): one that a small disturbance would leave, or
+        that is more than 1 % from rest, is not ``converged``, whatever the stopping test
+        said. The first check of a plant compiles its Jacobian (seconds). ``False`` skips
+        it. Default ``True``.
 
     Returns
     -------
     SteadyStateResult
         ``state`` (the operating point), ``converged``, ``time``, the
-        underlying ``solution``, and ``residual`` (the scaled residual of
-        ``state``). With ``criterion="scaled_residual"``, ``converged`` means
+        underlying ``solution``, ``residual`` (the scaled residual of
+        ``state``) and ``check``. With ``criterion="scaled_residual"``, ``converged`` means
         ``residual <= tol``; with ``"norm"``, that the event fired before
-        ``max_time``.
+        ``max_time``; with either, that the state did not fail its check.
 
     Raises
     ------
@@ -197,7 +206,10 @@ def run_to_steady_state(
     Warns
     -----
     RuntimeWarning
-        Where the default limit was not reached within ``max_steps`` (see ``max_time``).
+        Where the default limit was not reached within ``max_steps`` (see ``max_time``),
+        and where a state that met the norm test still changes fast.
+    CheckWarning
+        When the state failed its check, unless the warning above has said so.
 
     Examples
     --------
@@ -251,6 +263,17 @@ def run_to_steady_state(
         ss_rtol=ss_rtol,
         solution=sol,
     )
+    if check:
+        check_found_state(
+            self._solution_plant(),
+            result,
+            y0,
+            (sol.params, t_final, None),
+            _clamped_states(self, int(y0.size), True),
+            said=criterion == "norm" and _norm_test_overstates(result.residual, ss_rtol),
+            remedy='Hold the run to a tighter test (criterion="scaled_residual", the default, '
+            "and a smaller tol=), or run on from the state with solve().",
+        )
     check_returned_state(self, state, sol.params, t_final, 2, minerals=False)
     return result
 
@@ -296,6 +319,11 @@ def _concrete_diagnostics(res) -> tuple[bool, int, float] | None:
         return None
 
 
+def _norm_test_overstates(residual, ss_rtol) -> bool:
+    """Whether a state that met the norm test still changes far faster than it implies."""
+    return bool(residual > NORM_RESIDUAL_WARN_FACTOR * float(ss_rtol))
+
+
 def _warn_if_norm_test_overstates(self, state, F, floor, residual, ss_rtol) -> None:
     """Warn when the norm steady-state test accepts a state that is not steady.
 
@@ -315,13 +343,12 @@ def _warn_if_norm_test_overstates(self, state, F, floor, residual, ss_rtol) -> N
     a couple of orders of magnitude inside this threshold, so it does not
     fire on an ordinary converged solve.
     """
-    threshold = NORM_RESIDUAL_WARN_FACTOR * float(ss_rtol)
-    if not residual > threshold:
+    if not _norm_test_overstates(residual, ss_rtol):
         return
     scaled = jnp.abs(F) / jnp.maximum(jnp.abs(state), floor)
     where = self._describe_state_index(int(jnp.argmax(scaled)))
     warnings.warn(
-        f"run_to_steady_state reported convergence, but {where} is still changing "
+        f"run_to_steady_state's norm test reported convergence, but {where} is still changing "
         f"by {residual:.3g} of its own value per unit time -- {residual / float(ss_rtol):.0f}x "
         f"the ss_rtol={ss_rtol:g} the norm test implies. The norm test compares "
         f"||dy/dt|| with ss_atol + ss_rtol*||y||, so a large and structurally constant "
@@ -801,11 +828,12 @@ def _growth_at(self, rhs, theta, state, start, scale_floor) -> float:
     def growth(y, theta_, start_, floor_):
         lost = (jnp.abs(y) <= floor_) & (y <= 0.0) & (start_ > 0.0)
         y = jnp.where(lost, jnp.minimum(start_, floor_), y)
-        J = jax.jacfwd(lambda v: rhs(v, theta_))(y)
+        if isinstance(rhs, _FrozenRhs):
+            _, J = rates_at(self, y, theta_, rhs.influent_time)
+        else:
+            J = jax.jacfwd(lambda v: rhs(v, theta_))(y)
         return root_growth_rate(J, y, floor_, start=start_)
 
-    if isinstance(rhs, _FrozenRhs):
-        growth = self._solve_cache.built("steady_jit", ("growth", rhs), partial(jax.jit, growth))
     return float(growth(state, theta, jnp.asarray(start), jnp.asarray(scale_floor)))
 
 
@@ -1033,9 +1061,10 @@ def _cached_steady_forward(self, rhs, ptc, influent_time, start):
     Returns
     -------
     tuple
-        ``ptc_forward``'s ``(state, residual, iterations, converged)``.
+        ``ptc_forward``'s ``(state, residual, iterations, converged)``, then the rate and the
+        Jacobian at the state.
     """
-    from aquakin.integrate.steady import ptc_forward
+    from aquakin.integrate.steady import ptc_search
 
     key = (
         float(ptc["dt0"]),
@@ -1048,7 +1077,9 @@ def _cached_steady_forward(self, rhs, ptc, influent_time, start):
     )
 
     def _fwd(y0_, params_, scale_floor_):
-        return ptc_forward(rhs, params_, y0_, scale_floor=scale_floor_, **ptc)
+        found = ptc_search(rhs, params_, y0_, scale_floor=scale_floor_, **ptc)
+        numbers = found.state, found.residual, found.iterations, found.converged
+        return *numbers, found.rate, found.jacobian
 
     jitted = self._solve_cache.built("steady_jit", key, partial(jax.jit, _fwd))
     y0, params, scale_floor = start
@@ -1074,6 +1105,34 @@ def _steady_start(self, params, y0, influent_time, design):
     return params, y0, t
 
 
+def _check_found(self, result, sought, influent_time, rates, *, check, check_washout) -> None:
+    """Check the steady state in ``result`` and set its ``check``.
+
+    With ``check``, whether it is one (:func:`~aquakin.plant.steady_check.check_found_state`);
+    with ``check_washout``, whether one that passed has lost an organism that the plant keeps
+    when it is run forward (:func:`~aquakin.plant.washed_out.warn_washed_out`).
+
+    ``sought`` holds the arguments of :func:`_forward_fallback`, ``rates`` the search's own
+    rate and Jacobian at the state, or ``None``.
+    """
+    _, params, y0, design, *_ = sought
+    if check:
+        check_found_state(
+            self,
+            result,
+            y0,
+            (params, float(influent_time), design),
+            _clamped_states(self, int(y0.size), True),
+            found=rates,
+            remedy="Compare with run_to_steady_state(), or start nearer the state you expect.",
+        )
+    if not check_washout:
+        return
+    message = warn_washed_out(self, y0, result, partial(_forward_fallback, self, *sought))
+    if message is not None and result.check is not None:
+        result.check = result.check.adding(CheckFinding("reached", "suspect", message))
+
+
 def steady_state(
     self,
     params: jnp.ndarray | None = None,
@@ -1096,6 +1155,7 @@ def steady_state(
     arclength: bool = True,
     arclength_kwargs: dict | None = None,
     check_washout: bool = True,
+    check: bool = True,
 ) -> SteadyStateResult:
     """Solve the plant steady state algebraically by pseudo-transient continuation.
 
@@ -1234,12 +1294,20 @@ def steady_state(
         The run takes seconds to minutes and is repeated on each call; without a
         lost organism there is none. ``False`` skips the check. Skipped under a
         ``jit``/``grad`` trace, as the fallback is. Default ``True``.
+    check : bool
+        Check the state found, apart from the search (:mod:`aquakin.integrate.steady_check`):
+        that a small disturbance of it dies out, counting everything ``y0`` held, and that it
+        is within 1 % of rest. What was found is in the result's ``check``; a state that
+        fails is not ``converged``, with a :class:`~aquakin.CheckWarning`. It takes
+        milliseconds. Under a ``jit``, ``grad`` or ``vmap`` trace nothing is checked and
+        ``check`` is ``None``. ``False`` skips it (``check_washout`` is a check of its own).
+        Default ``True``.
 
     Returns
     -------
     SteadyStateResult
         ``state`` (the operating point, IFT-differentiable), ``converged``,
-        ``method="ptc"``, ``iterations`` and ``residual``. ``converged`` needs
+        ``method="ptc"``, ``iterations``, ``residual`` and ``check``. ``converged`` needs
         the residual at most ``tol`` and a Newton step from ``state`` smaller
         than the state (see :func:`aquakin.integrate.steady.ptc_forward`), so a
         state growing without bound, or one of a continuum of steady states (a
@@ -1256,6 +1324,9 @@ def steady_state(
     InfluentRangeWarning
         When ``influent_time`` lies outside a time-varying influent record,
         where the feed is held at the nearest sample.
+    CheckWarning
+        When the state failed its check (see ``check``). No forward run for a lost
+        organism is made then.
     WashedOutWarning
         When the state has lost an organism that ``y0`` held and the plant does
         not lose in time (see ``check_washout``).
@@ -1291,7 +1362,7 @@ def steady_state(
         nonneg=_clamped_states(self, int(y0.size), nonneg),
     )
 
-    def finish(state, converged, iterations, residual):
+    def finish(state, converged, iterations, residual, *rates):
         # A concrete PTC result. A non-converged one escalates through the
         # fallback ladder; when no rung is configured or converges (``None``),
         # the non-converged PTC result is returned as it is. Either is checked
@@ -1322,9 +1393,10 @@ def steady_state(
                 residual=residual,
             )
         check_returned_state(self, result.state, params, influent_time, 3, design=design)
-        if check_washout:
-            args = (rhs, params, y0, design, tol, scale_floor, fallback_kwargs)
-            warn_washed_out(self, y0, result, lambda: _forward_fallback(self, *args))
+        sought = (rhs, params, y0, design, tol, scale_floor, fallback_kwargs)
+        found = rates if result.state is state and rates else None
+        which = dict(check=check, check_washout=check_washout)
+        _check_found(self, result, sought, influent_time, found, **which)
         return result
 
     # The dense, design-free, concrete path reuses a compiled forward solver
@@ -1333,10 +1405,10 @@ def steady_state(
         is_traced(leaf) for leaf in jax.tree_util.tree_leaves((theta, y0, scale_floor))
     )
     if design is None and jac_fn is None and not under_trace:
-        y_star, residual_a, iters_a, conv_a = _cached_steady_forward(
+        y_star, residual_a, iters_a, conv_a, *rates = _cached_steady_forward(
             self, rhs, ptc, influent_time, (y0, params, scale_floor)
         )
-        return finish(y_star, bool(conv_a), int(iters_a), float(residual_a))
+        return finish(y_star, bool(conv_a), int(iters_a), float(residual_a), *rates)
 
     res = solve_steady_state(
         rhs,
@@ -1360,4 +1432,6 @@ def steady_state(
             iterations=res.iterations,
             residual=res.residual,
         )
-    return finish(res.state, *diagnostics)
+    # A coloured Jacobian rests on a probed pattern, which the check does not rely on.
+    rates = (res.rate, res.jacobian) if jac_fn is None else ()
+    return finish(res.state, *diagnostics, *rates)

@@ -62,6 +62,7 @@ from aquakin.core.methanogens import DigesterTemperatureWarning, MethanogensNotG
 from aquakin.core.populations import StoreLimitWarning
 from aquakin.core.registry import register_rate_function, registered_rate_functions
 from aquakin.integrate.batch import BatchReactor, BatchSolution
+from aquakin.integrate.checks import CheckFinding, CheckReport, CheckWarning
 from aquakin.integrate.biofilm import BiofilmReactor, BiofilmSolution
 from aquakin.integrate.calibrate import (
     CalibrationResult,
@@ -304,6 +305,9 @@ __all__ = [
     "CandidateDesign",
     "CandidateScore",
     "CarbonFootprint",
+    "CheckFinding",
+    "CheckReport",
+    "CheckWarning",
     "ChlorineContactUnit",
     "CompiledModel",
     "ComponentBalance",

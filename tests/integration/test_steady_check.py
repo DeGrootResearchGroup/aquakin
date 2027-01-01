@@ -1,0 +1,235 @@
+"""A steady state is checked apart from the search that found it (#2136).
+
+The plant is a 100 m3 tank fed 50 m3/d (D = 0.5 per day) of substrate at 0.1 kg/m3, whose
+biomass settles at S* = Ks D / (mumax - D) = 1/300 kg/m3 and X* = Y (S0 - S*). Washed out, a
+trace of biomass grows by 2 * 0.1 / 0.11 - 0.5 = 1.318 per day. Past searches returned that
+state as converged; here ``trusting`` takes the search's own test of stability away, so that it
+does so again.
+"""
+
+import warnings
+from functools import partial
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+import aquakin
+import aquakin.integrate.steady as steady
+import aquakin.plant.steady_check as plant_check
+from aquakin import CheckWarning
+from aquakin.plant import CSTRUnit, InfluentSeries, Plant
+from aquakin.plant.biogas import per_day_factor
+from tests.conftest import FIXTURES
+
+S_STAR = 1.0 / 300.0
+HEALTHY = np.array([S_STAR, 0.5 * (0.1 - S_STAR)])
+
+
+@pytest.fixture(scope="module")
+def chemostat():
+    return aquakin.load_model_from_file(FIXTURES / "monod_chemostat_kg.yaml")
+
+
+def _plant(chemostat, time_unit="d"):
+    plant = Plant("chemostat", time_unit=time_unit)
+    plant.add_unit(CSTRUnit(name="tank", model=chemostat, volume=100.0, input_port_names=["inlet"],
+                            conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentSeries.constant(chemostat, Q=50.0, S=0.1, X=0.0), to="tank.inlet")
+    return plant
+
+
+@pytest.fixture(scope="module")
+def plant(chemostat):
+    return _plant(chemostat)
+
+
+@pytest.fixture
+def trusting(monkeypatch, chemostat):
+    """A plant whose search takes any root for a stable one."""
+    monkeypatch.setattr(steady, "root_growth_rate", lambda *a, **k: jnp.asarray(-1.0))
+    return _plant(chemostat)
+
+
+def _caught(call):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = call()
+    return result, [w for w in caught if issubclass(w.category, (CheckWarning, RuntimeWarning))]
+
+
+@pytest.mark.parametrize("left", [1e-15, 1e-24])
+def test_a_washed_out_state_the_search_trusts_is_not_converged(trusting, left):
+    """#1583 (the search lowers the biomass to next to nothing) and #2271 (a sweep that starts
+    from what an earlier search left). One message, and no forward run to say it again."""
+    start = jnp.array([0.1, left])
+    believed, silent = _caught(lambda: trusting.steady_state(y0=start, check=False, check_washout=False))
+    assert believed.converged and believed.check is None and silent == []  # as it was
+    np.testing.assert_allclose(believed.state, [0.1, 0.0], atol=1e-12)
+
+    found, (warned,) = _caught(lambda: trusting.steady_state(y0=start))
+    assert found.converged is False and found.check.status == "failed"
+    np.testing.assert_array_equal(found.state, believed.state)
+    assert type(warned.message) is CheckWarning and warned.filename == __file__
+    assert "a small disturbance grows by 1.3e+02 % per day, most in tank.X" in str(warned.message)
+
+
+def test_a_forward_run_that_stops_at_washout_is_not_converged(plant):
+    """Started there, every rate is already small: the run stops at once and was converged."""
+    start = jnp.array([0.1, 1e-12])
+    believed, silent = _caught(lambda: plant.run_to_steady_state(y0=start, check=False))
+    assert believed.converged and believed.check is None and silent == []
+    found, (warned,) = _caught(lambda: plant.run_to_steady_state(y0=start))
+    assert not found.converged and "most in tank.X" in str(warned.message)
+    # Nor one that the run's error took below zero, where the rates do not show the growth.
+    below = plant.run_to_steady_state(y0=start, check=False)
+    below.state = jnp.array([0.1, -1e-15])
+    with pytest.warns(CheckWarning, match=r"most in tank\.X"):
+        plant_check.check_found_state(
+            plant._solution_plant(), below, start, (plant.default_parameters(), 0.0, None), True, remedy="Look.")
+    assert not below.converged
+
+
+def test_a_loose_test_on_seconds_is_not_converged(chemostat):
+    """#2016: 1e-6 per second was the default there, 0.0864 per day. The advice, the default,
+    gives the steady state."""
+    plant = _plant(chemostat, "s")
+    assert per_day_factor(plant) == 86400.0
+    start = jnp.array([0.1, 0.01])
+    believed = plant.run_to_steady_state(y0=start, tol=1e-6, check=False)
+    assert believed.converged and np.max(np.abs(believed.state / HEALTHY - 1.0)) > 0.01
+    with pytest.warns(CheckWarning, match="of its size away from rest"):
+        found = plant.run_to_steady_state(y0=start, tol=1e-6)
+    assert not found.converged
+    right = plant.run_to_steady_state(y0=start)
+    assert right.converged and right.check.status == "ok"
+    np.testing.assert_allclose(right.state, HEALTHY, rtol=1e-3)
+
+
+@pytest.mark.parametrize("options", [
+    {}, {"colored_jacobian": True}, {"max_iter": 1},
+    {"design": {"influent": {"feed": {"Q": jnp.asarray(50.0), "C": jnp.asarray([0.1, 0.0])}}}},
+], ids=["search", "coloured", "forward fallback", "design"])
+def test_a_right_steady_state_passes_on_every_route(plant, options):
+    found, warned = _caught(lambda: plant.steady_state(y0=jnp.array([0.1, 0.01]), **options))
+    assert warned == [] and found.converged and found.check.status == "ok"
+    assert [f.name for f in found.check.findings] == ["stays put", "at rest"]
+    np.testing.assert_allclose(found.state, HEALTHY, rtol=1e-4)
+
+
+def test_a_search_that_does_not_finish_is_not_checked(plant):
+    found = plant.steady_state(y0=jnp.array([0.1, 0.01]), max_iter=1, fallback=False)
+    assert not found.converged and found.check is None
+
+
+def test_nothing_is_checked_under_a_trace(plant, monkeypatch):
+    """``check`` is ``None`` under ``jit``, ``grad`` and ``vmap``, and nothing is computed for
+    it; the gradient is that of the closed form, dS*/dKs = D / (mumax - D) = 1/3."""
+    monkeypatch.setattr(plant_check, "check_steady", None)  # calling it would fail
+    params, Ks = plant.default_parameters(), plant.parameter_index("monod_chemostat_kg.growth.Ks")
+    read = []
+
+    def S(value):
+        found = plant.steady_state(params.at[Ks].set(value), y0=jnp.asarray(HEALTHY))
+        read.append(found.check)
+        return found.state[0]
+
+    assert float(jax.jit(S)(0.01)) == pytest.approx(S_STAR, rel=1e-9)
+    assert float(jax.grad(S)(0.01)) == pytest.approx(1.0 / 3.0, rel=1e-6)
+    np.testing.assert_allclose(jax.vmap(S)(jnp.array([0.01, 0.02])), [S_STAR, 2.0 * S_STAR], rtol=1e-6)
+    assert read and set(read) == {None}
+
+
+def test_a_screen_says_which_samples_failed(trusting):
+    """Each sample is a search of its own, checked as one: of two growth rates started without
+    biomass to speak of, both end at washout, which the slower keeps (0.2 * 0.1 / 0.11 < 0.5)."""
+    options = dict(output_fn=lambda y: y[:1], wrt=["monod_chemostat_kg.growth.mumax"], n_samples=8, seed=0,
+                   y0=jnp.array([0.1, 1e-15]), continuation=False, check_washout=False)  # fmt: skip
+    with pytest.warns(CheckWarning, match=r"most in tank\.X"):
+        screen = trusting.steady_state_dgsm(np.array([[0.2, 2.0]]), **options)
+    converged = np.asarray(screen.converged)
+    assert 0 < converged.sum() < 8
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", CheckWarning)
+        unchecked = trusting.steady_state_dgsm(np.array([[0.2, 2.0]]), check=False, **options)
+    assert np.all(unchecked.converged)
+    np.testing.assert_array_equal(unchecked.outputs, screen.outputs)
+
+
+def test_a_norm_test_that_has_warned_is_not_said_twice(plant):
+    """The norm test's own warning names the state that still moves; the result carries the
+    check's finding, and is not converged."""
+    start = jnp.array([0.1, 0.01])
+    loose = dict(y0=start, criterion="norm", ss_rtol=1e-6, ss_atol=3e-4)
+    found, (warned,) = _caught(lambda: plant.run_to_steady_state(**loose))
+    assert "norm test reported convergence" in str(warned.message)
+    assert not found.converged and found.check.status == "failed"
+
+
+@pytest.fixture(scope="module")
+def tanks(chemostat):
+    return aquakin.TanksInSeries(chemostat, aquakin.SpatialConditions.uniform(T=293.15), 2, 4.0,
+                                 inlet={"S": 0.1, "X": 0.0})
+
+
+def _film(chemostat):
+    """A chemostat with a film so thin that it holds next to nothing."""
+    return aquakin.BiofilmReactor(
+        chemostat, aquakin.SpatialConditions.uniform(1, T=293.15), n_layers=1, thickness=1e-6,
+        area_per_volume=1e-3, diffusivity=1e-4, boundary_layer=1e-4, boundary_diffusivity=1e-4,
+        fixed_mask=np.zeros(2, bool), feed=jnp.array([0.1, 0.0]), dilution_rate=0.5)  # fmt: skip
+
+
+def test_a_reactors_steady_profile_is_checked(tanks):
+    """Two tanks of 2 d each: the first is the plant's tank."""
+    found = tanks.steady_state(guess=jnp.array([0.1, 0.01]))
+    assert found.converged and found.check.status == "ok"
+    np.testing.assert_allclose(found.profile[0, 0], HEALTHY, rtol=1e-6)
+    assert tanks.steady_state(guess=jnp.array([0.1, 0.01]), check=False).check is None
+    traced = []
+    jax.jit(lambda g: traced.append(tanks.steady_state(guess=g)) or traced[0].C)(jnp.array([0.1, 0.01]))
+    assert traced[0].check is None
+    assert tanks.solve(jnp.array([0.1, 0.01]), (0.0, 1.0)).check is None  # a time integration
+
+
+@pytest.mark.parametrize("kind, place", [("tanks", "X in cell 0"), ("film", "X in biofilm layer 1")])
+def test_a_reactors_washed_out_profile_is_not_converged(chemostat, monkeypatch, kind, place):
+    monkeypatch.setattr(steady, "root_growth_rate", lambda *a, **k: jnp.asarray(-1.0))
+    start = jnp.array([0.1, 1e-20])
+    if kind == "tanks":
+        reactor = aquakin.TanksInSeries(chemostat, aquakin.SpatialConditions.uniform(T=293.15), 1, 2.0,
+                                        inlet={"S": 0.1, "X": 0.0}, settings=aquakin.SolverSettings(rtol=1e-7))
+        solve = lambda **k: reactor.steady_state(guess=start, **k)
+    else:
+        film, params = _film(chemostat), chemostat.default_parameters()
+        solve = lambda **k: film.steady_state(start, params, warmup=0.0, **k)
+    assert solve(check=False).converged
+    found, (warned,) = _caught(solve)
+    assert found.converged is False and found.check.status == "failed"
+    assert place in str(warned.message) and warned.filename == __file__
+
+
+def test_a_study_says_why_its_steady_state_failed(trusting):
+    from aquakin.study.simulate import _why
+
+    with pytest.warns(CheckWarning):
+        found = trusting.steady_state(y0=jnp.array([0.1, 1e-15]))
+    assert _why(found).startswith(": a small disturbance grows by")
+    assert _why(trusting.steady_state(max_iter=1, fallback=False)) == ""
+
+
+def test_a_study_stops_at_a_steady_state_that_failed(trusting, tmp_path, monkeypatch):
+    """As its result, and as the start of a run."""
+    from types import SimpleNamespace
+
+    from aquakin.study.common import StudyError
+    from aquakin.study.simulate import _initial_state, _run_simulate
+
+    params, lost = trusting.default_parameters(), jnp.array([0.1, 1e-15])
+    study = SimpleNamespace(initial_state="steady", observables=[], time=None, streams=[], boundaries=False)
+    with pytest.warns(CheckWarning), pytest.raises(StudyError, match="did not converge: a small disturbance grows by"):
+        _run_simulate(trusting, tmp_path, study, params, lost, tmp_path, None)
+    monkeypatch.setattr(trusting, "steady_state", partial(trusting.steady_state, y0=lost))
+    with pytest.warns(CheckWarning), pytest.raises(StudyError, match="the initial state did not converge: a small"):
+        _initial_state(trusting, tmp_path, study, params)

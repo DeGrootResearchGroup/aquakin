@@ -1,0 +1,175 @@
+"""What a check says (:mod:`aquakin.integrate.checks`), and the steady-state check on
+right-hand sides whose steady states and growth rates are known in closed form
+(:mod:`aquakin.integrate.steady_check`)."""
+
+import warnings
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+import aquakin
+from aquakin.integrate.checks import CheckFinding, CheckReport, warn_failed
+from aquakin.integrate.steady_check import SteadyCase, check_steady
+
+OK = CheckFinding("a", "ok", "fine")
+OPEN = CheckFinding("b", "could not tell", "two answers")
+SUSPECT = CheckFinding("c", "suspect", "odd")
+FAILED = CheckFinding("d", "failed", "wrong by 3")
+
+
+@pytest.mark.parametrize("findings, status, reasons", [
+    ((OK,), "ok", ""),
+    ((OK, OPEN), "ok", ""),
+    ((OPEN, SUSPECT), "suspect", "odd"),
+    ((SUSPECT, FAILED, OK), "failed", "odd; wrong by 3"),
+])
+def test_the_worst_finding_is_the_word(findings, status, reasons):
+    report = CheckReport(findings)
+    assert report.status == status and report.reasons() == reasons
+
+
+def test_a_report_prints_its_word_and_every_finding():
+    lines = str(CheckReport((OK,)).adding(FAILED)).splitlines()
+    assert lines[0] == "failed"
+    assert [line.split() for line in lines[1:]] == [["ok", "a", "fine"], ["failed", "d", "wrong", "by", "3"]]
+
+
+def test_only_a_failed_report_warns():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        warn_failed("It", CheckReport((SUSPECT, OPEN)), "Look.")
+    with pytest.warns(aquakin.CheckWarning, match=r"^It failed a check, so it is not converged: wrong by 3\. Look\. check=False"):
+        warn_failed("It", CheckReport((FAILED,)), "Look.")
+
+
+def _check(rhs, state, start, *, per_day=1.0, blocks=(), clamped=True):
+    state, start = np.asarray(state, dtype=float), np.asarray(start, dtype=float)
+    rates = jax.jit(rhs)
+    return check_steady(SteadyCase(
+        state=state, start=start, rate=np.asarray(rates(state)), jacobian=np.asarray(jax.jacfwd(rhs)(state)),
+        rates=rates, per_day=per_day, name=lambda i: f"y{i}", blocks=blocks,
+        clamped=np.broadcast_to(clamped, state.shape),
+    ))  # fmt: skip
+
+
+def _found(report):
+    return {finding.name: finding.status for finding in report.findings}
+
+
+def _chemostat(unit):
+    """Monod growth at D = 0.5 on a feed of 100 g/m3, in ``unit`` of a g/m3: washed out, the
+    biomass grows by 2 * 100 / 110 - 0.5 = 1.318 per day."""
+
+    def rhs(y):
+        S, X = y / unit
+        mu = 2.0 * S / (10.0 + S)
+        return jnp.array([0.5 * (100.0 - S) - mu * X / 0.5, (mu - 0.5) * X]) * unit
+
+    return rhs
+
+
+@pytest.mark.parametrize("unit", [1.0, 1e-3, 1e3], ids=["g", "kg", "mg"])
+@pytest.mark.parametrize("left", [3e-10, 1e-25, 0.0, -1e-12])
+def test_a_washed_out_chemostat_fails_in_any_unit(unit, left):
+    """#1471: washout was reported converged, in kg/m3 from any start. However little of the
+    biomass is left, the start held it. At zero or below the growth is not in the rates, and
+    the caller takes the Jacobian a trace above (``lifted``), as here."""
+    from aquakin.integrate.steady_check import lifted, sizes
+
+    rhs, start = _chemostat(unit), np.array([100.0, 1e-3]) * unit
+    state = np.array([100.0, left]) * unit
+    mask = np.ones(2, dtype=bool)
+    at = lifted(state, start, sizes(state, start, ()), mask)
+    assert (at[1] > 0.0) and (at[1] == state[1] or left <= 0.0)
+    report = _check(rhs, at, start)
+    assert _found(report) == {"stays put": "failed", "at rest": "ok"}
+    assert "grows by 1.3e+02 % per day, most in y1" in report.reasons()
+
+
+def test_the_healthy_chemostat_passes():
+    """S = 10 / 3 and X = 0.5 (100 - S), by hand."""
+    S = 10.0 / 3.0
+    report = _check(_chemostat(1.0), [S, 0.5 * (100.0 - S)], [100.0, 1e-3])
+    assert report.status == "ok"
+
+
+def test_a_biomass_the_start_did_not_hold_is_not_missed():
+    """A plant started without an organism stays without it."""
+    assert _check(_chemostat(1.0), [100.0, 0.0], [90.0, 0.0]).status == "ok"
+
+
+@pytest.mark.parametrize("left, status", [(0.005, "ok"), (0.02, "failed")])
+def test_the_distance_from_rest_is_a_part_of_the_state_on_any_clock(left, status):
+    """``dy/dt = -k (y - 5)``: a state ``left`` of itself from 5, with the clock in days and in
+    seconds, where the rate alone is 86 400 times smaller (#2016)."""
+    y = 5.0 / (1.0 - left)
+    for per_day in (1.0, 86400.0):
+        report = _check(lambda y, k=0.1 / per_day: -k * (y - 5.0), [y], [50.0], per_day=per_day)
+        assert _found(report) == {"stays put": "ok", "at rest": status}
+    if status == "failed":
+        assert report.reasons() == "y0 is still 2 % of its size away from rest"
+
+
+def test_what_is_washing_out_is_measured_against_what_the_start_held():
+    """An inert substance the feed does not bring falls for ever, always its whole size from
+    zero. Once below a thousandth of the start, by less than 1 % of that, it has gone."""
+    assert _check(lambda y: -0.1 * y, [5e-4], [50.0]).status == "ok"
+    assert _check(lambda y: -0.1 * y, [5e-3], [50.0]).status == "failed"
+
+
+def test_a_state_is_measured_against_its_own_block():
+    """0.02 of a state near 1e-3 kg/m3 from rest, beside another unit's 1e5 g/m3."""
+    def rhs(y):
+        return -0.1 * (y - jnp.array([1e5, 1e-3]))
+
+    state, start = [1e5, 1.02e-3], [1e5, 0.0]
+    assert _check(rhs, state, start).status == "ok"
+    assert _check(rhs, state, start, blocks=[np.array([0]), np.array([1])]).status == "failed"
+
+
+def test_a_growth_only_the_jacobian_shows_does_not_count():
+    """At a switch the derivative takes one side: here 3, where the rates pull back to zero on
+    both sides. The sides of a smooth unstable state both grow."""
+    def switched(y):
+        return -jnp.abs(y - 1.0) * jnp.sign(y - 1.0)
+
+    case = dict(state=np.array([1.0]), start=np.array([2.0]), rate=np.zeros(1), jacobian=np.array([[3.0]]),
+                per_day=1.0, name=str, blocks=(), clamped=np.array([True]))  # fmt: skip
+    stays = check_steady(SteadyCase(rates=switched, **case)).findings[0]
+    assert stays.status == "could not tell" and "3e+02 % per day" in stays.detail
+    grows = check_steady(SteadyCase(rates=lambda y: 3.0 * (y - 1.0), **case)).findings[0]
+    assert grows.status == "failed" and "3e+02 % per day" in grows.detail
+
+
+def test_a_spiral_that_grows_fails():
+    """A complex pair of eigenvalues, 0.2 +/- 3i, of a state that may be negative."""
+    A = jnp.array([[0.2, 3.0], [-3.0, 0.2]])
+    report = _check(lambda y: A @ y, [0.0, 0.0], [1.0, 1.0], clamped=False)
+    assert _found(report)["stays put"] == "failed" and "20 % per day" in report.reasons()
+
+
+def test_a_conserved_amount_at_rest_passes_and_one_that_piles_up_fails():
+    """Two states that exchange, whose sum nothing changes: the Jacobian is singular. Fed
+    at a constant rate, the sum has no rest ahead of it."""
+    def exchange(y, fed=0.0):
+        return jnp.array([y[1] - y[0], y[0] - y[1] + fed])
+
+    assert _check(exchange, [2.0, 2.0], [1.0, 3.0]).status == "ok"
+    report = _check(lambda y: exchange(y, 0.1), [2.0, 2.0], [1.0, 3.0])
+    assert "changes by 5 % per day, and no rest is ahead of the state" in report.reasons()
+
+
+def test_a_held_state_is_at_rest():
+    """A state nothing moves (a film's fixed biomass) has a row of zeros and a zero rate."""
+    assert _check(lambda y: jnp.array([0.0 * y[0], -y[1]]), [7.0, 0.0], [7.0, 1.0]).status == "ok"
+
+
+def test_rates_that_are_not_finite_fail():
+    report = _check(lambda y: jnp.sqrt(y) / y - 1.0, [0.0], [1.0])
+    assert _found(report) == {"stays put": "could not tell", "at rest": "failed"}
+
+
+def test_an_empty_state_passes():
+    assert _check(lambda y: y, np.zeros(0), np.zeros(0)).status == "ok"
