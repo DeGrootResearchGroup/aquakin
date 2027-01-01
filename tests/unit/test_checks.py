@@ -11,7 +11,7 @@ import pytest
 
 import aquakin
 from aquakin.integrate.checks import CheckFinding, CheckReport, warn_failed
-from aquakin.integrate.steady_check import SteadyCase, check_steady
+from aquakin.integrate.steady_check import GROWTH_PER_DAY, SteadyCase, check_steady
 
 OK = CheckFinding("a", "ok", "fine")
 OPEN = CheckFinding("b", "could not tell", "two answers")
@@ -183,6 +183,11 @@ def test_switches_that_do_not_depend_on_each_other_are_settled_one_by_one(switch
     found = _check(rhs(grows), state, start).findings[0]
     assert found.status == "failed"
     assert f"grows by 5 % per day, most in y{switches - 1}" in found.detail
+
+
+def test_a_growth_of_exactly_the_limit_passes():
+    """It makes the step to rest singular, and is not above the limit."""
+    assert _check(lambda y: GROWTH_PER_DAY * (y - 1.0), [1.0], [2.0]).status == "ok"
 
 
 def test_a_held_state_is_at_rest():
