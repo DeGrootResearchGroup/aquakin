@@ -12,6 +12,7 @@ import pytest
 import aquakin
 from aquakin.plant import ADM1DigesterUnit, InfluentSeries, Plant
 from aquakin.plant.bsm import bsm1_warm_start, build_bsm1, build_bsm1_closed_loop
+from tests import jit_maps
 
 BSM1_FEED = dict(
     SI=30.0, SS=69.5, XI=51.2, XS=202.32, XB_H=28.17, SNH=31.56, SND=6.95, XND=10.59, SALK=7.0
@@ -103,3 +104,32 @@ def test_bsm1_regrows_its_nitrifiers_after_several_washed_out_points(asm1, setti
         found = plant.steady_state(usual.at[jnp.array(named)].add(change), y0=found.state)
         assert found.converged
     np.testing.assert_allclose(found.state, healthy.state, rtol=1e-3, atol=1e-3)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("route", ["forward", "continuation"])
+def test_bsm1_regrows_its_nitrifiers_lost_on_another_route(asm1, route):
+    """With few iterations the search fails and the forward run or the continuation gives
+    the washed-out points of the sweep. The run left the nitrifiers at -1.8e-8 g COD/m3 and
+    the continuation at zero, and the plant without them was reported converged at the
+    usual growth rate."""
+    jit_maps.release_compiled_programs()  # the module's plants map too many together
+    plant = build_bsm1(asm1)
+    plant.add_influent("feed", asm1.influent(BSM1_FEED, Q=18446.0))
+    usual = plant.default_parameters()
+    index = plant.parameter_index("asm1.muA")
+    healthy = plant.steady_state(usual, y0=bsm1_warm_start(plant)).state
+    if route == "forward":
+        method, points, more = "ptc->forward", (0.1, 0.1), {"max_iter": 2}
+    else:
+        method, points = "continuation", (0.2,)
+        more = {"max_iter": 15, "continuation_from": (usual, healthy)}
+    y = healthy
+    for share in points:
+        lost = plant.steady_state(usual.at[index].multiply(share), y0=y, **more)
+        assert lost.converged and lost.method == method
+        y = lost.state
+    assert 0.0 < plant.named_state(y)["tank5"]["XB_A"] < 1e-9
+    back = plant.steady_state(usual, y0=y)
+    assert back.converged
+    np.testing.assert_allclose(back.state, healthy, rtol=1e-3, atol=1e-3)

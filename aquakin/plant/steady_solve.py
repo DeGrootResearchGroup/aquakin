@@ -673,6 +673,7 @@ def _steady_fallback_ladder(
     seeks the root PTC was seeking: the influent frozen at ``influent_time``,
     with any overrides applied.
     """
+    forward = dict(design=design, tol=tol, nonneg=nonneg, fallback_kwargs=fallback_kwargs)
     if design is not None:
         if continuation_from is not None:
             skipped = "continuation_from and arclength" if arclength else "continuation_from"
@@ -686,7 +687,7 @@ def _steady_fallback_ladder(
             )
         if not fallback:
             return None
-        return _forward_fallback(self, rhs, params, y0, design, tol, scale_floor, fallback_kwargs)
+        return _forward_rung(self, rhs, params, y0, scale_floor, **forward)
     alt = self._steady_continuation_fallback(
         rhs,
         params,
@@ -718,8 +719,42 @@ def _steady_fallback_ladder(
         if arc is not None:
             return arc
     if fallback:
-        return _forward_fallback(self, rhs, params, y0, design, tol, scale_floor, fallback_kwargs)
+        return _forward_rung(self, rhs, params, y0, scale_floor, **forward)
     return None
+
+
+def _forward_rung(
+    self, rhs, params, y0, scale_floor, *, design, tol, nonneg, fallback_kwargs
+) -> SteadyStateResult:
+    """:func:`_forward_fallback` for :func:`_steady_fallback_ladder`, whose answer the next
+    search of a sweep may start from.
+
+    The run's error leaves a population that washed out at a value within its tolerance of
+    zero, on either side of it, and a search that starts below zero sets it to exactly zero.
+    So the answer keeps a trace of each population ``y0`` held
+    (:func:`~aquakin.integrate.steady.keep_traces`), as a search's does. A state where none
+    is lost is returned as the run left it.
+    """
+    from aquakin.integrate.steady import keep_traces, nonneg_mask, scaled_resnorm
+
+    run = _forward_fallback(self, rhs, params, y0, design, tol, scale_floor, fallback_kwargs)
+    test = {"tol": tol, "scale_floor": scale_floor} | (fallback_kwargs or {})
+    floor = jnp.asarray(self._steady_scale_floor(y0, test["scale_floor"]))
+    mask = nonneg_mask(nonneg, int(y0.size))
+
+    def kept(y, theta, start, floor_):
+        return keep_traces(y, start, lambda v: rhs(v, theta), floor_, mask)
+
+    if isinstance(rhs, _FrozenRhs):
+        key = ("traces", rhs, bool(nonneg))
+        kept = self._solve_cache.built("steady_jit", key, partial(jax.jit, kept))
+    theta = params if design is None else (params, design)
+    state = kept(run.state, theta, y0, floor)
+    if bool(jnp.any(state != run.state)):
+        run.state = state
+        run.residual = float(scaled_resnorm(rhs(state, theta), state, floor))
+        run.converged = bool(run.converged and run.residual <= test["tol"])
+    return run
 
 
 def _forward_fallback(self, rhs, params, y0, design, tol, scale_floor, fallback_kwargs):

@@ -119,9 +119,9 @@ performance: `docs/plant_performance.md`; accuracy measurements:
 
 - **A returned steady state is checked in one place**, `state_checks.check_returned_state`,
   which both plant steady solvers call once; a check of a solve's *input* goes in `check_solve_start`.
-- **Arclength must not jump branches**: `arclength_continuation_solve` rejects
-  (and retries shorter) a corrector step farther than `max_correction * dsigma`
-  from its predictor; near a fold it lands on the other branch, hiding the fold.
+- **Arclength must not jump branches**: `arclength_continuation_solve` rejects (and retries shorter) a corrector step
+  farther than `max_correction * dsigma` from its predictor; near a fold it lands on the other branch, hiding the fold.
+- **Every route's answer goes through `keep_traces`** (#2279), judged against its start or last accepted point, not a prediction.
 - **`converged` needs `relative_newton_step <= ROOT_STEP_MAX` besides the
   residual**, which alone accepts an unbounded state or a continuum of roots;
   `release_held_states` first frees a held state (zero row and zero rate).

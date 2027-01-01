@@ -181,6 +181,54 @@ def test_continuation_default_floor_is_relative_for_a_small_state():
     assert abs(float(absolute.state[0]) / root(1e-6) - 1.0) > 0.05
 
 
+def _chemostat_at(dilution):
+    """The chemostat in g/m3, fed at the rate ``dilution(p)``."""
+
+    def rhs(y, p):
+        S, X = y
+        mu = MUMAX * S / (KS + S)
+        rate = dilution(p[0])
+        return jnp.array([rate * (S0 - S) - mu * X / Y, (mu - rate) * X])
+
+    return rhs
+
+
+@pytest.mark.parametrize("route, washed_out", [
+    ("continuation_solve", 4.0), ("arclength_continuation_solve", 1.9),
+])
+def test_a_continuation_keeps_a_trace_of_what_washes_out_on_its_path(route, washed_out):
+    """From D = 1 /d, where S* = 10 and X* = 45, to a rate above mu(S0) = 1.82 /d. The
+    prediction and the clamp took the biomass to exactly zero, and back at D = 1 washout was
+    reported converged. It is kept at a trace, from which washout is refused there, and one
+    that is zero at the known point stays zero."""
+    import aquakin.integrate.steady as steady
+
+    rhs = _chemostat_at(lambda p: p)
+    known, target = jnp.array([1.0]), jnp.array([washed_out])
+    found = getattr(steady, route)(rhs, known, jnp.array([10.0, 45.0]), target)
+    assert bool(found.converged)
+    assert 0.0 < float(found.state[1]) < 1e-10
+    np.testing.assert_allclose(float(found.state[0]), S0, rtol=1e-6)
+    _, _, _, converged = ptc_forward(rhs, known, found.state)
+    assert not bool(converged)
+    absent = getattr(steady, route)(rhs, known, jnp.array([S0, 0.0]), target)
+    assert bool(absent.converged) and float(absent.state[1]) == 0.0
+
+
+def test_a_continuation_past_washout_does_not_end_washed_out():
+    """The feed rate rises from 1 /d to 4 /d halfway along the path, where the biomass washes
+    out, and falls to 1 /d again at its end. Washed out is unstable there, but judged against
+    the prediction, which held no biomass, it was reported converged."""
+    from aquakin.integrate.steady import continuation_solve
+
+    rhs = _chemostat_at(lambda p: 1.0 + 12.0 * p * (1.0 - p))
+    path = (rhs, jnp.array([0.0]), jnp.array([10.0, 45.0]), jnp.array([1.0]))
+    found = continuation_solve(*path, ds0=0.5)
+    assert found.continuation_steps >= 1  # it did pass through washout
+    assert not bool(found.converged)
+    assert float(found.state[1]) > 0.0
+
+
 @pytest.fixture(scope="module")
 def chemostat_kg():
     """The Monod chemostat model with concentrations in kg/m3."""
@@ -205,6 +253,63 @@ def test_plant_chemostat_in_kg_m3_reaches_its_operating_point(chemostat_kg, x0):
     assert bool(ss.converged)
     assert ss.method == "ptc"
     np.testing.assert_allclose(np.asarray(ss.state) * 1e3, [S_STAR, X_STAR], rtol=1e-5)
+
+
+@pytest.fixture(scope="module")
+def washing_out(chemostat_kg):
+    """The 100 m3 tank fed 50 m3/d, its usual parameters, ones with a tenth of the growth
+    rate, at which the biomass washes out, and its feed as a ``design``."""
+    from aquakin.plant import CSTRUnit, Plant
+    from aquakin.plant.influent import InfluentSeries
+
+    plant = Plant("chemostat", time_unit="d")
+    plant.add_unit(CSTRUnit(name="tank", model=chemostat_kg, volume=100.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentSeries.constant(chemostat_kg, Q=50.0, S=0.1, X=0.0),
+                       to="tank.inlet")
+    usual = plant.default_parameters()
+    slow = usual.at[plant.parameter_index("monod_chemostat_kg.growth.mumax")].multiply(0.1)
+    feed = {"influent": {"feed": {"Q": jnp.asarray(50.0), "C": jnp.asarray([0.1, 0.0])}}}
+    return plant, usual, slow, feed
+
+
+@pytest.mark.parametrize("with_design", [False, True], ids=["plain", "design"])
+def test_the_forward_run_keeps_a_trace_of_what_washed_out(washing_out, with_design):
+    """Two points of a sweep that end in the forward run. The second left the biomass at
+    -1e-13 kg/m3, which the next search set to exactly zero, so washout was reported
+    converged at the usual growth rate. It is kept at a trace, from which it grows back."""
+    plant, usual, slow, feed = washing_out
+    more = dict(max_iter=1, design=feed if with_design else None)
+    healthy = jnp.array([S_STAR, X_STAR]) * 1e-3
+    first = plant.steady_state(slow, y0=healthy, **more)
+    assert first.method == "ptc->forward" and float(first.state[1]) > 0.0
+    # Without the clamp the answer is the state as the run left it.
+    as_run = plant.steady_state(slow, y0=first.state, nonneg=False, **more)
+    lost = plant.steady_state(slow, y0=first.state, **more)
+    assert lost.method == as_run.method == "ptc->forward" and lost.converged
+    assert float(as_run.state[1]) < 0.0 < float(lost.state[1]) < 1e-15
+    assert float(lost.state[0]) == float(as_run.state[0])
+    # The residual is that of the state returned: D (S0 - S) / S and D - mu(S0) of the trace.
+    rate = plant.derivative(lost.state, slow)
+    assert lost.residual >= abs(float(rate[0] / lost.state[0])) * (1.0 - 1e-6)
+    assert lost.residual <= as_run.residual
+    back = plant.steady_state(usual, y0=lost.state)
+    assert back.converged
+    np.testing.assert_allclose(np.asarray(back.state), np.asarray(healthy), rtol=1e-5)
+
+
+def test_the_forward_run_leaves_an_absent_or_a_present_population_as_it_is(washing_out):
+    """A biomass of exactly zero at the start stays zero, and where none is lost the answer
+    is the run's, bit for bit."""
+    plant, usual, slow, _ = washing_out
+    absent = plant.steady_state(slow, y0=jnp.array([0.05, 0.0]), max_iter=1)
+    assert absent.method == "ptc->forward" and float(absent.state[1]) == 0.0
+    start = jnp.array([0.05, 0.02])
+    kept, as_run = (plant.steady_state(usual, y0=start, max_iter=1, nonneg=nonneg)
+                    for nonneg in (True, False))
+    assert kept.method == "ptc->forward" and kept.converged
+    np.testing.assert_array_equal(np.asarray(kept.state), np.asarray(as_run.state))
+    assert kept.residual == as_run.residual
 
 
 def _two_cells_and_a_slow_state(y, p):

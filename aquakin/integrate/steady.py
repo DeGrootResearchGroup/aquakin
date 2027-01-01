@@ -53,6 +53,7 @@ import jax.numpy as jnp
 from jax.typing import ArrayLike
 
 from aquakin.core.tolerance import default_atol
+from aquakin.core.tracing import is_traced
 from aquakin.integrate.colored_jacobian import StructuredJacobian
 from aquakin.integrate.exact_zeros import couplings, keep_exact_zeros
 from aquakin.integrate.trace_release import program_added
@@ -254,7 +255,7 @@ def root_growth_rate(
     it, so the eigenvalues that remain are those of the states present. The
     pseudo-transient step never takes a positive state exactly to zero (it
     cuts it by at most ``_PTC_LARGEST_FALL``), and what a search returns
-    keeps a trace of a population that washed out (:func:`_keep_traces`), so one
+    keeps a trace of a population that washed out (:func:`keep_traces`), so one
     is absent only where the start already had it at such a value: from ``1e-37``
     it would take hundreds of days to grow back, longer than any run.
 
@@ -381,7 +382,13 @@ def _moved_state(y: jnp.ndarray, dy: jnp.ndarray, mask: jnp.ndarray | None) -> j
     return clamp_nonneg(y + dy, mask)
 
 
-def _keep_traces(y: jnp.ndarray, y0: jnp.ndarray, problem: _PTCProblem) -> jnp.ndarray:
+def keep_traces(
+    y: jnp.ndarray,
+    y0: jnp.ndarray,
+    F: Callable,
+    scale_floor: float | jnp.ndarray,
+    mask: jnp.ndarray | None,
+) -> jnp.ndarray:
     """``y`` with every washed-out population that ``y0`` held put back at a trace.
 
     A population far below the rounding error of its scale counts as absent
@@ -394,17 +401,42 @@ def _keep_traces(y: jnp.ndarray, y0: jnp.ndarray, problem: _PTCProblem) -> jnp.n
     organism carried between tanks is supplied by its own trace in the others, so the
     states are taken together: the largest set whose rates all vanish when the whole set
     is zero. Oxygen used up along a reactor is supplied from upstream and is left as it is.
+
+    Every route to a steady state ends in this rule, each judged against the last steady
+    state it is sure of: the search and the forward run against their start, a continuation
+    against the last point it accepted, never against its prediction of the next, which can
+    have the population at zero or below.
+
+    Parameters
+    ----------
+    y : jnp.ndarray
+        The state found, shape ``(n,)``.
+    y0 : jnp.ndarray
+        The state it is judged against, shape ``(n,)``.
+    F : callable
+        ``F(y) -> dy/dt`` at the parameters ``y`` was found for.
+    scale_floor : float or jnp.ndarray
+        The scaling floor of :func:`scaled_resnorm`.
+    mask : jnp.ndarray or None
+        The non-negative states (:func:`nonneg_mask`); ``None`` leaves ``y`` as it is.
+
+    Returns
+    -------
+    jnp.ndarray
+        ``y``, bit-identical where no population is lost.
     """
-    if problem.nonneg is None:
+    if mask is None:
         return y
-    trace = jnp.minimum(y0, _PTC_TRACE * problem.scale_floor)
+    trace = jnp.minimum(y0, _PTC_TRACE * scale_floor)
 
     def supplied(carry):
         lost, _ = carry
-        still = lost & (problem.F(jnp.where(lost, 0.0, y)) == 0.0)
+        still = lost & (F(jnp.where(lost, 0.0, y)) == 0.0)
         return still, jnp.any(still != lost)
 
-    low = problem.nonneg & (y < trace)
+    low = mask & (y < trace)
+    if not is_traced(low) and not bool(jnp.any(low)):
+        return y  # outside ``jax.jit`` the loop below compiles ``F`` on every call
     lost, _ = jax.lax.while_loop(lambda carry: carry[1], supplied, (low, jnp.any(low)))
     return jnp.where(lost, trace, y)
 
@@ -560,15 +592,19 @@ def ptc_forward(
     return _ptc_solve(rhs, params, y0, options, refine=True)
 
 
-def _ptc_corrector(rhs, params, y0, **options):
+def _ptc_corrector(rhs, params, y0, held, **options):
     """:func:`ptc_forward`, with its defaults, for a continuation's corrector: it is asked
-    for a point near the path at its own tolerance, so the state is not refined."""
+    for a point near the path at its own tolerance, so the state is not refined.
+
+    It starts from ``y0``, the predicted point, but ``held``, the last point accepted, says
+    which populations are present: the prediction overshoots one that is falling, to zero or
+    below, and judged against that a washout the plant leaves would count as stable."""
     given = inspect.signature(ptc_forward).parameters.values()
     defaults = {p.name: p.default for p in given if p.kind is p.KEYWORD_ONLY}
-    return _ptc_solve(rhs, params, y0, defaults | options, refine=False)
+    return _ptc_solve(rhs, params, y0, defaults | options, refine=False, held=held)
 
 
-def _ptc_solve(rhs, params, y0, options: dict, *, refine: bool):
+def _ptc_solve(rhs, params, y0, options: dict, *, refine: bool, held=None):
     """:func:`ptc_forward`, whose keyword arguments ``options`` holds.
 
     With ``refine``, a converged state is taken ``_PTC_REFINE`` Newton steps further,
@@ -581,7 +617,10 @@ def _ptc_solve(rhs, params, y0, options: dict, *, refine: bool):
     takes one side of the switch, and can show a growth that the dynamics do not have:
     exactly on the root in some plants, just short of it in others. A root the dynamics
     do leave (a chemostat's washout) shows its growth at both.
+
+    ``held`` is the state that says which populations are present, by default ``y0``.
     """
+    held = y0 if held is None else held
     tol, scale_floor, jac_fn = options["tol"], options["scale_floor"], options["jac_fn"]
     if scale_floor is None:
         scale_floor = steady_scale_floor(y0)
@@ -614,10 +653,10 @@ def _ptc_solve(rhs, params, y0, options: dict, *, refine: bool):
     J = jac(y)
 
     def stable(J, y):
-        return root_growth_rate(J, y, scale_floor, start=y0) <= tol
+        return root_growth_rate(J, y, scale_floor, start=held) <= tol
 
     def with_traces(y, r):
-        kept = _keep_traces(y, y0, problem)
+        kept = keep_traces(y, held, F, scale_floor, mask)
         r_kept = scaled_resnorm(F(kept), kept, scale_floor)
         keep = (r <= tol) & (r_kept <= tol)
         return jnp.where(keep, kept, y), jnp.where(keep, r_kept, r)
@@ -753,7 +792,8 @@ def make_continuation_kernels(rhs, jac_fn=None, ptc_kwargs=None):
     ``kernels=`` so a sweep over many target parameter sets (e.g. a sensitivity
     screen) reuses one compilation instead of recompiling per target. The
     predictor and corrector take the parameters as arguments, so a single
-    compilation serves every target.
+    compilation serves every target. The corrector also takes the last accepted
+    state, which says which populations are present (:func:`keep_traces`).
     """
     ptc_kwargs = dict(ptc_kwargs or {})
 
@@ -772,8 +812,8 @@ def make_continuation_kernels(rhs, jac_fn=None, ptc_kwargs=None):
         return jnp.where(jnp.all(jnp.isfinite(y_pred)), y_pred, y)
 
     @jax.jit
-    def correct(params_next, y_pred):
-        return _ptc_corrector(rhs, params_next, y_pred, jac_fn=jac_fn, **ptc_kwargs)
+    def correct(params_next, y_pred, y_last):
+        return _ptc_corrector(rhs, params_next, y_pred, y_last, jac_fn=jac_fn, **ptc_kwargs)
 
     return predict, correct
 
@@ -851,7 +891,7 @@ def continuation_solve(
         ds = min(ds, 1.0 - s)
         y_pred = predict(params_known, dtheta, y, jnp.asarray(s), jnp.asarray(ds))
         params_next = params_known + (s + ds) * dtheta
-        y_new, res, iters, conv = correct(params_next, y_pred)
+        y_new, res, iters, conv = correct(params_next, y_pred, y)
         total_iters += int(iters)
         if bool(conv):
             y = y_new
@@ -920,6 +960,12 @@ class ArclengthResult:
         return jnp.asarray(self.status == "converged")
 
 
+def _arclength_floor(scale, ptc_kwargs):
+    """The residual floor of an arclength path: the one given, or that of its ``scale``."""
+    floor = (ptc_kwargs or {}).get("scale_floor")
+    return steady_scale_floor(scale) if floor is None else floor
+
+
 def make_arclength_kernels(rhs, scale, ptc_kwargs=None):
     """Build the jitted scaled-pseudo-arclength corrector / tangent kernels.
 
@@ -935,10 +981,7 @@ def make_arclength_kernels(rhs, scale, ptc_kwargs=None):
     floor is ``ptc_kwargs["scale_floor"]``, or :func:`steady_scale_floor` of
     ``scale`` when it is absent or ``None``.
     """
-    ptc_kwargs = dict(ptc_kwargs or {})
-    floor = ptc_kwargs.get("scale_floor")
-    if floor is None:
-        floor = steady_scale_floor(scale)
+    floor = _arclength_floor(scale, ptc_kwargs)
     n = int(scale.shape[0])
 
     @jax.jit
@@ -1069,6 +1112,7 @@ def arclength_continuation_solve(
     else:
         corrector, tangent, init_tangent = kernels
     mask = nonneg_mask(nonneg, int(z.shape[0]))
+    floor = _arclength_floor(scale, ptc_kwargs)
     s = 0.0
     tz, ts = init_tangent(z, params_known, dtheta)
     dsig = float(dsigma0)
@@ -1117,7 +1161,9 @@ def arclength_continuation_solve(
         return zp, rp, "converged" if on_target else "failed", max(s_max, 1.0)
 
     def _result(state, res, status, smax, step):
-        y_star = jax.lax.stop_gradient(state)
+        # The clamp takes a population that washes out along the branch to exactly zero.
+        found, start = jax.lax.stop_gradient((state, jnp.asarray(y_known)))
+        y_star = keep_traces(found, start, lambda y: rhs(y, params_known + dtheta), floor, mask)
         return ArclengthResult(
             _ift_state(rhs, None, y_star, params_target),
             res,
