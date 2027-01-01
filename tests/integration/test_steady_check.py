@@ -150,6 +150,20 @@ def test_nothing_is_checked_under_a_trace(plant, monkeypatch):
     assert read and set(read) == {None}
 
 
+def test_a_traced_state_is_left_as_its_search_judged_it(plant, monkeypatch):
+    """A result whose verdict is known but whose state is traced has no value to check."""
+    monkeypatch.setattr(plant_check, "check_steady", None)  # calling it would fail
+
+    def checked(state):
+        result = SteadyStateResult(state=state, converged=True)
+        at = (plant.default_parameters(), 0.0, None)
+        plant_check.check_found_state(plant._solution_plant(), result, HEALTHY, at, True, remedy="Look.")
+        assert result.converged is True and result.check is None
+        return result.state
+
+    np.testing.assert_array_equal(jax.jit(checked)(jnp.asarray(HEALTHY)), HEALTHY)
+
+
 def test_a_screen_says_which_samples_failed(trusting):
     """Each sample is a search of its own, checked as one: of two growth rates started without
     biomass to speak of, both end at washout, which the slower keeps (0.2 * 0.1 / 0.11 < 0.5)."""

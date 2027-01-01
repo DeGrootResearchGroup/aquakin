@@ -174,5 +174,10 @@ def test_rates_that_are_not_finite_fail():
     assert _found(report) == {"stays put": "could not tell", "at rest": "failed"}
 
 
+def test_derivatives_that_are_nowhere_finite_cannot_tell():
+    stays = _check(lambda y: y * jnp.nan, [1.0], [1.0]).findings[0]
+    assert (stays.status, stays.detail) == ("could not tell", "the rates' derivatives are not finite")
+
+
 def test_an_empty_state_passes():
     assert _check(lambda y: y, np.zeros(0), np.zeros(0)).status == "ok"
