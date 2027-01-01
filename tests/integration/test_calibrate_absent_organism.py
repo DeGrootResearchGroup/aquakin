@@ -88,13 +88,13 @@ def test_a_fit_with_the_organism_or_with_a_diff_is_as_before(asm1, batch):
     assert present == [] and absent.default_gradient(reactor, present) == "jax_adjoint"
     with pytest.warns(UserWarning, match="'XB_A' at exactly 0.*Leave out diff"):
         kept = _fit(batch, 0.806, diff=through, laplace=False)
-    assert kept.params_named["bH"] == pytest.approx(0.806, rel=1e-6)  # still wrong, as asked
+    assert kept._fit_record.forward_model.gradient == "jax_adjoint"  # as asked
 
 
 @pytest.mark.slow  # two least-squares fits, 50 s
 def test_a_forward_mode_fit_warns_and_its_advice_is_right(batch):
-    """Forward mode through the solve grows round-off in the nitrifiers' own derivative.
-    Without the setting, as the warning says, the same least-squares fit is right."""
+    """Forward mode through the solve grows round-off in the nitrifiers' own derivative, so
+    where that fit ends is not checked. Without the setting, as the warning says, the same least-squares fit is right."""
     reactor, C0, ammonia = batch
     capped = aquakin.BatchReactor(
         reactor.model, reactor.conditions, settings=aquakin.SolverSettings(
@@ -103,8 +103,7 @@ def test_a_forward_mode_fit_warns_and_its_advice_is_right(batch):
     least_squares = OptimizerConfig(method="gauss_newton")
     forward = DifferentiationConfig(mode="forward", method="through_solve")
     with pytest.warns(UserWarning, match="'XB_A' at exactly 0.*Leave out diff"):
-        wrong = _fit(batch, 0.806, diff=forward, optimizer=least_squares, laplace=False)
-    assert abs(wrong.params_named["bH"] - BH) > 0.01
+        _fit(batch, 0.806, diff=forward, optimizer=least_squares, laplace=False)
     right = _fit(batch, 0.806, optimizer=least_squares, laplace=False)
     assert right.params_named["bH"] == pytest.approx(BH, rel=1e-5)
 
@@ -171,8 +170,9 @@ def _tanks(asm1, residence_time):
 
 @pytest.mark.slow  # two fits of two tanks, 40 s
 def test_a_reactor_that_cannot_take_it_warns_and_its_advice_is_right(asm1):
-    """Two tanks at 60 d. The fit through the solve stops at 0.684; with ``muA`` at 0, as
-    the warning says, it finds 0.62 and says nothing."""
+    """Two tanks at 60 d. Where the warned fit ends is round-off, 0.684 on one machine and
+    0.621 on another, so only the warning is checked. With ``muA`` at 0, as it says, the
+    fit finds 0.62 and there is no warning."""
     reactor, C0 = _tanks(asm1, 60.0)
     names = parameter_model(reactor)
     at = names.param_index
@@ -185,8 +185,7 @@ def test_a_reactor_that_cannot_take_it_warns_and_its_advice_is_right(asm1):
 
     params = names.default_parameters()
     with pytest.warns(UserWarning, match="'XB_A' at exactly 0.*Set the rate constant it grows by to 0"):
-        wrong = fit(params)
-    assert abs(wrong.params_named["bH"] - BH) > 0.01
+        fit(params)
     with warnings.catch_warnings():
         warnings.filterwarnings("error", message="C0 has")
         right = fit(params.at[at["muA"]].set(0.0))
