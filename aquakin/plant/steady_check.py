@@ -105,8 +105,9 @@ def check_found_state(
     if not bool(result.converged):
         return
     state, start = np.asarray(result.state), np.asarray(start, dtype=float)
-    blocks = [np.asarray(i) for i in plant.states_by_unit(jnp.arange(state.size)).values()]
-    blocks = [i for i in blocks if i.size]
+    blocks = [
+        np.arange(first, first + size) for first, size in plant._state_layout.values() if size
+    ]
     signless = np.broadcast_to(np.asarray(clamped), state.shape)
     seen_from = lifted(state, start, sizes(state, start, blocks), signless)
     if found is None or not np.array_equal(seen_from, state):

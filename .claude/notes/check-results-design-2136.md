@@ -140,6 +140,10 @@ Each is useful alone. Numbers in brackets are the issue's steps.
 - **The search hands over its Jacobian**, so a repeat call stays as fast. `run_to_steady_state` has none and compiles one.
 - **A washed-out organism gives one message.** If the check fails, its warning names the organism and no forward run is made.
   If the state passes, the forward run is made as before, and what it finds makes the check "suspect".
+- **Time**, `main` against the branch on one core each, first call then repeats: `steady_state` on BSM1 21.4, 0.070 against
+  21.7, 0.078 s, and on BSM2 93.7, 0.126 against 88.3, 0.133 s; `run_to_steady_state` on BSM1 52.3, 20.2 against
+  54.5, 22.3 s, and on BSM2 204, 80 against 245, 83 s. Every state is bit-identical. A repeat solve does the same work as
+  `main`'s and then the check, 8 ms on BSM2.
 - A lost organism is the third finding, "reached". #2041 (0.95 % from rest) stays a miss of the 1 % limit.
 
 ## Evidence

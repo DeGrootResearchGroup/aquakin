@@ -118,6 +118,19 @@ def test_a_right_steady_state_passes_on_every_route(plant, options):
     np.testing.assert_allclose(found.state, HEALTHY, rtol=1e-4)
 
 
+def test_each_unit_is_a_block_of_its_own(chemostat, monkeypatch):
+    """What is small beside one unit's states is not small for another's."""
+    plant = _plant(chemostat)
+    plant.add_unit(CSTRUnit(name="second", model=chemostat, volume=10.0, input_port_names=["inlet"],
+                            conditions={"T": 293.15}))
+    plant.connect("tank", "second")
+    cases, check = [], plant_check.check_steady
+    monkeypatch.setattr(plant_check, "check_steady", lambda case: cases.append(case) or check(case))
+    assert plant.steady_state(y0=jnp.array([0.1, 0.01, 0.1, 0.01])).check.status == "ok"
+    assert [block.tolist() for block in cases[0].blocks] == [[0, 1], [2, 3]]
+    assert [cases[0].name(i) for i in range(4)] == ["tank.S", "tank.X", "second.S", "second.X"]
+
+
 def test_a_search_that_does_not_finish_is_not_checked(plant):
     found = plant.steady_state(y0=jnp.array([0.1, 0.01]), max_iter=1, fallback=False)
     assert not found.converged and found.check is None
