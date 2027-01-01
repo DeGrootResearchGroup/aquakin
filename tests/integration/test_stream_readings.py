@@ -340,14 +340,15 @@ def test_a_tank_with_more_state_than_its_liquid_is_weighed_in_any_units(asm1, in
     assert mlss == pytest.approx([656.25, 656.25])  # 0.75 * 875 g COD/m3 in both tanks
 
 
-def test_evaluate_notes_an_index_the_model_has_no_states_for():
-    """It raised a ``KeyError`` for a species of ASM1's (``SNH`` and ``SNO`` are
-    there)."""
-    model = aquakin.load_model("asmn_n2o")
+@pytest.mark.parametrize("name", ["asmn_n2o", "asm2d_tud"])
+def test_evaluate_notes_an_index_the_model_has_no_states_for(name):
+    """It raised a ``KeyError`` for a species of ASM1's (of ``asmn_n2o``'s,
+    ``SNH`` and ``SNO`` are there)."""
+    model = aquakin.load_model(name)
     plant = _plant(model, model, model, model)
     ev = plant.evaluate(held_solution(plant, 2), settings=aquakin.plant.EvaluationSettings(indices=True))
     assert "EQI" not in ev.indices
-    assert any("EQI: it is defined on ASM1's states, which 'asmn_n2o' lacks" in n for n in ev.notes)
+    assert any(f"EQI: it is defined on ASM1's states, which '{name}' lacks" in n for n in ev.notes)
 
 
 def test_the_biodegradable_weights_of_a_model_with_two_scales(asm1, in_mg_cod):

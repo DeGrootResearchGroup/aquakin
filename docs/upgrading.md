@@ -452,3 +452,17 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   the benchmark's, start from the `bsm2` template, or build the plant and its influent on
   `aquakin.load_model("asm1", parameter_set="bsm")` and save that. A plain `build_bsm2()`
   cannot be saved, because its model is a modified copy of `asm1`.
+
+- **The sludge age, hydraulic retention time, F:M and MLSS of a plant with a unit
+  after its clarifier.** A polishing tank no longer counts as an activated-sludge
+  reactor, and the sludge lost is what leaves in the clarifier's overflow. With an
+  influent bypass that rejoins ahead of the unit, BSM2's sludge age goes from 14.9 to
+  21.7 d with a 3000 m³ polishing tank, and from 14.7 to 21.7 d with a delay pipe. The
+  shipped benchmark plants give the same figures. To count a polishing tank as
+  before, name it with the others in `plant.sludge_age(sol, reactor_units=[...],
+  effluent_port="polishing.out")`.
+  Two layouts are now refused, where they gave a wrong figure without a message: two
+  trains and a bypass that join in one mixer ahead of such a unit (7.4 d for 10.4 d
+  on a small plant), and a bypass through a tertiary settler whose sludge joins the
+  wastage (5.7 d for 7.1 d). `plant.sludge_age` stops with an error that says what to
+  do, and `plant.evaluate` leaves the four figures out and says why in a note.
