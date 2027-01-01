@@ -197,9 +197,7 @@ sludge.add_influent("feed", adm1.influent(
     {"X_ch": 5.0, "X_pr": 20.0, "X_li": 5.0, "X_I": 25.0,      # kg COD/m³
      "S_IC": 0.04, "S_IN": 0.01, "S_cat": 0.04, "S_an": 0.02}, Q=170.0), to="digester")
 digesting = sludge.steady_state()
-gas = sludge.digester_gas(aquakin.PlantSolution(
-    t=jnp.zeros(1), state=digesting.state[None, :], plant=sludge,
-    params=sludge.default_parameters()))
+gas = sludge.digester_gas(digesting.solution)
 methane = gas.ch4 / 16.0 * 22.414                                       # Nm³/d
 dry = methane * (gas.p_ch4 + gas.p_co2 + gas.p_h2) / gas.p_ch4          # Nm³/d
 print(f"wet {gas.Q[0]:.0f} m³/d, dry {dry[0]:.0f} Nm³/d, methane {methane[0]:.0f} Nm³/d")
@@ -212,19 +210,17 @@ print(f"wet {gas.Q[0]:.0f} m³/d, dry {dry[0]:.0f} Nm³/d, methane {methane[0]:.
 
 A solution keeps the parameters it was solved with (`sol.params`), and the
 evaluation reads it at them; a `params` that differs is refused, naming the
-first parameter that does. A steady state is evaluated as a solution of one
-saved time, whose values are then the figures, without a window; built by hand,
-it is given the parameters it was found at:
+first parameter that does. A steady state is evaluated the same way: its `solution`
+holds the one state, whose values are then the figures, without a window:
 
 ```python
-at_steady = aquakin.PlantSolution(t=jnp.zeros(1), state=steady.state[None, :], plant=plant,
-                                  params=plant.default_parameters())
-print(f"sludge age at steady state: {plant.evaluate(at_steady).sludge['SRT']:.1f} d")
+at_steady = plant.evaluate(steady.solution)
+print(f"sludge age at steady state: {at_steady.sludge['SRT']:.1f} d")
 # sludge age at steady state: 14.2 d
 ```
 
 % invisible-code-block: python
-%     assert f"{plant.evaluate(at_steady).sludge['SRT']:.1f}" == "14.2"
+%     assert f"{at_steady.sludge['SRT']:.1f}" == "14.2"
 
 ## Permit limits
 

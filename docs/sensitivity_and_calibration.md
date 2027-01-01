@@ -2,7 +2,7 @@
 
 Every solve in `aquakin`, of a single reactor or a whole plant, is
 **differentiable**. Rate constants are always passed in as arguments (never
-baked into the rate functions), so you can take exact gradients of any output
+baked into the rate functions), so you can take gradients of any output
 with respect to parameters, conditions or initial states, and use them for
 sensitivity analysis, parameter estimation, experiment design and design
 optimization.
@@ -98,10 +98,11 @@ make it finite by themselves. To get a finite gradient through a stiff reactor:
 - in `calibrate`, use the cap-free adjoint,
   `diff=aquakin.DifferentiationConfig(method="stable")` (batch reactors).
 
-[Differentiation options](#differentiation-options) lists every setting.
+**A finite one can be wrong too**, in every entry, where an organism is at exactly 0 in
+`C0` and nothing feeds it: only forward derivatives and the cap-free adjoint avoid that.
 
-In your own loss, `aquakin.check_finite_gradient(g, what="my loss gradient",
-remedy="...")` raises that kind of error for you.
+[Differentiation options](#differentiation-options) lists every setting. In your own loss,
+`aquakin.check_finite_gradient(g, what="my loss gradient", remedy="...")` raises on `NaN`.
 ```
 
 ## Local and global sensitivity

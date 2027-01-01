@@ -1129,9 +1129,10 @@ def _digester_volume(plant, params) -> float:
 def _influent_flow(run: _SolvedRun) -> float:
     """The plant's mean total influent flow."""
     t_native = np.asarray(run.solution.t_native)
+    design = run.solution._design
     total = np.zeros(t_native.shape)
     for name in run.plant.influents:
-        Q = plant_influent_over_times(run.plant, name, t_native, run.params)[0]
+        Q, _, _ = plant_influent_over_times(run.plant, name, t_native, run.params, design)
         total = total + np.asarray(Q, dtype=float)
     return float(time_average(total, run.t))
 

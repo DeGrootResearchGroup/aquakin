@@ -725,10 +725,10 @@ def reaction_point_term(unit, t, state, inputs, signals, params):
     return unit.reaction_point(state, inputs, params, signals)
 
 
-def unit_terms_at(plant, t, state_full, params_full, names, term, maps=(None, None)):
+def unit_terms_at(plant, t, state_full, params_full, names, term, maps=(None, None), design=None):
     """``term(unit, t, state, inputs, signals, params)`` of each named unit at one
     saved instant, ``{unit: term}``, fed the inputs and signals the plant's RHS
-    assembly hands the unit at ``(t, state_full)``."""
+    assembly hands the unit at ``(t, state_full)`` under the influent override ``design``."""
     import jax.numpy as jnp
 
     state_full = jnp.asarray(state_full)
@@ -736,7 +736,7 @@ def unit_terms_at(plant, t, state_full, params_full, names, term, maps=(None, No
     recycle_map, flow_map = maps
     t = jnp.asarray(t)
     inputs, signals, _ = plant._unit_inputs_and_signals(
-        t, states, params_full, recycle_map=recycle_map, flow_map=flow_map
+        t, states, params_full, design, recycle_map=recycle_map, flow_map=flow_map
     )
     out = {}
     for name in names:
@@ -786,9 +786,12 @@ def unit_terms(plant, solution, params, names, term):
     params_full = plant._coerce_params(params)
     ts = jnp.asarray(solution.t_native)
     states_flat = jnp.asarray(solution.state)
-    maps = plant._recycle.cached_maps(ts[0], plant._split_state(states_flat[0]), params_full)
+    design = solution._design
+    maps = (None, None)  # under a design they are probed, at the overridden influent
+    if design is None:
+        maps = plant._recycle.cached_maps(ts[0], plant._split_state(states_flat[0]), params_full)
     return jax.vmap(
-        lambda t_i, row: unit_terms_at(plant, t_i, row, params_full, names, term, maps)
+        lambda t_i, row: unit_terms_at(plant, t_i, row, params_full, names, term, maps, design)
     )(ts, states_flat)
 
 

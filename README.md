@@ -32,9 +32,12 @@ screened for sensitivity, and used to design the next experiment.
   in one line, with clarifiers, IFAS/MBBR, digestion, disinfection, events
   (pumps, dosing, SBR phases), steady-state solvers and EQI / OCI, carbon
   footprint and cost reporting.
-- **Gradients through everything.** `jax.grad` works through a stiff solve —
-  including a full BSM2 plant — with exact forward sensitivities and a stable
-  adjoint, so derivatives stay finite where naive autodiff breaks down.
+- **Gradients of stiff solves.** Exact forward sensitivities for reactors and
+  plants, and a stable adjoint for `jax.grad` of a plant solve (a full BSM2
+  included) and for `calibrate` of a plant or a batch reactor. The exception is
+  a plain `jax.grad` through `reactor.solve()`, which on a stiff model can be
+  non-finite, or finite and wrong:
+  [which method to use](https://aquakin.readthedocs.io/en/latest/sensitivity_and_calibration.html#differentiating-a-solve).
 - **Calibration and experiment design.** Fit parameters with uncertainty,
   check identifiability before running an experiment, choose sampling times
   and sensors, and propagate uncertainty to design decisions.

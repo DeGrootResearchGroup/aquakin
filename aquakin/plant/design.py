@@ -861,7 +861,7 @@ def sludge_metrics(
     # time compiles a program with an operand per time, which on a 609-day
     # BSM2 run saved every 15 min (about 35,000 times) took tens of GB.
     inf_Q, inf_C, _ = plant_influent_over_times(
-        plant, influent_name, solution.t_native, params_full
+        plant, influent_name, solution.t_native, params_full, solution._design
     )
     inf_Q = per_day(inf_Q, clock)  # (n_t,) m3/d
     # inf_C: (n_t, n_species)
