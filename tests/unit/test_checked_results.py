@@ -21,10 +21,8 @@ FLAGS = {"converged", "success", "succeeded"}
 # Result class -> 1: a success flag without a check. Delete a row when its class gets one; never
 # add one.
 RECORDED = {
-    "aquakin.integrate.calibration.result.CalibrationResult": 1,
     "aquakin.integrate.design.OptimizeResult": 1,
     "aquakin.integrate.experiment_design.ExperimentDesignResult": 1,
-    "aquakin.integrate.fit.FitResult": 1,
     # The kernels' own results: Plant.steady_state and the reactors check what they return.
     "aquakin.integrate.steady.ArclengthResult": 1,
     "aquakin.integrate.steady.ContinuationResult": 1,

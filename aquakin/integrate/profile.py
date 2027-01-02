@@ -743,8 +743,8 @@ def _check_profile_args(grid, delta, optimizer, calibrate_kwargs, forwardable) -
 @dataclass(frozen=True)
 class _Forwardable:
     """The keywords a profile function forwards to its inner fit: the inner
-    fit's public keywords that the profile does not declare itself, less
-    ``laplace``. Built once at import by :meth:`of`, from the real functions,
+    fit's public keywords that the profile does not declare itself, less ``laplace`` and
+    ``check`` (the inner fits are not checked: each holds a parameter off its answer). Built once at import by :meth:`of`, from the real functions,
     so a test that stubs the inner fit still sees its keywords."""
 
     profile: str
@@ -772,7 +772,7 @@ class _Forwardable:
             sorted(
                 name
                 for name in inspect.signature(inner).parameters
-                if not name.startswith("_") and name not in own and name != "laplace"
+                if not name.startswith("_") and name not in own and name not in ("laplace", "check")
             )
         )
         return cls(profile.__name__, inner_name or inner.__name__, names)

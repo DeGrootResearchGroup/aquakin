@@ -67,8 +67,8 @@ result.converged          # True
 n_observed)` for several, its columns in the order of `observed_species`.
 `t_obs` is in the model's time unit unless you pass `time_unit=`. Pass
 **lists** of `C0`, `observations` and `t_obs` for a joint fit of several
-batches. `result.converged` is not checked for you: see
-[When a fit does not converge](#when-a-fit-does-not-converge).
+batches. `result.converged` says whether to trust the fit: see
+[How a fit is checked](#how-a-fit-is-checked).
 
 ### Loss and measurement noise
 
@@ -441,12 +441,44 @@ Anything in the model's parameter vector can be fitted, and is also reached by
   Its coefficients are written as ordinary model parameters in the rate
   expression, so they are fitted and differentiated like any other.
 
+## How a fit is checked
+
+An optimizer that stops says that it is done, not that its answer is right. So
+`calibrate`, `plant.calibrate` and `fit` check every fit that finished, by solving the model
+again near the answer and near the start:
+
+```python
+print(result.check)
+# ok
+#   ok              at a minimum  no small move of a parameter lowers the loss
+#   ok              responds      the loss changes with every fitted quantity
+#   ok              gradient      the gradient at the start is the slope of the loss
+#   ok              misfit        0.78 times what sigma allows
+```
+
+% invisible-code-block: python
+%     assert result.check.status == "ok"
+%     assert [f.name for f in result.check.findings] == ["at a minimum", "responds", "gradient", "misfit"]
+
+- **failed**: moving a parameter by 1 % lowers the loss, the gradient at the start is not the
+  slope of the loss there, or the data respond to nothing that was fitted. `converged` is
+  then `False`, `message` says why, and a warning says what to do.
+- **suspect**: with `loss="nll"` and a `sigma` you gave, the misfit is more than 10 times what
+  that noise allows. The fit may have ended in a wrong minimum, or the model or `sigma` may
+  be wrong; plot it against the data. This warns and leaves `converged` as it is. Without a
+  `sigma` the misfit has no scale, and nothing can be said of it.
+- **could not tell** counts neither for the fit nor against it: for example a start already at the
+  answer, where there is no slope to measure.
+
+The check takes two solves for each fitted quantity and six more; `check=False` skips it. It
+looks close by only, so it cannot see a better minimum far away: start from several places. A
+fit that did not finish, and the fits inside a profile likelihood, are not checked: their
+`check` is `None`.
+
 ## When a fit does not converge
 
-`calibrate` does not warn when the optimizer stops without converging: check
-`result.converged` before using a fit. It is `False`, with a warning, when no
-observation responds to a small change of any fitted quantity: check that what you
-observe depends on what you fit. It is also `False` when the search did not lower the
+`calibrate` does not warn when the optimizer stops without finishing: look at
+`result.converged` before using a fit. It is also `False` when the search did not lower the
 loss and its start is not a minimum, as with a rate constant so large that everything
 it consumes is gone at every sample: start from another value. For any other fit that did not converge:
 

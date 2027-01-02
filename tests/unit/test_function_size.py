@@ -55,7 +55,7 @@ RECORDED_PARAMS = {
     "aquakin/integrate/_solver.py::_run_diffeqsolve": 16,
     "aquakin/integrate/_solver.py::solve_chemistry": 16,
     "aquakin/integrate/biofilm.py::BiofilmReactor.__init__": 21,
-    "aquakin/integrate/calibrate.py::calibrate": 20,
+    "aquakin/integrate/calibrate.py::calibrate": 21,  # check= (owner decision, #2136)
     "aquakin/integrate/calibration/objective.py::_residual_parts": 9,
     "aquakin/integrate/calibration/problem.py::_resolve_datasets": 10,
     "aquakin/integrate/calibration/problem.py::_resolve_problem": 20,
@@ -68,7 +68,7 @@ RECORDED_PARAMS = {
     "aquakin/integrate/events.py::solve_with_events": 18,
     "aquakin/integrate/experiment_design.py::optimize_experiment": 17,
     "aquakin/integrate/experiment_design.py::rank_experiments": 11,
-    "aquakin/integrate/fit.py::fit": 9,
+    "aquakin/integrate/fit.py::fit": 10,  # check= (owner decision, #2136)
     "aquakin/integrate/forward_sensitivity.py::augmented_forward_sensitivity": 14,
     "aquakin/integrate/forward_solve.py::forward_solve": 10,
     "aquakin/integrate/forward_solve.py::staggered_sensitivity_solve": 15,
@@ -84,7 +84,7 @@ RECORDED_PARAMS = {
     "aquakin/plant/bsm/evaluation.py::evaluate_bsm1": 9,
     "aquakin/plant/bsm/evaluation.py::evaluate_bsm2": 11,
     "aquakin/plant/calibrate.py::_resolve_plant_problem": 19,
-    "aquakin/plant/calibrate.py::calibrate_plant": 24,
+    "aquakin/plant/calibrate.py::calibrate_plant": 25,  # check= (owner decision, #2136)
     "aquakin/plant/characterize.py::characterize_influent": 12,
     "aquakin/plant/characterize.py::fractionate": 9,
     "aquakin/plant/design.py::size_activated_sludge": 10,

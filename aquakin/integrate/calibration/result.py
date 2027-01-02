@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from aquakin.integrate._common import Reactor
     from aquakin.integrate.calibration.noise import NoiseInformation
     from aquakin.integrate.calibration.problem import _CalibrationProblem, _ForwardModel
+    from aquakin.integrate.checks import CheckReport
 
 
 # --- Result dataclasses ------------------------------------------------
@@ -191,10 +192,10 @@ class CalibrationResult:
         ``0.5*||residual||^2`` drops. It is therefore not ``-log_likelihood``;
         use ``log_likelihood`` for model comparison.
     converged : bool
-        Whether SciPy declared convergence; ``False`` for a fit whose observations
-        respond to nothing it fits, which SciPy stops at once.
+        Whether the search finished and no check of its answer failed (see ``check``).
+        ``False`` too for a fit whose observations respond to nothing it fits.
     message : str
-        Optimiser status message.
+        Optimiser status message, or the reasons a check failed.
     n_iter : int
         Optimiser iteration count: ``nit`` for the L-BFGS-B optimiser, and the
         Jacobian-evaluation count (``njev``, ~one per trust-region iteration) for
@@ -301,6 +302,13 @@ class CalibrationResult:
         count: the free rate parameters, the fitted initial-pool coordinates of
         every dataset, and with ``sigma="estimate"`` one noise level per
         observed output. See :func:`aquakin.aic`.
+    check : CheckReport, optional
+        What a check of the fit found, apart from the search: whether a small move of any
+        fitted quantity lowers the loss, whether the gradient at the start is the slope of
+        the loss, whether the loss depends on what was fitted and, with ``loss="nll"`` and a
+        ``sigma`` given, whether the misfit is near what it allows. ``None`` with
+        ``check=False``, for a search that did not finish, in a profile's own fits, and on a
+        fit read from a file.
     """
 
     params: jnp.ndarray
@@ -330,6 +338,7 @@ class CalibrationResult:
     n_observations: int | None = None
     n_estimated: int | None = None
     degrees_of_freedom: dict[str, float] | None = None
+    check: CheckReport | None = None
     # What :func:`aquakin.compare_models` checks: a fingerprint of the
     # observations and their times, and whether the objective carried a prior.
     _observations_key: str | None = field(default=None, repr=False)

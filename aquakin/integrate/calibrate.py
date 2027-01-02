@@ -34,6 +34,7 @@ available two ways (``laplace_method``):
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 import jax.numpy as jnp
 import numpy as np
@@ -159,6 +160,7 @@ def calibrate(
     laplace: bool | LaplaceConfig = True,
     free_ic: FreeICConfig | None = None,
     progress=None,
+    check: bool = True,
     _sweep_point: _SweepPoint | None = None,
 ) -> CalibrationResult:
     """MAP fit with optional Laplace posterior approximation.
@@ -321,6 +323,12 @@ def calibrate(
         Called with a :class:`aquakin.Progress` at every objective evaluation;
         raise :class:`aquakin.Cancelled` from it to stop the fit (see
         :mod:`aquakin.progress`).
+    check : bool, optional
+        Check the finished fit apart from the search (default ``True``): at the cost of two
+        solves for each fitted quantity and six more, whether a small move lowers the loss,
+        whether the gradient at the start is right, and whether the misfit is near what a
+        ``sigma`` given with ``loss="nll"`` allows. What fails makes ``converged`` ``False``,
+        and warns; a large misfit only warns. See :attr:`CalibrationResult.check`.
     diff : DifferentiationConfig, optional
         How the data-term gradient / residual Jacobian is formed. Left out, it is
         ``mode="reverse", method="through_solve"``, but for a
@@ -429,6 +437,7 @@ def calibrate(
         stable_adjoint_max_steps=diff.adjoint_max_steps,
         stable_adjoint_low_memory=diff.adjoint_low_memory,
     )
+    cfg = replace(cfg, check=check)
     ic_species, ic_bounds, ic_prior_log_std = _free_ic_fields(free_ic)
 
     if observation_units:

@@ -52,6 +52,8 @@ class _FitConfig:
     laplace_dtmax: float | None
     compiled_cache: dict | None
     laplace_include_ic: bool = False
+    # Whether to check the finished fit (``calibration/fit_check.py``); the entry points set it.
+    check: bool = True
 
     @classmethod
     def from_configs(

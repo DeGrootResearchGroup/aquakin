@@ -1092,6 +1092,7 @@ def calibrate_plant(
     integrator=None,
     diff: DifferentiationConfig = DifferentiationConfig(),
     progress=None,
+    check: bool = True,
     _sweep_point: _SweepPoint | None = None,
 ) -> CalibrationResult:
     """MAP-calibrate a plant's parameters against an output stream.
@@ -1212,6 +1213,12 @@ def calibrate_plant(
         Called with a :class:`aquakin.Progress` at every objective evaluation;
         raise :class:`aquakin.Cancelled` from it to stop the fit (see
         :mod:`aquakin.progress`).
+    check : bool, optional
+        Check the finished fit apart from the search (default ``True``): at the cost of two
+        solves for each fitted quantity and six more, whether a small move lowers the loss,
+        whether the gradient at the start is right, and whether the misfit is near what a
+        ``sigma`` given with ``loss="nll"`` allows. What fails makes ``converged`` ``False``,
+        and warns; a large misfit only warns. See :attr:`CalibrationResult.check`.
 
     Returns
     -------
@@ -1254,6 +1261,7 @@ def calibrate_plant(
         check_finite=check_finite and diff.check_finite,
         compiled_cache=point.compiled_cache,
     )
+    cfg = replace(cfg, check=check)
     ic_species, ic_bounds, ic_prior_log_std = _free_ic_fields(free_ic)
 
     plant = plant._solution_plant()  # the plant as it stands, compiled

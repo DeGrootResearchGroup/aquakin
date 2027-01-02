@@ -272,6 +272,7 @@ aquakin/
 │   │   │   ├── noise.py             #   small-sample correction of an estimated noise:
 │   │   │   │                        #   degrees of freedom per output and parameter
 │   │   │   ├── response.py          #   nothing_responds(): no observation moves with the fit
+│   │   │   ├── fit_check.py         #   check_fit: a finished fit checked apart from its search
 │   │   │   ├── absent.py            #   the gradient of a fit without one of its organisms
 │   │   │   ├── driver.py            #   _run_fit / _fit_result: shared with Plant.calibrate
 │   │   │   ├── sampling.py          #   sample_posterior(): random-walk Metropolis on the
