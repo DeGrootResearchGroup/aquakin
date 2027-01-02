@@ -85,16 +85,19 @@ def test_a_wrong_gradient_fails(wrong):
     assert "diff=" in fit_remedy(report)
 
 
-def test_a_slope_claimed_where_there_is_none_fails():
-    """Its two measures are both next to zero, so neither is near a part of the other."""
-    smooth = _case(TRUTH).loss
-    level = smooth(np.array([3.0, 0.4]))
-
-    def loss(x):
-        near = np.all(np.abs(x - [3.0, 0.4]) < 0.05)
-        return level + 1e-9 * np.sin(1e4 * x[0]) if near else smooth(x)
-
-    assert _found(_case(TRUTH, loss=loss))["gradient"] == "failed"
+def test_a_slope_too_narrow_to_measure_says_nothing_of_the_gradient():
+    """Exact data, with an estimated noise, started at the answer: the loss is the logarithm of
+    the solver's error, whose slope there is right and holds for far less than a step. The two
+    measures differ, by little beside what the gradient says."""
+    off = 1e-7
+    case = _case(
+        [0.5], start=[0.5], own=np.ones(1, dtype=bool), lb=np.full(1, -np.inf),
+        ub=np.full(1, np.inf), names=["k"], likelihood=6.0, exact=True,
+        loss=lambda x: 12.0 * np.log(abs(x[0] - 0.5 - off)),
+        gradient=lambda x: 12.0 / (x - 0.5 - off),
+    )
+    assert _found(case)["gradient"] == "could not tell"
+    assert check_fit(case).status == "ok"
 
 
 def test_a_gradient_is_checked_from_a_start_on_its_bounds():

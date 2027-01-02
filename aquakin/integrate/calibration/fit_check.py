@@ -305,7 +305,7 @@ def _gradient(case: FitCase, start: float, along: np.ndarray | None) -> CheckFin
         if _agree(claimed, measured):
             return right
         closer = _slope(case, start, way, SLOPE_STEPS[1])
-        if not _agree(measured, closer, SLOPE_TOLERANCE * abs(claimed)):
+        if not _agree(measured, closer):
             return CheckFinding(name, "could not tell", "the slope at the start is not smooth")
         if _agree(claimed, closer, abs(measured - closer)):
             return right
