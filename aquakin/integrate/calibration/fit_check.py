@@ -252,7 +252,8 @@ def _gradient(case: FitCase, start: float) -> CheckFinding:
             continue
         claimed = float(scaled / case.sizes(case.start) @ along)
         measured = [_slope(case, start, along, h) for h in SLOPE_STEPS]
-        if abs(claimed) <= FLAT * abs(start) or not _agree(*measured):
+        known = _agree(*measured, SLOPE_TOLERANCE * abs(claimed))
+        if abs(claimed) <= FLAT * abs(start) or not known:
             return CheckFinding(name, "could not tell", "the slope at the start is not smooth")
         if _agree(claimed, measured[1], abs(measured[0] - measured[1])):
             return CheckFinding(name, "ok", "the gradient at the start is the slope of the loss")

@@ -76,6 +76,18 @@ def test_a_wrong_gradient_fails(wrong):
     assert "diff=" in fit_remedy(report)
 
 
+def test_a_slope_claimed_where_there_is_none_fails():
+    """Its two measures are both next to zero, so neither is near a part of the other."""
+    smooth = _case(TRUTH).loss
+    level = smooth(np.array([3.0, 0.4]))
+
+    def loss(x):
+        near = np.all(np.abs(x - [3.0, 0.4]) < 0.05)
+        return level + 1e-9 * np.sin(1e4 * x[0]) if near else smooth(x)
+
+    assert _found(_case(TRUTH, loss=loss))["gradient"] == "failed"
+
+
 def test_a_gradient_is_checked_from_a_start_on_its_bounds():
     """The slope is taken along the directions that have room, from the lower bound of one
     parameter and the upper bound of the other."""
@@ -119,7 +131,8 @@ def test_a_start_that_no_longer_solves_says_nothing_of_the_gradient():
 
 def test_a_loss_nothing_changes_fails():
     """All of ``a exp(-b t)`` is gone by the first sample."""
-    gone = _case([2.0, 1e4], loss=lambda x: float(np.mean(_model(TRUTH) ** 2)))
+    gone = _case([2.0, 1e4], loss=lambda x: float(np.mean(_model(TRUTH) ** 2)),
+                 gradient=lambda x: np.zeros(2))
     report = check_fit(gone)
     assert report.status == "failed"
     assert report.reasons() == "the loss does not change with a, b"
