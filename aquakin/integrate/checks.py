@@ -74,6 +74,25 @@ class CheckReport:
         return "\n".join([self.status, *lines])
 
 
+def warn_checked(what: str, report: CheckReport, remedy: str) -> None:
+    """Warn that ``what`` failed its check (:func:`warn_failed`), or that the check found it
+    suspect; silent for a report that is ``"ok"``. Takes what :func:`warn_failed` does.
+
+    Warns
+    -----
+    CheckWarning
+    """
+    if report.status == "suspect":
+        warnings.warn(
+            f"{what} converged, and a check found it suspect: {report.reasons()}. {remedy} "
+            "check=False skips the check.",
+            CheckWarning,
+            stacklevel=2,
+            skip_file_prefixes=USER_CALL_SKIP,
+        )
+    warn_failed(what, report, remedy)
+
+
 def warn_failed(what: str, report: CheckReport, remedy: str) -> None:
     """Warn that ``what`` failed its check; silent for a report that did not fail.
 

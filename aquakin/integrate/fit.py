@@ -20,8 +20,16 @@ from scipy.optimize import minimize
 
 from aquakin.integrate._common import Reactor, native_time_factor
 from aquakin.integrate._config import on_inlet_clock
+from aquakin.integrate.calibration.fit_check import (
+    FitCase,
+    check_fit,
+    failed_message,
+    fit_remedy,
+)
 from aquakin.integrate.calibration.loss import _data_mean_square, _objective_scale
+from aquakin.integrate.calibration.multistart import unless_unsolved
 from aquakin.integrate.calibration.problem import _check_dataset
+from aquakin.integrate.checks import CheckReport, warn_checked
 from aquakin.integrate.reactor_parameters import parameter_model, parameter_vector
 
 _DEPRECATED = (
@@ -49,11 +57,15 @@ class FitResult:
         Final loss (sum of squared residuals), in the square of the data's
         unit.
     converged : bool
-        Whether scipy's optimizer reported success.
+        Whether scipy's optimizer reported success, and no check of its answer failed.
     message : str
-        Optimizer status message.
+        Optimizer status message, or the reasons a check failed.
     n_iter : int
         Number of iterations taken.
+    check : CheckReport, optional
+        What a check of the fit found, apart from the search, as
+        :attr:`CalibrationResult.check` says it; ``None`` with ``check=False``, and for a
+        search that did not finish.
     """
 
     params: jnp.ndarray
@@ -62,6 +74,7 @@ class FitResult:
     converged: bool
     message: str
     n_iter: int
+    check: CheckReport | None = None
 
 
 def fit(
@@ -75,6 +88,7 @@ def fit(
     initial_params: jnp.ndarray | None = None,
     observed_species: list[str] | None = None,
     time_unit: str | None = None,
+    check: bool = True,
 ) -> FitResult:
     """
     Least-squares fit of selected parameters to time-series observations.
@@ -137,6 +151,9 @@ def fit(
         a user who standardizes on e.g. hours can pass the same hour-valued
         ``t_obs`` here as to ``solve``. Default ``None`` interprets ``t_obs`` in
         the native unit. The fitted rate constants are always in native units.
+    check : bool, optional
+        Check the finished fit apart from the search (default ``True``), as
+        :func:`aquakin.calibrate` does.
 
     Returns
     -------
@@ -146,6 +163,8 @@ def fit(
     -----
     DeprecationWarning
         Always: ``fit`` is deprecated in favour of :func:`aquakin.calibrate`.
+    CheckWarning
+        When the fit failed its check.
 
     Notes
     -----
@@ -257,12 +276,42 @@ def fit(
         bounds=bounds_list if use_bounds else None,
     )
 
-    final_full = p0_full.at[free_indices_arr].set(jnp.asarray(result.x))
-    return FitResult(
-        params=final_full,
+    fitted = FitResult(
+        params=p0_full.at[free_indices_arr].set(jnp.asarray(result.x)),
         params_named={name: float(v) for name, v in zip(free_params, result.x, strict=True)},
         loss=float(result.fun) * loss_scale,
         converged=bool(result.success),
         message=str(result.message),
         n_iter=int(result.nit),
     )
+    if check and fitted.converged:
+        size = data_sum_square / loss_scale
+        _check(fitted, _np_loss_and_grad, (x0_np, result.x), bounds_list, size)
+    return fitted
+
+
+def _check(fitted: FitResult, loss_and_gradient, ends, bounds, data_loss: float) -> None:
+    """Check a finished :func:`fit`: give ``fitted`` its ``check``, and, where that failed,
+    take its ``converged`` back and warn.
+
+    Takes the loss the optimizer saw, the start and the answer, the bounds as pairs, and the
+    loss of a model that predicts zero."""
+    lb, ub = np.array(bounds, dtype=float).T
+    names = list(fitted.params_named)
+    report = check_fit(
+        FitCase(
+            loss=lambda x: unless_unsolved(loss_and_gradient)(x)[0],
+            gradient=lambda x: loss_and_gradient(x)[1],
+            start=np.asarray(ends[0], dtype=float),
+            answer=np.asarray(ends[1], dtype=float),
+            own=np.ones(len(names), dtype=bool),
+            lb=lb,
+            ub=ub,
+            names=names,
+            data_loss=data_loss,
+        )
+    )
+    fitted.check = report
+    if report.status == "failed":
+        fitted.converged, fitted.message = False, failed_message(report)
+    warn_checked("The fit", report, fit_remedy(report))

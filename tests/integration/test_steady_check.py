@@ -22,6 +22,7 @@ from aquakin.plant import CSTRUnit, InfluentSeries, Plant, StorageTank, TakacsCl
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.bsm import build_bsm1
 from aquakin.plant.results import SteadyStateResult
+from tests.helpers import result_and_warnings
 from tests.integration.test_steady_path import BSM1_FEED
 
 S_STAR = 1.0 / 300.0
@@ -48,23 +49,16 @@ def trusting(monkeypatch, chemostat_kg):
     return _plant(chemostat_kg)
 
 
-def _caught(call):
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        result = call()
-    return result, [w for w in caught if issubclass(w.category, (CheckWarning, RuntimeWarning))]
-
-
 @pytest.mark.parametrize("left", [1e-15, 1e-24])
 def test_a_washed_out_state_the_search_trusts_is_not_converged(trusting, left):
     """#1583 (the search lowers the biomass to next to nothing) and #2271 (a sweep that starts
     from what an earlier search left). One message, and no forward run to say it again."""
     start = jnp.array([0.1, left])
-    believed, silent = _caught(lambda: trusting.steady_state(y0=start, check=False, check_washout=False))
+    believed, silent = result_and_warnings(lambda: trusting.steady_state(y0=start, check=False, check_washout=False))
     assert believed.converged and believed.check is None and silent == []  # as it was
     np.testing.assert_allclose(believed.state, [0.1, 0.0], atol=1e-12)
 
-    found, (warned,) = _caught(lambda: trusting.steady_state(y0=start))
+    found, (warned,) = result_and_warnings(lambda: trusting.steady_state(y0=start))
     assert found.converged is False and found.check.status == "failed"
     np.testing.assert_array_equal(found.state, believed.state)
     assert type(warned.message) is CheckWarning and warned.filename == __file__
@@ -74,9 +68,9 @@ def test_a_washed_out_state_the_search_trusts_is_not_converged(trusting, left):
 def test_a_forward_run_that_stops_at_washout_is_not_converged(plant):
     """Started there, every rate is already small: the run stops at once and was converged."""
     start = jnp.array([0.1, 1e-12])
-    believed, silent = _caught(lambda: plant.run_to_steady_state(y0=start, check=False))
+    believed, silent = result_and_warnings(lambda: plant.run_to_steady_state(y0=start, check=False))
     assert believed.converged and believed.check is None and silent == []
-    found, (warned,) = _caught(lambda: plant.run_to_steady_state(y0=start))
+    found, (warned,) = result_and_warnings(lambda: plant.run_to_steady_state(y0=start))
     assert not found.converged and "most in tank.X" in str(warned.message)
     # Nor one that the run's error took below zero, where the rates do not show the growth.
     below = plant.run_to_steady_state(y0=start, check=False)
@@ -108,7 +102,7 @@ def test_a_loose_test_on_seconds_is_not_converged(chemostat_kg):
     {"design": {"influent": {"feed": {"Q": jnp.asarray(50.0), "C": jnp.asarray([0.1, 0.0])}}}},
 ], ids=["search", "coloured", "forward fallback", "design"])
 def test_a_right_steady_state_passes_on_every_route(plant, options):
-    found, warned = _caught(lambda: plant.steady_state(y0=jnp.array([0.1, 0.01]), **options))
+    found, warned = result_and_warnings(lambda: plant.steady_state(y0=jnp.array([0.1, 0.01]), **options))
     assert warned == [] and found.converged and found.check.status == "ok"
     assert [f.name for f in found.check.findings] == ["stays put", "at rest"]
     np.testing.assert_allclose(found.state, HEALTHY, rtol=1e-4)
@@ -185,7 +179,7 @@ def test_a_norm_test_that_has_warned_is_not_said_twice(plant):
     check's finding, and is not converged."""
     start = jnp.array([0.1, 0.01])
     loose = dict(y0=start, criterion="norm", ss_rtol=1e-6, ss_atol=3e-4)
-    found, (warned,) = _caught(lambda: plant.run_to_steady_state(**loose))
+    found, (warned,) = result_and_warnings(lambda: plant.run_to_steady_state(**loose))
     assert "norm test reported convergence" in str(warned.message)
     assert not found.converged and found.check.status == "failed"
 
@@ -228,7 +222,7 @@ def test_a_reactors_washed_out_profile_is_not_converged(chemostat_kg, monkeypatc
         film, params = _film(chemostat_kg), chemostat_kg.default_parameters()
         solve = lambda **k: film.steady_state(start, params, warmup=0.0, **k)
     assert solve(check=False).converged
-    found, (warned,) = _caught(solve)
+    found, (warned,) = result_and_warnings(solve)
     assert found.converged is False and found.check.status == "failed"
     assert place in str(warned.message) and warned.filename == __file__
 

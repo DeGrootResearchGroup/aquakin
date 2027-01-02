@@ -4,7 +4,7 @@ the multistart checks, the starting point, the run itself and the result."""
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import jax.numpy as jnp
 import numpy as np
@@ -17,6 +17,13 @@ from aquakin.integrate._config import (
 )
 from aquakin.integrate.calibration.coords import _ic_theta_from_pools, _joint_names
 from aquakin.integrate.calibration.criteria import _fit_statistics
+from aquakin.integrate.calibration.fit_check import (
+    calibration_case,
+    check_fit,
+    failed_message,
+    fit_remedy,
+    nothing_responds_report,
+)
 from aquakin.integrate.calibration.laplace import (
     _at_bound_named,
     _at_bound_sides,
@@ -32,6 +39,7 @@ from aquakin.integrate.calibration.multistart import (
 from aquakin.integrate.calibration.objective import _build_objective, _check_start_gradient
 from aquakin.integrate.calibration.response import nothing_responds
 from aquakin.integrate.calibration.result import CalibrationResult, _FitRecord
+from aquakin.integrate.checks import warn_checked
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:
@@ -39,6 +47,7 @@ if TYPE_CHECKING:
     from aquakin.integrate.calibration.config import OptimizerConfig
     from aquakin.integrate.calibration.objective import _FitConfig
     from aquakin.integrate.calibration.problem import _CalibrationProblem
+    from aquakin.integrate.checks import CheckReport
 
 
 #: What a fit whose observations nothing it fits can move says of itself.
@@ -211,6 +220,49 @@ def _fitted_pools(problem: _CalibrationProblem, ic_opt):
     return C0_fitted, ic_named, fractions
 
 
+class _Verdict(NamedTuple):
+    """Whether a fit is converged, its message, and what its check found."""
+
+    converged: bool
+    message: str
+    report: CheckReport | None
+
+
+def _verdict(
+    problem: _CalibrationProblem, fm, cfg: _FitConfig, bundle, result, opt_bounds, ends, sides
+) -> _Verdict:
+    """What to say of a finished search, warned of where it is not that the fit is right.
+
+    Nothing is asked of a grid point of a profile: it holds a quantity away from its answer,
+    what is left to fit there may do nothing, and there are many of them. A search that did
+    not finish is not checked either. ``ends`` is the start and the answer, in the
+    optimizer's coordinates, and ``sides`` the bound each quantity ended on."""
+    finished = _Verdict(bool(result.success), str(result.message), None)
+    if cfg.compiled_cache is not None:
+        return finished
+    start, answer = ends
+    gradient = bundle.value_and_grad(answer)[1]
+    if nothing_responds(problem, fm, bundle, start, answer, gradient):
+        warnings.warn(
+            f"calibrate: {_NOTHING_RESPONDS} "
+            f"({', '.join(_joint_names(problem))}), so the fit learned nothing from the data. "
+            "Check that what you observe depends on them: an inert species does not, and "
+            "the gas in a digester's headspace is read from the digester, not from its "
+            "effluent stream.",
+            RuntimeWarning,
+            skip_file_prefixes=USER_CALL_SKIP,
+        )
+        report = nothing_responds_report(_NOTHING_RESPONDS) if cfg.check else None
+        return _Verdict(False, _NOTHING_RESPONDS, report)
+    if not (cfg.check and finished.converged):
+        return finished
+    n_at_bound = int(np.sum(sides != ""))
+    report = check_fit(calibration_case(problem, cfg, bundle, opt_bounds, ends, n_at_bound))
+    warn_checked("The fit", report, fit_remedy(report))
+    converged = report.status != "failed"
+    return _Verdict(converged, finished.message if converged else failed_message(report), report)
+
+
 def _fit_result(
     problem: _CalibrationProblem, fm, cfg: _FitConfig, bundle, result, opt_bounds, theta0
 ):
@@ -276,23 +328,9 @@ def _fit_result(
     # across optimizers (the Gauss-Newton path's ``r.cost`` drops the nll
     # sum(log(sigma)) normaliser; evaluating the objective puts both on scale),
     # and in the loss's own units (the optimiser saw it divided by loss_scale).
-    scaled_loss, gradient = bundle.value_and_grad(theta_opt)
-    reported_loss = float(scaled_loss) * bundle.loss_scale
-    # A grid point of a profile fits what is left once one quantity is held,
-    # which the data may well not see: only a fit of its own is told.
-    unseen = cfg.compiled_cache is None and nothing_responds(
-        problem, fm, bundle, theta0, theta_opt, gradient
-    )
-    if unseen:
-        warnings.warn(
-            f"calibrate: {_NOTHING_RESPONDS} "
-            f"({', '.join(_joint_names(problem))}), so the fit learned nothing from the data. "
-            "Check that what you observe depends on them: an inert species does not, and "
-            "the gas in a digester's headspace is read from the digester, not from its "
-            "effluent stream.",
-            RuntimeWarning,
-            skip_file_prefixes=USER_CALL_SKIP,
-        )
+    reported_loss = float(bundle.value_and_grad(theta_opt)[0]) * bundle.loss_scale
+    ends = (theta0, theta_opt)
+    verdict = _verdict(problem, fm, cfg, bundle, result, opt_bounds, ends, sides)
     laplace_fields = laplace_out._asdict()
     noise_information = laplace_fields.pop("noise_information")
     stats = _fit_statistics(problem, physical_opt, ic_opt, reported_loss)
@@ -301,8 +339,8 @@ def _fit_result(
         params=full_params,
         params_named={name: float(physical_opt[i]) for i, name in enumerate(problem.free_params)},
         loss=reported_loss,
-        converged=bool(result.success) and not unseen,
-        message=_NOTHING_RESPONDS if unseen else str(result.message),
+        converged=verdict.converged,
+        message=verdict.message,
         n_iter=int(result.nit),
         parameter_names=list(problem.free_params),
         transforms=list(problem.transforms),
@@ -314,6 +352,7 @@ def _fit_result(
         sigma_estimate=sigma_hat,
         ic_fractions=ic_fractions,
         at_bound=at_bound,
+        check=verdict.report,
         **stats,
         _fit_record=_FitRecord(problem, fm, np.asarray(theta_opt, dtype=float)),
     )

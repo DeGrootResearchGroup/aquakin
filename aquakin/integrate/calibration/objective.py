@@ -11,6 +11,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import check_finite_gradient
 from aquakin.integrate._config import (
     FORWARD_THROUGH_SOLVE_DIFF,
@@ -52,6 +53,8 @@ class _FitConfig:
     laplace_dtmax: float | None
     compiled_cache: dict | None
     laplace_include_ic: bool = False
+    # Whether to check the finished fit (``calibration/fit_check.py``); the entry points set it.
+    check: bool = True
 
     @classmethod
     def from_configs(
@@ -277,6 +280,29 @@ def _objective_fn(problem: _CalibrationProblem, fm: _ReactorForwardModel):
     return objective
 
 
+def _remembering(evaluate):
+    """``evaluate(theta)``, solved once at the first point and at the latest.
+
+    A fit asks for its start several times (is it finite, how large is the loss, what size
+    are the parameters, is the gradient right) and for its answer after the search has just
+    been there, and each is a solve with its gradient. A traced point is not remembered."""
+    first: list[tuple] = []
+    latest: list[tuple] = []
+
+    def at(theta):
+        if is_traced(theta):
+            return evaluate(theta)
+        key = np.asarray(theta, dtype=float).tobytes()
+        for known, found in (*first, *latest):
+            if known == key:
+                return found
+        found = evaluate(theta)
+        (latest if first else first)[:] = [(key, found)]
+        return found
+
+    return at
+
+
 def _build_objective(
     problem: _CalibrationProblem, fm: _ReactorForwardModel, cfg: _FitConfig
 ) -> _ObjectiveBundle:
@@ -306,8 +332,10 @@ def _build_objective(
     # outside the compiled programs, so it is not part of their cache key.
     scale_box = [1.0]
 
+    solved_at = _remembering(lambda theta: _obj_vg_jit(theta, *data))
+
     def obj_value_and_grad(theta):
-        value, grad = _obj_vg_jit(theta, *data)
+        value, grad = solved_at(theta)
         return value / scale_box[0], grad / scale_box[0]
 
     res_j = None

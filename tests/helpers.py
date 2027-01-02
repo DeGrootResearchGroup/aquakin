@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import warnings
 from fractions import Fraction
 from pathlib import Path
 
@@ -551,3 +552,12 @@ def write_benchmark_values_as_own(flowsheet):
         if "T" in (unit.get("conditions") or {}):
             unit["conditions"]["T"] = 293.15
     flowsheet.write_text(yaml.safe_dump(spec, sort_keys=False))
+
+
+def result_and_warnings(call):
+    """What ``call`` returned, and every warning of a check or of a run."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = call()
+    wanted = (aquakin.CheckWarning, RuntimeWarning)
+    return result, [w for w in caught if issubclass(w.category, wanted)]

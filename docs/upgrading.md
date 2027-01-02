@@ -460,6 +460,12 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   before the plant is at rest, and with a loose `tol`. With the defaults it means that the
   plant would leave the state: a trace of an organism would grow back. Change the start, or
   pass `check=False` for the earlier verdict. Print `result.check` for the reason.
+- **A fit can now say `converged` is `False` where it said `True`.** The fitted values do
+  not move. `calibrate`, `plant.calibrate` and `fit` check what they found
+  ([how](calibration.md#how-a-fit-is-checked)), and one that a small move improves, or
+  that was led by a wrong gradient, is not converged, with a `CheckWarning`. A misfit more
+  than 10 times what the `sigma` you gave allows gives the warning too, and leaves
+  `converged` as it was.
 - **The sludge age, hydraulic retention time, F:M and MLSS of a plant with a unit
   after its clarifier.** A polishing tank no longer counts as an activated-sludge
   reactor, and the sludge lost is what leaves in the clarifier's overflow. With an

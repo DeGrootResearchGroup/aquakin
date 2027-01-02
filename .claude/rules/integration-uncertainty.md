@@ -5,6 +5,7 @@ paths:
   - "aquakin/integrate/calibration/result.py"
   - "aquakin/integrate/calibration/saved.py"
   - "aquakin/integrate/calibration/response.py"
+  - "aquakin/integrate/calibration/fit_check.py"
   - "aquakin/integrate/calibration/driver.py"
   - "aquakin/integrate/profile.py"
   - "aquakin/integrate/discrimination.py"
@@ -58,3 +59,18 @@ paths:
   predictions is differentiated to tell), and a profile's inner fit
   (`cfg.compiled_cache` is set). The prior's own gradient is
   taken out first, so a new prior term goes in `_add_prior_term` here too.
+
+## The check of a finished fit (`calibration/fit_check.py`, #2136)
+
+- **Both entry points and `fit()` go through `check_fit(FitCase)`**, once per call: on the kept
+  best of several starts, and never in a profile's inner fits.
+- It takes no derivative for granted: solves of the loss near the answer and near the start.
+  Only a demonstrated fault is `"failed"`; a flat or rough start is `"could not tell"`.
+- **It costs 2 solves per fitted quantity and 2 more**, up to four at once (the same bits). The
+  start and the answer are free: the objective remembers the first point and the latest
+  (`objective._remembering`), so ask for the answer before any other point.
+- **False alarms came from stepping past a bound, a start at a corner of the loss, and
+  exact data**, where a loss of the solver's error squared can halve. Try a new finding on
+  those, and on parameters the data hardly see, before it may accuse a fit.
+- The misfit limit (`MISFIT`) is the owner's, and is asked only of `loss="nll"` with a given
+  `sigma`. It is the one finding that sees a wrong minimum far from the answer.
