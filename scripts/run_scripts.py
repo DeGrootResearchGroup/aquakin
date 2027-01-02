@@ -133,6 +133,8 @@ SKIPPED = {
     "verify_sumo_asm.py": "reads the SUMO spreadsheets, which are not redistributable",
     "record_qsdsan.py": "needs QSDsan, which is not a dependency; its record is a test's data",
     "run_scripts.py": "this script",
+    "sbml_export.py": "needs libSBML, which is not a dependency; a unit test covers its equations",
+    "sbml_compare.py": "needs libSBML, libRoadRunner and COPASI, which are not dependencies",
     "sync_labels.py": "writes the repository's labels; the issue audit prints its plan each week",
 }
 
