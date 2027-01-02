@@ -101,10 +101,10 @@ shipped model is: `docs/model_catalog.md`.
   raw parameters, so a yield or composition coefficient is never scaled. Do
   not apply it anywhere else.
 - A `temperature:` parameter's `value` is the value at `ref_T`, on its
-  condition's scale, and every shipped condition declares `units:`
-  (`test_units_check.py::test_shipped_models_declare_every_condition_s_units`).
-  **Decide a scale only through `schema/temperature_units.py`** (the declared
-  unit, else the default): declared scales that disagree raise, inferred warn.
+  condition's scale. Every temperature condition declares `units:` (load refuses
+  one without), and scales that disagree raise. **Decide a scale only through
+  `schema/temperature_units.py`**, and check a value given at run time only
+  through `core.conditions.refuse_conditions_on_other_scale`.
 - **A `theta` given as a parameter name is resolved at compile time**
   (`_resolve_theta_params`): the `ln_theta` slot holds only the default's log,
   the live value comes through `temperature_theta_params`. A consumer that reads

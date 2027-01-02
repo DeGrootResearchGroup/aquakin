@@ -59,6 +59,14 @@ CONVERGENCE_SENSITIVE = (
     "aquakin/integrate/calibrate.py",
     "aquakin/integrate/calibration/*",
     "aquakin/plant/calibrate.py",
+    # What differentiates plant solves, and the search for an experiment's design.
+    "aquakin/plant/sensitivity*.py",
+    "aquakin/plant/identifiability.py",
+    "aquakin/integrate/experiment_design.py",
+    # What every rate evaluation and plant solve reads.
+    "aquakin/core/compiler.py",
+    "aquakin/core/conditions.py",
+    "aquakin/plant/influent.py",
     # The pH and precipitation solvers.
     "aquakin/core/ph_solver.py",
     "aquakin/core/speciation.py",
