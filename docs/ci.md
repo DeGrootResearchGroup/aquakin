@@ -586,10 +586,12 @@ nor concentrating it in a few files makes the whole suite fast.
   - **A PR that touches convergence-sensitive code must carry `full-ci`, and
     `fast gate` checks it.** Its last step runs `scripts/check_full_ci.py` on
     the PR's changed files; `CONVERGENCE_SENSITIVE` there lists the code: the
-    integrators and adjoints, the PTC steady-state solver, plant assembly,
+    integrators and adjoints, the PTC steady-state solver and the check of what it finds, plant assembly,
     recycle resolution and the dynamic solve, the calibration objective and
-    optimizer, the pH and precipitation solvers, the metric and mass-balance
-    kernels, and the shipped models. Their regressions live in the `slow`,
+    optimizer, plant sensitivities and identifiability, the search for an
+    experiment's design, the model compiler, conditions and influents, the pH and
+    precipitation solvers, the metric and mass-balance kernels, and the shipped
+    models. Their regressions live in the `slow`,
     `validation` and `heavy` suites, which do not run on a PR otherwise, so the
     fast gate can pass while a whole-plant solve or a published-data check is
     broken (a calibration change once left `main`'s slow suite red for seven

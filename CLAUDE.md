@@ -452,8 +452,9 @@ again only to change an informational status.
 > rationale, and the `full-ci` / `skip-heavy` labels — is in **`docs/ci.md`**.
 > A green **`fast gate`** is the merge gate. A PR touching convergence-sensitive
 > code (integrators/adjoints, the PTC steady solver, plant assembly/recycle, the
-> calibration objective, model stoichiometry, the pH/precipitation solvers, the
-> metric/mass-balance kernels) needs the **`full-ci`** label: `fast gate` fails
+> calibration objective, plant sensitivities, experiment design, the model
+> compiler, conditions, influents, model stoichiometry, the pH/precipitation
+> solvers, the metric/mass-balance kernels) needs the **`full-ci`** label: `fast gate` fails
 > without it (`scripts/check_full_ci.py` holds the path list; run it with
 > `--base origin/main` to see whether a branch needs the label).
 
