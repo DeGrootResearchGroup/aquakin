@@ -27,6 +27,7 @@ STEP = ("fast-gate", "Require full-ci for convergence-sensitive changes")
     "path",
     [
         "aquakin/integrate/steady.py",
+        "aquakin/integrate/steady_check.py",
         "aquakin/integrate/discrete_adjoint.py",
         "aquakin/integrate/finite_volume.py",
         "aquakin/integrate/biofilm.py",
@@ -39,6 +40,7 @@ STEP = ("fast-gate", "Require full-ci for convergence-sensitive changes")
         "aquakin/plant/identifiability.py",
         "aquakin/plant/influent.py",
         "aquakin/plant/steady_solve.py",
+        "aquakin/plant/steady_check.py",
         "aquakin/core/compiler.py",
         "aquakin/core/conditions.py",
         "aquakin/core/ph_solver.py",
