@@ -470,7 +470,7 @@ print(result.check)
 - **could not tell** counts neither for the fit nor against it: for example a start already at the
   answer, where there is no slope to measure.
 
-The check takes two solves for each fitted quantity and six more; `check=False` skips it. It
+The check takes about two solves for each fitted quantity and four more; `check=False` skips it. It
 looks close by only, so it cannot see a better minimum far away: start from several places. A
 fit that did not finish, and the fits inside a profile likelihood, are not checked: their
 `check` is `None`.

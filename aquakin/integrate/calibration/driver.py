@@ -229,13 +229,14 @@ class _Verdict(NamedTuple):
 
 
 def _verdict(
-    problem: _CalibrationProblem, cfg: _FitConfig, bundle, result, opt_bounds, theta0, sides, unseen
+    problem: _CalibrationProblem, cfg: _FitConfig, bundle, result, opt_bounds, ends, sides, unseen
 ) -> _Verdict:
     """What to say of a finished search, warned of where it is not that the fit is right.
 
     Nothing is asked of a grid point of a profile: it holds a quantity away from its answer,
     what is left to fit there may do nothing, and there are many of them. A search that did
-    not finish is not checked either. ``sides`` is the bound each quantity ended on, and
+    not finish is not checked either. ``ends`` is the start and the answer, with
+    the optimizer's loss at the answer, ``sides`` the bound each quantity ended on, and
     ``unseen`` whether no observation responds to any of them."""
     finished = _Verdict(bool(result.success), str(result.message), None)
     if cfg.compiled_cache is not None:
@@ -255,7 +256,6 @@ def _verdict(
     if not (cfg.check and finished.converged):
         return finished
     n_at_bound = int(np.sum(sides != ""))
-    ends = (theta0, result.x)
     report = check_fit(calibration_case(problem, cfg, bundle, opt_bounds, ends, n_at_bound))
     warn_checked("The fit", report, fit_remedy(report))
     converged = report.status != "failed"
@@ -332,7 +332,8 @@ def _fit_result(
     unseen = cfg.compiled_cache is None and nothing_responds(
         problem, fm, bundle, theta0, theta_opt, gradient
     )
-    verdict = _verdict(problem, cfg, bundle, result, opt_bounds, theta0, sides, unseen)
+    ends = (theta0, theta_opt, scaled_loss)
+    verdict = _verdict(problem, cfg, bundle, result, opt_bounds, ends, sides, unseen)
     laplace_fields = laplace_out._asdict()
     noise_information = laplace_fields.pop("noise_information")
     stats = _fit_statistics(problem, physical_opt, ic_opt, reported_loss)

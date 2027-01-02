@@ -10,7 +10,8 @@ is taken for granted:
 - ``"responds"``: the loss depends on something that was fitted;
 - ``"misfit"``: with a ``sigma`` given, the data are about as far from the fit as it says.
 
-It costs two solves for each fitted quantity and six more, one of them with the gradient.
+It costs two solves for each fitted quantity and three more, one of them with the gradient,
+and two to six more where the gradient does not agree at once.
 """
 
 from __future__ import annotations
@@ -129,11 +130,9 @@ def check_fit(case: FitCase) -> CheckReport:
         Its findings are ``"at a minimum"``, ``"gradient"``, ``"responds"`` and, with a
         ``sigma`` given, ``"misfit"``.
     """
-    start, answer = case.loss(case.start), case.loss(case.answer)
-    findings = [
-        *_at_a_minimum(case, start, answer),
-        _gradient(case, start),
-    ]
+    start = case.loss(case.start)
+    gradient = _gradient(case, start)
+    findings = [*_at_a_minimum(case, start, case.loss(case.answer)), gradient]
     if case.misfit is not None:
         findings.append(_misfit(*case.misfit))
     return CheckReport(tuple(findings))
@@ -233,8 +232,8 @@ def _gradient(case: FitCase, start: float) -> CheckFinding:
     The slope is measured along one step of every coordinate at once, each downhill as the
     gradient has it or turned around where it has no room that way. So the parts of the
     gradient add up, and a small one that is wrong, or one that is zero and should not be,
-    counts for as much as it can. Two steps measure it, and it is known where they
-    agree. A loss can have a corner at the start (a switch, a limit), where the gradient
+    counts for as much as it can. One step that agrees with the gradient is enough, since
+    an error would not; where it does not, a shorter one has to say the same as it. A loss can have a corner at the start (a switch, a limit), where the gradient
     is that of one side: a gradient that is wrong on one side is asked about the other.
     """
     name = "gradient"
@@ -251,13 +250,18 @@ def _gradient(case: FitCase, start: float) -> CheckFinding:
         if along is None:
             continue
         claimed = float(scaled / case.sizes(case.start) @ along)
-        measured = [_slope(case, start, along, h) for h in SLOPE_STEPS]
-        known = _agree(*measured, SLOPE_TOLERANCE * abs(claimed))
-        if abs(claimed) <= FLAT * abs(start) or not known:
+        if abs(claimed) <= FLAT * abs(start):
+            return CheckFinding(name, "could not tell", "the loss is too flat at the start")
+        right = CheckFinding(name, "ok", "the gradient at the start is the slope of the loss")
+        measured = _slope(case, start, along, SLOPE_STEPS[0])
+        if _agree(claimed, measured):
+            return right
+        closer = _slope(case, start, along, SLOPE_STEPS[1])
+        if not _agree(measured, closer, SLOPE_TOLERANCE * abs(claimed)):
             return CheckFinding(name, "could not tell", "the slope at the start is not smooth")
-        if _agree(claimed, measured[1], abs(measured[0] - measured[1])):
-            return CheckFinding(name, "ok", "the gradient at the start is the slope of the loss")
-        slopes.append((claimed, measured[1]))
+        if _agree(claimed, closer, abs(measured - closer)):
+            return right
+        slopes.append((claimed, closer))
     if not slopes:
         return CheckFinding(name, "could not tell", "the bounds leave no room at the start")
     claimed, measured = slopes[0]
@@ -326,7 +330,8 @@ def calibration_case(
     problem, cfg, bundle, opt_bounds
         As the fit had them.
     ends : tuple of array-like
-        Its first start and its answer, in the optimizer's coordinates.
+        Its first start and its answer, in the optimizer's coordinates, and the optimizer's
+        loss at the answer.
     n_at_bound : int
         How many coordinates ended on a bound, which used up no data.
 
@@ -334,12 +339,12 @@ def calibration_case(
     -------
     FitCase
     """
-    evaluate = _objective_at(cfg, bundle, lambda: None)
-    theta0, theta = (np.asarray(end, dtype=float) for end in ends)
+    theta0, theta = (np.asarray(end, dtype=float) for end in ends[:2])
+    loss, gradient = _plain_loss(problem, cfg, bundle)
     known = problem.is_likelihood and not problem.sigma_estimate
     likelihood, misfit, exact = None, None, False
     if known:
-        half = _half_misfit(problem, theta, float(bundle.value_and_grad(jnp.asarray(theta))[0]))
+        half = _half_misfit(problem, theta, float(ends[2]))
         likelihood = half
         misfit = (2.0 * half, problem.n_observations - (theta.size - n_at_bound))
     elif problem.is_likelihood:
@@ -348,8 +353,8 @@ def calibration_case(
     own = bundle.untransformed
     data_loss = bundle.data_mean_square
     return FitCase(
-        loss=_plain_loss(problem, cfg, bundle),
-        gradient=lambda x: evaluate(x)[1],
+        loss=loss,
+        gradient=gradient,
         start=theta0,
         answer=theta,
         own=np.zeros(theta.size, dtype=bool) if own is None else own,
@@ -365,8 +370,21 @@ def calibration_case(
 
 def _plain_loss(problem: _CalibrationProblem, cfg: _FitConfig, bundle: _ObjectiveBundle):
     """``loss(x) -> float`` of what the search minimized, less a constant, and infinite where
-    the solve fails. Where the fit has a program of its residuals or of its noise, the loss
-    is had from that, which takes no gradient."""
+    the solve fails; and ``gradient(x)``, the one the search was led by.
+
+    Where the fit has a program of its residuals or of its noise, the loss is had from that,
+    which takes no gradient. Otherwise both come from one program, which is not run again for
+    the gradient at a point whose loss it has just given."""
+    evaluate = _objective_at(cfg, bundle, lambda: None)
+    together = bundle.sigma_hat_of is None and cfg.optimizer != "gauss_newton"
+    last: dict[bytes, tuple] = {}
+
+    def both(x):
+        key = np.asarray(x, dtype=float).tobytes()
+        if key not in last:
+            last.clear()
+            last[key] = evaluate(x)
+        return last[key]
 
     def solved(x):
         theta = jnp.asarray(x)
@@ -374,16 +392,15 @@ def _plain_loss(problem: _CalibrationProblem, cfg: _FitConfig, bundle: _Objectiv
             assert problem.n_obs_per_output is not None, "set for an estimated noise"
             noise = jnp.sum(problem.n_obs_per_output * jnp.log(bundle.sigma_hat_of(theta)))
             return float(noise) + _prior_penalty(problem, theta)
-        if cfg.optimizer == "gauss_newton" and bundle.res_j is not None:
-            residual = np.asarray(bundle.res_j(theta), dtype=float)
-            return 0.5 * float(residual @ residual)
-        return float(bundle.value_and_grad(theta)[0])
+        assert bundle.res_j is not None, "built for the gauss_newton optimizer"
+        residual = np.asarray(bundle.res_j(theta), dtype=float)
+        return 0.5 * float(residual @ residual)
 
     def loss(x):
-        found, _error = attempted(lambda: solved(x))
+        found = both(x)[0] if together else attempted(lambda: solved(x))[0]
         return found if found is not None and np.isfinite(found) else np.inf
 
-    return loss
+    return loss, lambda x: (both(x) if together else evaluate(x))[1]
 
 
 def _prior_penalty(problem: _CalibrationProblem, theta) -> float:
