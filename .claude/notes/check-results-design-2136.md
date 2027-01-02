@@ -166,6 +166,40 @@ Each is useful alone. Numbers in brackets are the issue's steps.
   `main`'s and then the check, 8 ms on BSM2.
 - A lost organism is the third finding, "reached". #2041 (0.95 % from rest) stays a miss of the 1 % limit.
 
+### As built: pull request 2
+
+Fits, in `calibration/fit_check.py`, one function for `calibrate`, `Plant.calibrate` and `fit`. What differs from the design, and why:
+
+- **Solves.** 2 for each fitted quantity and 2 more, up to four at once (the same bits); 2 to 6 more where the gradient does
+  not agree at the first step. The start and the answer are free: the objective remembers them from the search. For
+  L-BFGS-B each solve carries a gradient, since a program without it took 21 s to compile on BSM1 and saved 2.7 s a solve.
+- **Time.** Three constants of BSM1, a fit of 7 iterations: 129 to 134 s on `main`, 125 s here, 12 s of it the check. The first
+  version took 56 s for the check. A reactor: 10 s, 0.1 s of it the check. The fitted numbers are bit-identical.
+- **The slope is measured along a step of every coordinate at once**, not along the gradient: an error in a small entry hid.
+- **Two measures of the slope must agree with each other**, by parts of themselves. Judged by parts of what the gradient
+  claims, they failed six right fits of exact data with an estimated noise, started at the answer.
+- **A flat answer** is "failed" only where the start was as good. Otherwise the data led there, which can be right (a rate so
+  fast that all is gone by the first sample), and it is "could not tell".
+- **Right fits tried:** 1,023 checked, on a closed-form decay and on real solves (asm1, steps and pulses in a feed, a threshold, a
+  cap, a fraction in log-odds, an SBR). None failed. 6 failed, all wrong; 33 were suspect, 17 wrong and 16 with bounds that
+  exclude the true value. L-BFGS-B called one of the 6 converged with its rate 24 % off.
+
+**The misfit of every shipped fit that gives a `sigma`**, per degree of freedom (#2333, step 1):
+
+| Fit | Misfit |
+|---|---|
+| WATS sewer, book Fig. 3.11: `sigma` is the accuracy of reading a printed chart | 34.4 |
+| ASM3+BioP, Delft and Haarlem, anaerobic phase | 6.6 |
+| ASMN N2O, Pocquet batch | 3.2 |
+| `experiment_design.md`, the wrong one of two models compared | 3.1 |
+| ASM2d-TUD, Smolders and Kuba data (5 fits) | 0.7 to 2.8 |
+| ASM3+BioP, Rieger; ASM3, Koch (2 fits) | 2.6; 0.1 and 1.6 |
+| the two examples, the README and the other documentation pages | 0.4 to 1.2 |
+| for comparison, the 29 wrong fits of #2333 | 155 to 216 |
+
+Those 29 have a `sigma` of 2.5 % of the signal. At 10 % they would read about 10 to 14 (by arithmetic), so a higher limit
+would miss them.
+
 ## Evidence
 
 ### 1. What each flag rests on today
