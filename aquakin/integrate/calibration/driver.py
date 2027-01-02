@@ -229,19 +229,20 @@ class _Verdict(NamedTuple):
 
 
 def _verdict(
-    problem: _CalibrationProblem, cfg: _FitConfig, bundle, result, opt_bounds, ends, sides, unseen
+    problem: _CalibrationProblem, fm, cfg: _FitConfig, bundle, result, opt_bounds, ends, sides
 ) -> _Verdict:
     """What to say of a finished search, warned of where it is not that the fit is right.
 
     Nothing is asked of a grid point of a profile: it holds a quantity away from its answer,
     what is left to fit there may do nothing, and there are many of them. A search that did
-    not finish is not checked either. ``ends`` is the start and the answer, with
-    the optimizer's loss at the answer, ``sides`` the bound each quantity ended on, and
-    ``unseen`` whether no observation responds to any of them."""
+    not finish is not checked either. ``ends`` is the start and the answer, in the
+    optimizer's coordinates, and ``sides`` the bound each quantity ended on."""
     finished = _Verdict(bool(result.success), str(result.message), None)
     if cfg.compiled_cache is not None:
         return finished
-    if unseen:
+    start, answer = ends
+    gradient = bundle.value_and_grad(answer)[1]
+    if nothing_responds(problem, fm, bundle, start, answer, gradient):
         warnings.warn(
             f"calibrate: {_NOTHING_RESPONDS} "
             f"({', '.join(_joint_names(problem))}), so the fit learned nothing from the data. "
@@ -327,13 +328,9 @@ def _fit_result(
     # across optimizers (the Gauss-Newton path's ``r.cost`` drops the nll
     # sum(log(sigma)) normaliser; evaluating the objective puts both on scale),
     # and in the loss's own units (the optimiser saw it divided by loss_scale).
-    scaled_loss, gradient = bundle.value_and_grad(theta_opt)
-    reported_loss = float(scaled_loss) * bundle.loss_scale
-    unseen = cfg.compiled_cache is None and nothing_responds(
-        problem, fm, bundle, theta0, theta_opt, gradient
-    )
-    ends = (theta0, theta_opt, scaled_loss)
-    verdict = _verdict(problem, cfg, bundle, result, opt_bounds, ends, sides, unseen)
+    reported_loss = float(bundle.value_and_grad(theta_opt)[0]) * bundle.loss_scale
+    ends = (theta0, theta_opt)
+    verdict = _verdict(problem, fm, cfg, bundle, result, opt_bounds, ends, sides)
     laplace_fields = laplace_out._asdict()
     noise_information = laplace_fields.pop("noise_information")
     stats = _fit_statistics(problem, physical_opt, ic_opt, reported_loss)

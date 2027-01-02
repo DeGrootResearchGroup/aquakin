@@ -324,8 +324,8 @@ def calibrate(
         raise :class:`aquakin.Cancelled` from it to stop the fit (see
         :mod:`aquakin.progress`).
     check : bool, optional
-        Check the finished fit apart from the search (default ``True``): at the cost of about two
-        solves for each fitted quantity and four more, whether a small move lowers the loss,
+        Check the finished fit apart from the search (default ``True``): at the cost of two
+        solves for each fitted quantity and two more, whether a small move lowers the loss,
         whether the gradient at the start is right, and whether the misfit is near what a
         ``sigma`` given with ``loss="nll"`` allows. What fails makes ``converged`` ``False``,
         and warns; a large misfit only warns. See :attr:`CalibrationResult.check`.

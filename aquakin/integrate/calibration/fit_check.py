@@ -10,21 +10,24 @@ is taken for granted:
 - ``"responds"``: the loss depends on something that was fitted;
 - ``"misfit"``: with a ``sigma`` given, the data are about as far from the fit as it says.
 
-It costs two solves for each fitted quantity and three more, one of them with the gradient,
-and two to six more where the gradient does not agree at once.
+It costs two solves for each fitted quantity and two more, and two to six more where the
+gradient does not agree at once. What the search solved itself is not solved again: its start,
+with the gradient there, and its answer.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
+import os
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 import numpy as np
 
 from aquakin.integrate.calibration.coords import _joint_names
-from aquakin.integrate.calibration.multistart import _objective_at, attempted
+from aquakin.integrate.calibration.multistart import attempted, least_squares_gradient
 from aquakin.integrate.calibration.objective import _add_prior_term
 from aquakin.integrate.checks import CheckFinding, CheckReport
 
@@ -55,6 +58,9 @@ SLOPE_TOLERANCE = 0.05
 
 #: A start whose slope is less than this part of its loss is too flat to measure one.
 FLAT = 1e-4
+
+#: How many solves are run at once, at most. Each runs on one core, and gives the same bits.
+AT_ONCE = 4
 
 #: The misfit per degree of freedom, 1 where the model and ``sigma`` are right, past which
 #: a fit is suspect.
@@ -130,9 +136,15 @@ def check_fit(case: FitCase) -> CheckReport:
         Its findings are ``"at a minimum"``, ``"gradient"``, ``"responds"`` and, with a
         ``sigma`` given, ``"misfit"``.
     """
-    start = case.loss(case.start)
-    gradient = _gradient(case, start)
-    findings = [*_at_a_minimum(case, start, case.loss(case.answer)), gradient]
+    # The ends first: a fit's own are still known from its search (``_remembering``).
+    answer, start = case.loss(case.answer), case.loss(case.start)
+    along = _downhill(case, start)
+    ahead = [x for _i, x in _moves(case, MOVE * case.sizes(case.answer))]
+    if along is not None:
+        ahead += _on_the_way(case, along, SLOPE_STEPS[0])
+    case = _solved_at(case, ahead)
+    gradient = _gradient(case, start, along)
+    findings = [*_at_a_minimum(case, start, answer), gradient]
     if case.misfit is not None:
         findings.append(_misfit(*case.misfit))
     return CheckReport(tuple(findings))
@@ -146,6 +158,34 @@ _REMEDIES = {
     "misfit": "The start, the model or sigma may be wrong: plot the fit against the data, and "
     "start from several values (OptimizerConfig(n_starts=...)).",
 }
+
+
+def _solved_at(case: FitCase, points: Iterable[np.ndarray]) -> FitCase:
+    """``case`` with its loss solved at ``points``, several at once."""
+    points = list(points)
+    with ThreadPoolExecutor(_solves_at_once()) as pool:
+        found = list(pool.map(case.loss, points))
+    known = {x.tobytes(): loss for x, loss in zip(points, found, strict=True)}
+
+    def loss(x):
+        value = known.get(x.tobytes())
+        return case.loss(x) if value is None else value
+
+    return replace(case, loss=loss)
+
+
+def _solves_at_once() -> int:
+    """How many solves may run at once: no more than there are cores, and than there is memory
+    for if each takes as much as this whole process ever has."""
+    most = min(AT_ONCE, os.cpu_count() or 1)
+    try:
+        import resource  # not on Windows
+
+        with open("/proc/meminfo") as lines:  # Linux alone
+            free = next(int(x.split()[1]) for x in lines if x.startswith("MemAvailable"))
+    except (ImportError, OSError, StopIteration):
+        return min(most, 2)
+    return max(1, min(most, 1 + free // resource.getrusage(resource.RUSAGE_SELF).ru_maxrss))
 
 
 def fit_remedy(report: CheckReport) -> str:
@@ -226,44 +266,50 @@ def _responds(case: FitCase, still: set[int]) -> CheckFinding:
     return CheckFinding("responds", "could not tell", f"the loss does not change with {names}")
 
 
-def _gradient(case: FitCase, start: float) -> CheckFinding:
-    """Whether the gradient at the start is the slope of the loss there.
+def _downhill(case: FitCase, start: float) -> np.ndarray | None:
+    """One step of every coordinate of the start at once, each downhill as the gradient has
+    it, or turned around where it has no room that way (:func:`_with_room`). ``None`` where
+    there is no slope to measure: the loss is flat, or was not had.
 
-    The slope is measured along one step of every coordinate at once, each downhill as the
-    gradient has it or turned around where it has no room that way. So the parts of the
-    gradient add up, and a small one that is wrong, or one that is zero and should not be,
-    counts for as much as it can. One step that agrees with the gradient is enough, since
-    an error would not; where it does not, a shorter one has to say the same as it. A loss can have a corner at the start (a switch, a limit), where the gradient
-    is that of one side: a gradient that is wrong on one side is asked about the other.
+    So the parts of the gradient add up, and a small one that is wrong, or one that is zero
+    and should not be, counts for as much as it can.
+    """
+    if not np.isfinite(start):
+        return None
+    sizes = case.sizes(case.start)
+    scaled = np.asarray(case.gradient(case.start), dtype=float) * sizes
+    if not np.linalg.norm(scaled) > FLAT * max(abs(start), SOLVE_ERROR * case.data_loss):
+        return None
+    return _with_room(case, np.where(scaled > 0.0, -sizes, sizes) / np.sqrt(scaled.size))
+
+
+def _gradient(case: FitCase, start: float, along: np.ndarray | None) -> CheckFinding:
+    """Whether the gradient at the start is the slope of the loss ``along`` a direction.
+
+    One step that agrees with the gradient is enough, since an error would not. Where it does
+    not, a shorter one has to say the same as it. A loss can have a corner at the start (a
+    switch, a limit), where the gradient is that of one side: a gradient that is wrong on one
+    side is asked about the other.
     """
     name = "gradient"
-    if not np.isfinite(start):
-        return CheckFinding(name, "could not tell", "the start could not be solved again")
-    scaled = np.asarray(case.gradient(case.start), dtype=float) * case.sizes(case.start)
-    size = float(np.linalg.norm(scaled))
-    if not size > FLAT * max(abs(start), SOLVE_ERROR * case.data_loss):
-        return CheckFinding(name, "could not tell", "the loss is too flat at the start")
-    downhill = np.where(scaled > 0.0, -1.0, 1.0) / np.sqrt(scaled.size)
+    if along is None:
+        return CheckFinding(name, "could not tell", "there is no slope to measure at the start")
+    right = CheckFinding(name, "ok", "the gradient at the start is the slope of the loss")
+    gradient = np.asarray(case.gradient(case.start), dtype=float)
     slopes = []
-    for way in (downhill, -downhill):
-        along = _with_room(case, way * case.sizes(case.start))
-        if along is None:
-            continue
-        claimed = float(scaled / case.sizes(case.start) @ along)
-        if abs(claimed) <= FLAT * abs(start):
+    for way in (along, _with_room(case, -along)):
+        claimed = 0.0 if way is None else float(gradient @ way)
+        if way is None or abs(claimed) <= FLAT * abs(start):
             return CheckFinding(name, "could not tell", "the loss is too flat at the start")
-        right = CheckFinding(name, "ok", "the gradient at the start is the slope of the loss")
-        measured = _slope(case, start, along, SLOPE_STEPS[0])
+        measured = _slope(case, start, way, SLOPE_STEPS[0])
         if _agree(claimed, measured):
             return right
-        closer = _slope(case, start, along, SLOPE_STEPS[1])
+        closer = _slope(case, start, way, SLOPE_STEPS[1])
         if not _agree(measured, closer, SLOPE_TOLERANCE * abs(claimed)):
             return CheckFinding(name, "could not tell", "the slope at the start is not smooth")
         if _agree(claimed, closer, abs(measured - closer)):
             return right
         slopes.append((claimed, closer))
-    if not slopes:
-        return CheckFinding(name, "could not tell", "the bounds leave no room at the start")
     claimed, measured = slopes[0]
     detail = (
         f"the gradient at the start says the loss changes by {claimed:.4g} per unit step, "
@@ -288,8 +334,13 @@ def _with_room(case: FitCase, along: np.ndarray) -> np.ndarray | None:
 def _slope(case: FitCase, start: float, along: np.ndarray, h: float) -> float:
     """The slope of the loss at the start ``along`` a direction, from two points on that side
     of it, to second order in ``h``."""
-    near, far = case.loss(case.start + h * along), case.loss(case.start + 2.0 * h * along)
+    near, far = (case.loss(x) for x in _on_the_way(case, along, h))
     return (-3.0 * start + 4.0 * near - far) / (2.0 * h)
+
+
+def _on_the_way(case: FitCase, along: np.ndarray, h: float) -> list[np.ndarray]:
+    """The two points :func:`_slope` solves at."""
+    return [case.start + h * along, case.start + 2.0 * h * along]
 
 
 def _agree(a: float, b: float, more: float = 0.0) -> bool:
@@ -330,8 +381,7 @@ def calibration_case(
     problem, cfg, bundle, opt_bounds
         As the fit had them.
     ends : tuple of array-like
-        Its first start and its answer, in the optimizer's coordinates, and the optimizer's
-        loss at the answer.
+        Its first start and its answer, in the optimizer's coordinates.
     n_at_bound : int
         How many coordinates ended on a bound, which used up no data.
 
@@ -339,12 +389,17 @@ def calibration_case(
     -------
     FitCase
     """
-    theta0, theta = (np.asarray(end, dtype=float) for end in ends[:2])
-    loss, gradient = _plain_loss(problem, cfg, bundle)
+    theta0, theta = (np.asarray(end, dtype=float) for end in ends)
+
+    def gradient(x):
+        if cfg.optimizer == "gauss_newton":
+            return least_squares_gradient(bundle, jnp.asarray(x))
+        return np.asarray(bundle.value_and_grad(jnp.asarray(x))[1])
+
     known = problem.is_likelihood and not problem.sigma_estimate
     likelihood, misfit, exact = None, None, False
     if known:
-        half = _half_misfit(problem, theta, float(ends[2]))
+        half = _half_misfit(problem, theta, float(bundle.value_and_grad(jnp.asarray(theta))[0]))
         likelihood = half
         misfit = (2.0 * half, problem.n_observations - (theta.size - n_at_bound))
     elif problem.is_likelihood:
@@ -353,7 +408,7 @@ def calibration_case(
     own = bundle.untransformed
     data_loss = bundle.data_mean_square
     return FitCase(
-        loss=loss,
+        loss=_plain_loss(problem, cfg, bundle),
         gradient=gradient,
         start=theta0,
         answer=theta,
@@ -370,21 +425,8 @@ def calibration_case(
 
 def _plain_loss(problem: _CalibrationProblem, cfg: _FitConfig, bundle: _ObjectiveBundle):
     """``loss(x) -> float`` of what the search minimized, less a constant, and infinite where
-    the solve fails; and ``gradient(x)``, the one the search was led by.
-
-    Where the fit has a program of its residuals or of its noise, the loss is had from that,
-    which takes no gradient. Otherwise both come from one program, which is not run again for
-    the gradient at a point whose loss it has just given."""
-    evaluate = _objective_at(cfg, bundle, lambda: None)
-    together = bundle.sigma_hat_of is None and cfg.optimizer != "gauss_newton"
-    last: dict[bytes, tuple] = {}
-
-    def both(x):
-        key = np.asarray(x, dtype=float).tobytes()
-        if key not in last:
-            last.clear()
-            last[key] = evaluate(x)
-        return last[key]
+    the solve fails. It is had from a program the search has compiled: that of the residuals
+    or of the noise, which take no gradient, or else that of the loss with its gradient."""
 
     def solved(x):
         theta = jnp.asarray(x)
@@ -392,15 +434,17 @@ def _plain_loss(problem: _CalibrationProblem, cfg: _FitConfig, bundle: _Objectiv
             assert problem.n_obs_per_output is not None, "set for an estimated noise"
             noise = jnp.sum(problem.n_obs_per_output * jnp.log(bundle.sigma_hat_of(theta)))
             return float(noise) + _prior_penalty(problem, theta)
+        if cfg.optimizer != "gauss_newton":
+            return float(bundle.value_and_grad(theta)[0])
         assert bundle.res_j is not None, "built for the gauss_newton optimizer"
         residual = np.asarray(bundle.res_j(theta), dtype=float)
         return 0.5 * float(residual @ residual)
 
     def loss(x):
-        found = both(x)[0] if together else attempted(lambda: solved(x))[0]
+        found, _error = attempted(lambda: solved(x))
         return found if found is not None and np.isfinite(found) else np.inf
 
-    return loss, lambda x: (both(x) if together else evaluate(x))[1]
+    return loss
 
 
 def _prior_penalty(problem: _CalibrationProblem, theta) -> float:

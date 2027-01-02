@@ -367,6 +367,15 @@ def unless_unsolved(evaluate):
     return guarded
 
 
+def least_squares_gradient(bundle: _ObjectiveBundle, theta) -> np.ndarray:
+    """The gradient of half the sum of the squared residuals at ``theta``, which least squares
+    is led by; an estimated noise is set to its value there."""
+    assert bundle.res_j is not None and bundle.jac_j is not None
+    if bundle.sigma_hat_of is not None and bundle.set_sigma_hat is not None:
+        bundle.set_sigma_hat(np.asarray(bundle.sigma_hat_of(theta)))
+    return np.asarray(bundle.jac_j(theta)).T @ np.asarray(bundle.res_j(theta))
+
+
 def _objective_at(cfg: _FitConfig, bundle: _ObjectiveBundle, tick):
     """``evaluate(x) -> (loss, gradient)`` of what the optimizer minimizes. For least
     squares the gradient is that of the residual, which is finite where a stiff
@@ -377,10 +386,7 @@ def _objective_at(cfg: _FitConfig, bundle: _ObjectiveBundle, tick):
         theta = jnp.asarray(x)
         value, gradient = bundle.value_and_grad(theta)
         if cfg.optimizer == "gauss_newton":
-            assert bundle.res_j is not None and bundle.jac_j is not None
-            if bundle.sigma_hat_of is not None and bundle.set_sigma_hat is not None:
-                bundle.set_sigma_hat(np.asarray(bundle.sigma_hat_of(theta)))
-            gradient = np.asarray(bundle.jac_j(theta)).T @ np.asarray(bundle.res_j(theta))
+            gradient = least_squares_gradient(bundle, theta)
         return float(value), np.asarray(gradient, dtype=float)
 
     return unless_unsolved(evaluate)

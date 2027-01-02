@@ -1,9 +1,18 @@
 """What the check of a finished fit asks, on losses written down in closed form (#2136)."""
 
+import builtins
+import io
+import os
+from types import SimpleNamespace
+
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
+import aquakin.integrate.calibration.fit_check as fit_check
 from aquakin.integrate.calibration.fit_check import FitCase, check_fit, fit_remedy
+from aquakin.integrate.calibration.objective import _remembering
 
 T = np.linspace(0.0, 12.0, 15)
 TRUTH = np.array([2.0, 0.25])
@@ -203,3 +212,49 @@ def test_a_misfit_far_past_sigma_is_suspect(misfit, status):
     report = check_fit(_case(TRUTH, misfit=misfit))
     assert {f.name: f.status for f in report.findings}["misfit"] == status
     assert report.status == ("suspect" if status == "suspect" else "ok")
+
+
+def test_a_right_fit_costs_two_solves_for_each_quantity_and_two_more():
+    """Beside the start and the answer, which a fit's search has solved."""
+    asked = []
+    smooth = _case(TRUTH).loss
+    check_fit(_case(TRUTH, loss=lambda x: asked.append(x.tobytes()) or smooth(x)))
+    assert len(asked) == len(set(asked)) == 2 + 2 * 2 + 2
+
+
+@pytest.mark.parametrize(
+    "cores, free, held, expected",
+    [(8, 10_000, 1_000, 4), (2, 10_000, 1_000, 2), (8, 2_500, 1_000, 3), (8, 900, 1_000, 1)],
+)
+def test_no_more_solves_at_once_than_cores_and_memory_allow(monkeypatch, cores, free, held, expected):
+    """Each may take as much memory as the process ever has."""
+    resource = pytest.importorskip("resource")
+    monkeypatch.setattr(os, "cpu_count", lambda: cores)
+    monkeypatch.setattr(resource, "getrusage", lambda who: SimpleNamespace(ru_maxrss=held))
+    meminfo = f"MemTotal: 99999 kB\nMemAvailable:   {free} kB\n"
+    monkeypatch.setattr(builtins, "open", lambda path, *a, **k: io.StringIO(meminfo))
+    assert fit_check._solves_at_once() == expected
+
+
+def test_two_solves_at_once_where_the_memory_is_not_known(monkeypatch):
+    def missing(path, *args, **kw):
+        raise FileNotFoundError(path)
+
+    monkeypatch.setattr(os, "cpu_count", lambda: 8)
+    monkeypatch.setattr(builtins, "open", missing)
+    assert fit_check._solves_at_once() == 2
+
+
+def test_the_first_point_and_the_latest_are_solved_once():
+    solved = []
+    at = _remembering(lambda x: solved.append(x) or (x.sum(), x))
+    a, b, c = (jnp.array([v, 1.0]) for v in (1.0, 2.0, 3.0))
+    for x in (a, a, b, b, a, c, c, a, b):
+        assert at(x)[0] == x.sum()
+    np.testing.assert_array_equal(np.stack(solved)[:, 0], [1.0, 2.0, 3.0, 2.0])
+
+
+def test_a_traced_point_is_not_remembered():
+    at = _remembering(lambda x: (x @ x, 2.0 * x))
+    np.testing.assert_allclose(jax.grad(lambda x: at(x)[0])(jnp.array([1.0, 3.0])), [2.0, 6.0])
+    assert at(jnp.array([1.0, 3.0]))[0] == 10.0

@@ -66,6 +66,9 @@ paths:
   best of several starts, and never in a profile's inner fits.
 - It takes no derivative for granted: solves of the loss near the answer and near the start.
   Only a demonstrated fault is `"failed"`; a flat or rough start is `"could not tell"`.
+- **It costs 2 solves per fitted quantity and 2 more**, up to four at once (the same bits). The
+  start and the answer are free: the objective remembers the first point and the latest
+  (`objective._remembering`), so ask for the answer before any other point.
 - **False alarms came from stepping past a bound, a start at a corner of the loss, and
   exact data**, where a loss of the solver's error squared can halve. Try a new finding on
   those, and on parameters the data hardly see, before it may accuse a fit.
