@@ -46,9 +46,12 @@ CONVERGENCE_SENSITIVE = (
     "aquakin/integrate/biofilm.py",
     "aquakin/integrate/biofilm_growth.py",
     "aquakin/integrate/dispersed_flow.py",
-    # The PTC steady-state solver and the continuation drivers.
+    # The PTC steady-state solver, the continuation drivers, and the check that
+    # decides whether what they found is ``converged``.
     "aquakin/integrate/steady.py",
+    "aquakin/integrate/steady_check.py",
     "aquakin/plant/steady.py",
+    "aquakin/plant/steady_check.py",
     "aquakin/plant/steady_solve.py",
     # Plant assembly, recycle resolution and the dynamic solve.
     "aquakin/plant/plant.py",
@@ -59,6 +62,14 @@ CONVERGENCE_SENSITIVE = (
     "aquakin/integrate/calibrate.py",
     "aquakin/integrate/calibration/*",
     "aquakin/plant/calibrate.py",
+    # What differentiates plant solves, and the search for an experiment's design.
+    "aquakin/plant/sensitivity*.py",
+    "aquakin/plant/identifiability.py",
+    "aquakin/integrate/experiment_design.py",
+    # What every rate evaluation and plant solve reads.
+    "aquakin/core/compiler.py",
+    "aquakin/core/conditions.py",
+    "aquakin/plant/influent.py",
     # The pH and precipitation solvers.
     "aquakin/core/ph_solver.py",
     "aquakin/core/speciation.py",
