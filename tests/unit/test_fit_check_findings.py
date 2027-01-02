@@ -126,6 +126,22 @@ def test_a_start_at_a_corner_of_the_loss_is_not_held_against_the_gradient():
     assert _found(case(2.0))["gradient"] == "failed"
 
 
+def test_a_curved_loss_is_not_held_against_the_gradient():
+    """The loss bends enough that its slope over the longer step is 3 % low. A gradient 3 % high
+    is within the limit of the slope, and the shorter step shows it; one 10 % high is not."""
+
+    def case(claimed):
+        return _case(
+            [0.5], start=[1.0], own=np.ones(1, dtype=bool), lb=np.full(1, -np.inf),
+            ub=np.full(1, np.inf), names=["k"],
+            loss=lambda x: x[0] + 1.5e4 * np.clip(x[0] - 1.0, -0.01, 0.01) ** 3 + 5.0 * (x[0] < 0.5),
+            gradient=lambda x: np.array([claimed]),
+        )
+
+    assert _found(case(1.03)) == {"at a minimum": "ok", "responds": "ok", "gradient": "ok"}
+    assert _found(case(1.10))["gradient"] == "failed"
+
+
 def test_a_flat_or_a_rough_start_says_nothing_of_the_gradient():
     at_answer = _case(TRUTH, start=TRUTH, data=_model(TRUTH) + NOISE * np.cos(7.0 * T))
     flat = _case(at_answer.answer, start=at_answer.answer, gradient=lambda x: np.zeros(2))
