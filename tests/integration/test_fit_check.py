@@ -20,6 +20,7 @@ import aquakin.plant.calibrate as plant_calibrate
 from aquakin import CheckWarning
 from aquakin.integrate.calibration.search_scale import _Coordinates
 from aquakin.plant import CSTRUnit, InfluentSeries, Plant
+from tests.helpers import result_and_warnings
 
 K = "A_to_B.k"
 C0 = jnp.array([1.0, 0.0])
@@ -35,14 +36,6 @@ def _decay(k, seed=0, noise=SIGMA):
 def _fit(reactor, data, **kw):
     settings = dict(observed_species=["A"], priors=None, laplace=False, loss="nll", sigma=SIGMA)
     return aquakin.calibrate(reactor, C0, data, T_OBS, [K], **{**settings, **kw})
-
-
-def _caught(call):
-    """What ``call`` returned, and every warning of a check or of a run."""
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        result = call()
-    return result, [w for w in caught if issubclass(w.category, (CheckWarning, RuntimeWarning))]
 
 
 def _found(result):
@@ -63,7 +56,7 @@ ALL_OK = {"at a minimum": "ok", "responds": "ok", "gradient": "ok"}
 )
 @pytest.mark.parametrize("optimizer", [aquakin.OptimizerConfig(), GAUSS_NEWTON], ids=["lbfgsb", "gn"])
 def test_a_right_fit_passes(shared_decay_reactor, kw, optimizer):
-    fit, said = _caught(lambda: _fit(shared_decay_reactor, _decay(0.15), optimizer=optimizer, **kw))
+    fit, said = result_and_warnings(lambda: _fit(shared_decay_reactor, _decay(0.15), optimizer=optimizer, **kw))
     assert fit.converged and not said
     misfit = {} if kw else {"misfit": "ok"}
     assert fit.check.status == "ok" and _found(fit) == {**ALL_OK, **misfit}
@@ -89,7 +82,7 @@ def test_a_wrong_minimum_is_suspect(shared_decay_reactor):
     t = np.linspace(0.1, 12.0, 12)
     data = 2.0 * np.exp(-0.25 * t) + 0.05 * np.random.default_rng(0).standard_normal(t.size)
     high = aquakin.OptimizerConfig(method="gauss_newton", use_model_bounds=False)
-    fit, said = _caught(lambda: aquakin.calibrate(
+    fit, said = result_and_warnings(lambda: aquakin.calibrate(
         shared_decay_reactor, jnp.array([200.0, 0.0]), data, t, [K], observed_species=["A"],
         initial_params=jnp.array([25.0]), free_ic=aquakin.FreeICConfig(["A"], bounds=(1e-3, 1e9)),
         priors=None, laplace=False, loss="nll", sigma=0.05, optimizer=high))
@@ -99,7 +92,7 @@ def test_a_wrong_minimum_is_suspect(shared_decay_reactor):
 
 
 def test_a_sigma_far_too_small_is_suspect_and_still_converged(shared_decay_reactor):
-    fit, said = _caught(lambda: _fit(shared_decay_reactor, _decay(0.15), sigma=SIGMA / 10.0))
+    fit, said = result_and_warnings(lambda: _fit(shared_decay_reactor, _decay(0.15), sigma=SIGMA / 10.0))
     assert fit.converged and fit.check.status == "suspect"
     (told,) = said
     assert told.category is CheckWarning and told.filename == __file__
@@ -147,7 +140,7 @@ def test_a_fit_that_stayed_at_its_start_fails(tmp_path, in_its_own_unit):
     unchecked = fit(check=False)
     assert unchecked.converged and unchecked.check is None
     assert unchecked.params_named["r.k"] == pytest.approx(0.5e10)
-    checked, said = _caught(fit)
+    checked, said = result_and_warnings(fit)
     assert not checked.converged and _found(checked)["at a minimum"] == "failed"
     assert checked.message.startswith("failed its check: moving r.k down a little lowers the loss")
     (told,) = said
@@ -179,7 +172,7 @@ def test_a_wrong_gradient_fails(shared_decay_reactor, monkeypatch, optimizer):
                         _wrongly_differentiated(driver._build_objective, 1.2))
     unchecked = _fit(shared_decay_reactor, _decay(0.15), optimizer=optimizer, check=False)
     assert unchecked.converged
-    checked, said = _caught(lambda: _fit(shared_decay_reactor, _decay(0.15), optimizer=optimizer))
+    checked, said = result_and_warnings(lambda: _fit(shared_decay_reactor, _decay(0.15), optimizer=optimizer))
     assert not checked.converged and _found(checked)["gradient"] == "failed"
     (told,) = said
     assert "the gradient at the start says" in str(told.message)
@@ -194,7 +187,7 @@ def test_a_search_that_ran_out_is_not_checked(shared_decay_reactor):
 def test_an_inert_observation_is_told_once(shared_decay_reactor):
     """What already said so still does, and the report has it too."""
     nothing = lambda C, p: 0.0 * C[0]
-    fit, said = _caught(lambda: aquakin.calibrate(
+    fit, said = result_and_warnings(lambda: aquakin.calibrate(
         shared_decay_reactor, C0, _decay(0.15), T_OBS, [K], observation_fn=nothing, priors=None,
         laplace=False))
     assert not fit.converged and _found(fit) == {"responds": "failed"}
@@ -216,7 +209,7 @@ def test_the_fits_of_a_profile_are_not_checked(shared_decay_reactor):
     args = (shared_decay_reactor, C0, _decay(0.15), T_OBS, [K])
     kw = dict(profile_param=K, grid=grid, observed_species=["A"], loss="nll", sigma=SIGMA,
               free_ic=aquakin.FreeICConfig(["A"], bounds=(0.5, 2.0)))
-    profile, said = _caught(lambda: aquakin.profile_likelihood(*args, **kw))
+    profile, said = result_and_warnings(lambda: aquakin.profile_likelihood(*args, **kw))
     assert [f.check for f in profile.fits] == [None] * 3
     assert not [w for w in said if w.category is CheckWarning]
     with pytest.raises(TypeError, match="check"):
@@ -226,7 +219,7 @@ def test_the_fits_of_a_profile_are_not_checked(shared_decay_reactor):
 def test_a_fit_past_its_bound_is_not_a_failure(shared_decay_reactor):
     """The loss falls past the bound, where the fit may not go."""
     held = aquakin.OptimizerConfig(bounds={K: (0.16, 1.0)})
-    fit, said = _caught(lambda: _fit(shared_decay_reactor, _decay(0.15, noise=0.0), optimizer=held))
+    fit, said = result_and_warnings(lambda: _fit(shared_decay_reactor, _decay(0.15, noise=0.0), optimizer=held))
     assert fit.at_bound == {K: "lower"} and fit.converged
     assert _found(fit)["at a minimum"] == "ok"
     assert not [w for w in said if w.category is CheckWarning]
@@ -260,13 +253,13 @@ def test_a_plant_is_checked_as_a_reactor_is(tank, monkeypatch):
         return plant.calibrate(data, t, [name], target="tank.out", observed_channels=["A"],
                                loss="nll", sigma=0.01, **kw)
 
-    right, said = _caught(fit)
+    right, said = result_and_warnings(fit)
     assert right.converged and not said
     assert right.params_named[name] == pytest.approx(0.2, rel=1e-3)
     assert _found(right) == {**ALL_OK, "misfit": "ok"}
     monkeypatch.setattr(plant_calibrate, "_build_objective",
                         _wrongly_differentiated(plant_calibrate._build_objective, 1.3))
-    wrong, said = _caught(fit)
+    wrong, said = result_and_warnings(fit)
     assert not wrong.converged and _found(wrong)["gradient"] == "failed"
     assert [w.category for w in said] == [CheckWarning] and said[0].filename == __file__
     assert fit(check=False).converged
