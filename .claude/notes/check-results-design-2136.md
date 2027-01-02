@@ -117,6 +117,11 @@ reasons under it, and a **Verify** button that says it takes minutes. The assist
    converge does; a suspect one is saved with a warning.
 6. **Steady states come first**, then fits and designs.
 
+On 2 January 2027, from the measurements of pull request 2 (below):
+
+7. **The misfit limit stays at 10.** It makes one shipped fit suspect, which stays converged; its test is unchanged.
+8. **`check` is in `NOT_SAVED` of `test_calibration_save.py`** until pull request 5 saves it.
+
 ## How it splits into pull requests
 
 Each is useful alone. Numbers in brackets are the issue's steps.
@@ -127,7 +132,8 @@ Each is useful alone. Numbers in brackets are the issue's steps.
 2. Fits, reactor and plant through one function (3). It also finishes #2333 and steps 1 and 2 of #2109.
 3. Designs (4).
 4. Posterior draws (step 3 of #2109).
-5. The `check:` block in saved fits and studies, and the word in the editor.
+5. The `check:` block in saved fits and studies, and the word in the editor. It takes `check` out of `NOT_SAVED` in
+   `tests/integration/test_calibration_save.py` again.
 6. `verify` for a solve and a gradient, then 7. for a steady state and a fit (7).
 8. `aquakin study verify` and the editor's button (7).
 9. The weekly run on random plants (8), after the random flowsheets of #2135 step 4.

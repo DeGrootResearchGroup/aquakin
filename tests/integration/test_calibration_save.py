@@ -30,7 +30,8 @@ SIGMA = 0.02
 T_OBS = np.linspace(1.0, 30.0, 10)
 # Fields a loaded result does not carry over from the fit: the live forward
 # model, and (on a fit) the record a loaded result keeps of its model.
-NOT_SAVED = {"_fit_record", "_model_record"}
+# ``check`` is not saved yet (#2136, pull request 5 of its design).
+NOT_SAVED = {"_fit_record", "_model_record", "check"}
 
 
 def _decay(k, t, a0=1.0, b0=0.0):
